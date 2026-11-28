@@ -34,6 +34,7 @@ strata/
 │   │   ├── render/               # line/table/json/jsonl/md renderers, budgets, truncation
 │   │   ├── graph/                # link graph, BFS expansion, orphan/broken-link analysis
 │   │   ├── knowledge/            # shard create/move/supersede, hubs, inbox, questions
+│   │   ├── hubs/                 # pure hub rendering (shared by knowledge and lint's hubs/stale)
 │   │   ├── scripts/              # manifests, catalogs, build cache, run wrapper
 │   │   ├── projects/             # project lifecycle, chronicle append, gitignore block
 │   │   ├── gates/                # gate config, runner, baselines, stage selection
