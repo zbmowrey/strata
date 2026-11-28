@@ -247,3 +247,54 @@ func TestOrphanAgeGateOnlyForLegacy(t *testing.T) {
 		}
 	}
 }
+
+// The only live public shard is not an orphan for fix-orphan or link/orphan
+// (corpus.SoleShardExempt): private, archived and deprecated shards do not
+// end the exemption; a second live public shard ends it for both.
+func TestSoleShardAgreement(t *testing.T) {
+	t.Parallel()
+	base := map[string]string{
+		"knowledge/ops/x/first.md":         shard("first", "First shard", "fact", "2026-01-01", "", "x"),
+		"knowledge/_private/secret.md":     shard("secret", "Secret shard", "fact", "2026-01-01", "", "x"),
+		"knowledge/_archive/ops/x/gone.md": shard("gone", "Gone shard", "fact", "2026-01-01", "", "x"),
+		"knowledge/ops/x/old.md":           withStatus(shard("old", "Old shard", "fact", "2026-01-01", "", "x"), "deprecated"),
+	}
+	for _, tc := range []struct {
+		name  string
+		extra map[string]string
+		want  []string
+	}{
+		{"sole", nil, nil},
+		{"two", map[string]string{"knowledge/ops/x/second.md": shard("second", "Second shard", "fact", "2026-01-01", "", "y")}, []string{"first", "second"}},
+	} {
+		files := map[string]string{}
+		for p, c := range base {
+			files[p] = c
+		}
+		for p, c := range tc.extra {
+			files[p] = c
+		}
+		inst := miniInstance(t, "[garden]\norphan_min_age_days = 0\n", files)
+		var garden []string
+		for _, tk := range planOf(t, inst).Tasks {
+			if tk.Type == FixOrphan {
+				garden = append(garden, tk.Targets[0])
+			}
+		}
+		rep, err := lint.Run(inst, lint.Options{Stage: lint.StageCI})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var lintIDs []string
+		for _, f := range rep.Findings {
+			if f.Rule == lint.RuleOrphan {
+				lintIDs = append(lintIDs, strings.TrimSuffix(f.File[strings.LastIndex(f.File, "/")+1:], ".md"))
+			}
+		}
+		slices.Sort(garden)
+		slices.Sort(lintIDs)
+		if !slices.Equal(garden, tc.want) || !slices.Equal(lintIDs, tc.want) {
+			t.Errorf("%s: fix-orphan %v, link/orphan %v, want %v", tc.name, garden, lintIDs, tc.want)
+		}
+	}
+}

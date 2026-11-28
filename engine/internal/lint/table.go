@@ -15,6 +15,7 @@ import (
 // table maps identifiers to the items that declare them.
 type table struct {
 	inbound     map[string]int // shard id → reachable inbound links (lazy)
+	liveShards  int            // live public shards (lazy, with inbound)
 	dupes       *textsim.Dupes // live public shards (lazy, dup/candidate)
 	dupPos      map[*item]int
 	tagUse      map[string]int // lowercase tag → shards and playbooks using it (lazy)

@@ -36,7 +36,7 @@ severity per rule, `engine/internal/gates/runner.go:149`).
 
 | Rule | Fires when | edit | stop (own work) | commit (staged) | ci / legacy |
 |---|---|---|---|---|---|
-| `link/orphan` | shard has no inbound link from a non-hub shard, playbook or project file (a wikilink, or a `shards:` entry of a playbook, project.md or script manifest) | — | error | error | warning |
+| `link/orphan` | shard has no inbound link from a non-hub shard, playbook or project file (a wikilink, or a `shards:` entry of a playbook, project.md or script manifest); the only live public shard is exempt | — | error | error | warning |
 | `shard/placeholder` | title, summary or body still holds a template marker (`TODO`, `<!-- fill: … -->`) | warning | error | error | error |
 | `inbox/unfiled` | an inbox item captured by this session (its `session:` key) is not filed or deferred | — | error | error (added inbox files) | warning |
 | `dup/candidate` | a new shard's title Dice ≥ 0.8, or body MinHash ≥ 0.6, against an active shard (thresholds as `garden/dupes.go`) | — | error unless `distinct_from: [id]` | error unless `distinct_from` | warning |
@@ -368,7 +368,16 @@ was taken each time.
     real:** against the 2026-11-08 run, capture-correction takes 16 turns and $0.42 per run (was 8
     and $0.23) and capture-gotcha 17–20 turns and $0.42 (was 4–7 and $0.21). Total cost $7.75 for
     21 sessions. The other ten scenarios were not re-run.
-43. **Found, not fixed.** The first shard of an empty knowledge base cannot satisfy `link/orphan`
-    (nothing exists to link from) except through a playbook, project.md or script `shards:` list; a
-    fresh instance's first `strata file --new` blocks until one exists.
+43. **Found, then fixed (note 44).** The first shard of an empty knowledge base could not satisfy
+    `link/orphan` (nothing exists to link from) except through a playbook, project.md or script
+    `shards:` list; a fresh instance's first `strata file --new` blocked until one existed.
 
+**Follow-ups (2026-11-28)**
+
+44. **First-shard exemption.** A shard is exempt from `link/orphan` when it is the only live
+    public shard (active or draft, unarchived, outside the private tier): no other shard exists
+    that could link to it. One rule, `corpus.SoleShardExempt`, used by `link/orphan` and by the
+    gardener's `fix-orphan`, so they still agree. Private, archived and retired (deprecated,
+    superseded) shards do not end the exemption; a second live public shard ends it for both, so
+    the session that writes the second shard links them. Private shards are never `link/orphan`
+    candidates (note 8), so the private tier needs no rule of its own.

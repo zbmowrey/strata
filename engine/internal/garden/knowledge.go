@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zbmowrey/strata/engine/internal/corpus"
 	"github.com/zbmowrey/strata/engine/internal/index"
 	"github.com/zbmowrey/strata/engine/internal/schema"
 	"github.com/zbmowrey/strata/engine/internal/textsim"
@@ -59,9 +60,14 @@ func (r *run) oversize() error {
 // D-033's age gate (orphan_min_age_days) applies only to legacy shards,
 // created before [garden] write_time_since (D-038): a newer shard was held
 // to link/orphan when it was written, so an orphan among them is a lapse
-// whatever its age. Without write_time_since every shard is legacy.
+// whatever its age. Without write_time_since every shard is legacy. The
+// only live public shard is exempt, as link/orphan exempts it
+// (corpus.SoleShardExempt).
 func (r *run) orphans() error {
 	g := r.inst.Config.Garden
+	if corpus.SoleShardExempt(len(r.data.shards)) {
+		return nil // the only live public shard has nothing to link from
+	}
 	for _, rec := range r.data.shards {
 		legacy := r.legacy(rec, g.WriteTimeSince)
 		if legacy && r.tooYoung(rec, g.OrphanMinAgeDays) {

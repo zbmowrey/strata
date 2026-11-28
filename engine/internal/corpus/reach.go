@@ -26,3 +26,11 @@ func Reach(kind Kind, role string) (wikilinks, shardRefs bool) {
 		return false, false
 	}
 }
+
+// SoleShardExempt reports whether `link/orphan` and `fix-orphan` exempt a
+// live public shard because it is the only one in its tier: liveShards counts
+// the tier's live (active or draft, unarchived) public shards, the shard
+// itself included. With no other shard to link from, a fresh instance's first
+// shard could never be reachable (docs/spec/14-write-time-knowledge.md §2,
+// note 44). The exemption ends when a second shard exists.
+func SoleShardExempt(liveShards int) bool { return liveShards <= 1 }

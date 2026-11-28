@@ -84,6 +84,9 @@ Claude Code plugin are versioned together.
   frontmatter references (`supersedes`) no longer make a shard reachable, so the gardener and the
   lint rule agree. Both count a playbook's, project.md's and script manifest's `shards:` list as
   inbound links (one shared rule, `corpus.Reach`).
+- **The only live public shard is exempt from `link/orphan` and `fix-orphan`**: a fresh
+  instance's first shard has nothing that could link to it. The exemption ends when a second
+  live public shard exists; private, archived and retired shards do not end it.
 - `strata capture`'s related shards must share at least two distinctive words with the capture.
 - Existing instances: upgrade the `strata` binary first (an older engine ratchets the new baseline
   entries away), then run `strata hubs`, add `baseline = ".strata/baselines/strata-lint.json"` to the

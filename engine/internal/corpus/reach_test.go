@@ -23,3 +23,12 @@ func TestReach(t *testing.T) {
 		}
 	}
 }
+
+func TestSoleShardExempt(t *testing.T) {
+	t.Parallel()
+	for n, want := range map[int]bool{0: true, 1: true, 2: false, 10: false} {
+		if got := SoleShardExempt(n); got != want {
+			t.Errorf("SoleShardExempt(%d) = %v, want %v", n, got, want)
+		}
+	}
+}

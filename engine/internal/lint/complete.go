@@ -45,10 +45,12 @@ func (t *table) completeness(it *item, opt Options) []finding.Finding {
 }
 
 // orphan flags a shard nothing makes reachable (inboundCount; D-033's
-// definition, at write time without the age gate).
+// definition, at write time without the age gate). The only live public
+// shard is exempt: nothing exists that could link to it
+// (corpus.SoleShardExempt, shared with fix-orphan).
 func (t *table) orphan(it *item, opt Options) (finding.Finding, bool) {
 	sev, ok := StageSeverity(RuleOrphan, opt.Stage, opt.Scope.ownAt(opt.Stage, it.file.Rel))
-	if !ok || !liveShard(it) || t.inboundCount(it.id) > 0 {
+	if !ok || !liveShard(it) || t.inboundCount(it.id) > 0 || t.soleShard() {
 		return finding.Finding{}, false
 	}
 	return finding.Finding{
@@ -69,9 +71,19 @@ func (t *table) inboundCount(id string) int {
 	return t.inbound[id]
 }
 
+// soleShard reports whether the corpus holds at most one live public shard
+// (corpus.SoleShardExempt).
+func (t *table) soleShard() bool {
+	t.inboundOnce.Do(t.buildInbound)
+	return corpus.SoleShardExempt(t.liveShards)
+}
+
 func (t *table) buildInbound() {
 	t.inbound = map[string]int{}
 	for _, src := range t.items {
+		if liveShard(src) {
+			t.liveShards++
+		}
 		if src.doc == nil || src.file.Archived {
 			continue
 		}

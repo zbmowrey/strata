@@ -76,7 +76,8 @@ func TestStrataLintStages(t *testing.T) {
 func TestStrataLintBaseline(t *testing.T) {
 	t.Parallel()
 	inst, dir := repo(t, map[string]string{
-		"knowledge/a/b/legacy.md": shardText("legacy", "Old orphan."),
+		"knowledge/a/b/legacy.md": shardText("legacy", "Old orphan. See [[peer]]."),
+		"knowledge/a/b/peer.md":   shardText("peer", "Linked from legacy, so the sole-shard exemption does not apply."),
 		File:                      wtGates,
 	})
 	cfg, err := Load(inst)

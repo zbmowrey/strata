@@ -255,3 +255,63 @@ func TestShardRefsAreInboundLinks(t *testing.T) {
 		t.Errorf("supersedes must not rescue a shard: %v", orphans)
 	}
 }
+
+// The only live public shard cannot be an orphan at any stage: nothing
+// exists to link to it (corpus.SoleShardExempt, shared with fix-orphan).
+// Private and archived shards do not end the exemption; a second live public
+// shard does, for both shards.
+func TestSoleShardIsNotAnOrphan(t *testing.T) {
+	t.Parallel()
+	fm := "---\nid: %s\ntitle: T %s\nsummary: S %s.\ntype: fact\ntags: [alpha]\nstatus: %s\ntrust: inferred\ncreated: 2026-11-01\nupdated: 2026-11-01\n---\nBody.\n"
+	first := "knowledge/alpha/one/first.md"
+	base := map[string]string{
+		".strata/config.toml":            "[engine]\nmin_version = \"0.1.0\"\n",
+		first:                            fmt.Sprintf(fm, "first", "first", "first", "active"),
+		"knowledge/_private/secret.md":   fmt.Sprintf(fm, "secret", "secret", "secret", "active"),
+		"knowledge/_archive/a/b/gone.md": fmt.Sprintf(fm, "gone", "gone", "gone", "active"),
+		"knowledge/alpha/one/old.md":     fmt.Sprintf(fm, "old", "old", "old", "deprecated"),
+	}
+	second := "knowledge/alpha/one/second.md"
+	for _, tc := range []struct {
+		name  string
+		extra map[string]string
+		want  []string
+	}{
+		{"sole", nil, nil},
+		{"two", map[string]string{second: fmt.Sprintf(fm, "second", "second", "second", "draft")}, []string{first, second}},
+	} {
+		dir := t.TempDir()
+		for p, c := range base {
+			testutil.WriteFile(t, dir, p, c)
+		}
+		for p, c := range tc.extra {
+			testutil.WriteFile(t, dir, p, c)
+		}
+		inst := open(t, dir)
+		own := Scope{Session: "s-1", OwnKnown: true, Own: []string{first, second}}
+		for _, opt := range []Options{
+			{Stage: StageEdit, Paths: []string{first, second}},
+			{Stage: StageStop, Scope: own},
+			{Stage: StageCommit, Scope: Scope{AddedKnown: true, Added: []string{first, second}}},
+			{Stage: StageCI},
+		} {
+			rep, err := Run(inst, opt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, f := range rep.Findings {
+				if f.Rule == RuleOrphan {
+					got = append(got, f.File)
+				}
+			}
+			want := tc.want
+			if opt.Stage == StageEdit {
+				want = nil // link/orphan does not run at edit
+			}
+			if strings.Join(got, ",") != strings.Join(want, ",") {
+				t.Errorf("%s at %s: link/orphan on %v, want %v", tc.name, opt.Stage, got, want)
+			}
+		}
+	}
+}
