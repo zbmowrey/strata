@@ -51,8 +51,23 @@ Claude Code plugin are versioned together.
   at the run's base, refusing rather than overwriting local changes; outcome `local-ff`.
 - `[garden] write_time_since`: the date an instance adopted write-time completeness. `strata init`
   sets it; shards created since then get `fix-orphan` without D-033's age gate.
+- **`/file`** plugin command: `/file <inbox-item> --into <id> | --new <domain>/<topic>/<id> |
+  --defer "<reason>" | --drop "<reason>"`, a thin caller of `strata file`.
+- **Write-time protocol evals**: `file-at-write`, `link-new-shard`, `defer-with-reason` and
+  `no-duplicate-on-create` in the standard suite, with two new assertions, `no_file_created: glob`
+  and `knowledge_complete: true` (the run's knowledge files pass `strata lint --stage commit`).
+  Scenario files are validated when loaded.
 
 ### Changed
+
+- **The protocol block and the instruction surfaces say the session finishes its own knowledge**
+  (spec 14 §7). CLAUDE.md §3 is now "Capture and file" (file each capture with `strata file`
+  before stopping; fill the template; link the new shard; extend a likely duplicate or pass
+  `--distinct-from`), and §7 calls `/garden` a maintenance pass. `strata upgrade` refreshes the
+  block (51 → 57 lines). The `strata-capture` skill carries the filing recipe and link-placement
+  heuristic; `strata-project` has the closing session distill its lessons; `strata-garden`
+  frames the run as maintenance and asks for a finding per write-time lapse; the `scribe` agent
+  is for any session's bulk filing; the stop hook's knowledge nudge names `strata file`.
 
 - **Hubs regenerate themselves.** `strata new shard`, `file`, `mv`, `supersede` and `archive` regenerate the
   affected hubs in the same call (`mv`, `supersede` and `archive` list them among the changed
@@ -65,8 +80,10 @@ Claude Code plugin are versioned together.
   stopping, after the item path (still the first line); it gains `--format json`.
 - `inbox/unfiled` suggests `strata file`; `compatible_with` ids are now checked for unresolved
   references, like `distinct_from`.
-- **`fix-orphan` counts links as `link/orphan` does:** inbox items, questions and frontmatter
-  references no longer make a shard reachable, so the gardener and the lint rule agree.
+- **`fix-orphan` counts links as `link/orphan` does:** inbox items, questions and other
+  frontmatter references (`supersedes`) no longer make a shard reachable, so the gardener and the
+  lint rule agree. Both count a playbook's, project.md's and script manifest's `shards:` list as
+  inbound links (one shared rule, `corpus.Reach`).
 - `strata capture`'s related shards must share at least two distinctive words with the capture.
 - Existing instances: upgrade the `strata` binary first (an older engine ratchets the new baseline
   entries away), then run `strata hubs`, add `baseline = ".strata/baselines/strata-lint.json"` to the

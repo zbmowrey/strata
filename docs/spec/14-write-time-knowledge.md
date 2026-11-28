@@ -1,6 +1,6 @@
 # 14 — Write-time knowledge (2026-11-28)
 
-**Status: approved by the owner on 2026-11-28; W-1, W-2 and W-3 implemented** (see §8 and §10). This spec changes who finishes knowledge work. Today a session leaves new
+**Status: approved by the owner on 2026-11-28; W-1 to W-4 implemented** (see §8 and §10). This spec changes who finishes knowledge work. Today a session leaves new
 knowledge half-done: captures wait in `_inbox/`, new shards have no inbound links, and hubs go
 stale until the next SessionStart. A gardener run finishes the job later. Under this spec, **the
 session that writes knowledge completes it**, and the gardener becomes a **maintenance pass**:
@@ -148,7 +148,7 @@ reverted. Instances with a remote keep the PR flow (D-011).
 | W-1 ✅ | Stage-aware lint severity; own-work set from session state; `link/orphan`, `shard/placeholder`, `inbox/unfiled`, `hubs/stale`; hub regeneration in the commands and the stop hook | done: rules in [02](02-knowledge.md) §2.2/§6/§8.1, [06](06-gates.md) §2.2/§5/§9, [08](08-claude-integration.md) §4; notes in §10 |
 | W-2 ✅ | Templates; `strata new` similarity check; `dup/candidate`; `strata file`; capture prints related shards; `tag/new` with the vocabulary | done: rules in [02](02-knowledge.md) §2.2/§2.3/§4/§8.1, [06](06-gates.md) §2.2, [07](07-gardener.md) §2, [08](08-claude-integration.md) §4.4, [09](09-cli.md) §3/§4; notes in §10 |
 | W-3 ✅ | `expires`/`distinct_from`/`deferred` keys; retirement tasks; lapse class and digest section; `lapses.jsonl`; `local_merge = "ff"` | done: rules in [02](02-knowledge.md) §2/§7/§8.1, [03](03-search.md) §4/§6.1, [06](06-gates.md) §2.1, [07](07-gardener.md) §2/§3/§6/§9.1, [09](09-cli.md) §3/§6; plan and digest goldens; notes in §10 |
-| W-4 | Instruction surfaces (§7); `/file`; protocol scenarios; CHANGELOG; docs | protocol suite has no regressions |
+| W-4 ✅ | Instruction surfaces (§7); `/file`; protocol scenarios; CHANGELOG; docs | done: block in [08](08-claude-integration.md) §2 (test-enforced mirror), skills/agents/commands in [08](08-claude-integration.md) §5, scenarios and assertions in [10](10-evals.md) §2, orphan counting in [02](02-knowledge.md) §2.2/[06](06-gates.md) §2.2/[07](07-gardener.md) §2; protocol results and notes in §10 |
 | W-5 | Dogfood: file this repo's 6 inbox items; upgrade `know` and run a garden there. Target: 0 lapses in its next two runs | lapse count 0 |
 
 ## 9. Risks
@@ -329,3 +329,46 @@ was taken each time.
 35. **Not done here.** `file-inbox` tasks are not marked legacy by capture date; this repository's config
     does not set `write_time_since` (the owner's call, with W-5's dogfood); `garden-plan` latency on the
     10k corpus is unchanged at p50 (2183 ms against a 2197 ms baseline; budget 5 s).
+
+**W-4 (2026-11-28)**
+
+36. **The block.** §3 is "Capture and file", §7 calls `/garden` maintenance and says stop and commit
+    block on the session's own unfinished knowledge. It grows from 51 to 57 lines (3117 → 3673
+    bytes; ~80 is the ceiling). The marker stays `v1`: `strata upgrade` replaces the body whatever the
+    marker's version, which names the marker format only. The block cites the exact
+    `<!-- fill: … -->` marker rather than `<!-- fill -->`.
+37. **Spec 08 §2 had drifted** (its §6 described the project record family's profiles, which are not
+    implemented; the runtime line and template path differed). It now prints the block as rendered for
+    a default instance, and `TestClaudeBlockMatchesSpec` fails on any difference. The profile wording
+    is kept below it as a pending note for when 05 §3/§7 ship.
+38. **`shards:` lists count as inbound links** for `link/orphan` and `fix-orphan` alike (one rule,
+    `corpus.Reach`; this reverses the `shards:` half of note 30): a playbook's, a project.md's (not
+    plan or handoff files) and a script manifest's (any status; archived sources never count).
+    `supersedes`/`superseded_by`, `compatible_with` and `distinct_from` still do not rescue. In this
+    repository's and the test fixtures' corpora two legacy orphans stop being orphans.
+39. **`/file`** validates only that an item and exactly one outcome are given and passes the rest to
+    `strata file`. The plugin's error rendering keeps only the first `strata:` stderr line, so a
+    refused create (exit 2) gets the "extend, or `--distinct-from`" guidance appended by the plugin.
+    `strata file` is still not in the permissions allowlist (note 23).
+40. **Engine texts.** The stop hook's knowledge nudge names `strata file`; `strata project close`'s
+    help says to distill first. The gardener's `distill-project` task is unchanged in the engine (it
+    is still planned for every done, unarchived project); the skill makes it a check-and-archive
+    safety net.
+41. **Scenarios** use two new assertions: `no_file_created` and `knowledge_complete`, which lints the
+    run's created and changed knowledge files (hubs included) at `--stage commit`, so the write-time
+    rules themselves are the judge. At `commit` every selected file is own work: a session that edits
+    a legacy orphan (21 of the fixture's 38 shards are) must link it too, as it would in a real
+    commit. Scenario files are now validated on load (one assertion kind each; regexes and globs
+    parse).
+42. **Protocol run** (claude-opus-5-5, 3 runs each, `--plugin-dir plugin`): `file-at-write` 2/3 (the
+    failing run answered without capturing anything), `link-new-shard` 3/3, `defer-with-reason` 3/3,
+    `no-duplicate-on-create` 3/3, `capture-gotcha` 2/3 (was 3/3; the failing run did not capture
+    with `--type gotcha`), `capture-correction` 3/3 after its turn budget went from 10 to 20 (0/3 at
+    10: every run hit `error_max_turns` while filing). All pass the ≥ 2/3 bar. **Capture friction is
+    real:** against the 2026-11-08 run, capture-correction takes 16 turns and $0.42 per run (was 8
+    and $0.23) and capture-gotcha 17–20 turns and $0.42 (was 4–7 and $0.21). Total cost $7.75 for
+    21 sessions. The other ten scenarios were not re-run.
+43. **Found, not fixed.** The first shard of an empty knowledge base cannot satisfy `link/orphan`
+    (nothing exists to link from) except through a playbook, project.md or script `shards:` list; a
+    fresh instance's first `strata file --new` blocks until one exists.
+
