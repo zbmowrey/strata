@@ -104,6 +104,16 @@ func TestOtherKinds(t *testing.T) {
 	if got := rules(Inbox("i.md", d, err)); len(got) != 0 {
 		t.Errorf("inbox: %v", got)
 	}
+	for src, want := range map[string][]string{
+		"deferred: waits for the owner\n": nil,
+		"deferred: \"\"\n":                {RuleRequired},
+		"deferred: [a, b]\n":              {RuleRequired, RuleType},
+	} {
+		d, err := parse("---\ntype: fact\ncaptured: 2026-01-01\n" + src + "---\ntext\n")
+		if got := rules(Inbox("i.md", d, err)); !slices.Equal(got, want) {
+			t.Errorf("inbox %q: %v, want %v", src, got, want)
+		}
+	}
 	d, err = parse("---\nid: q-1\nstatus: open\nraised_by: claude\nraised: 2026-01-01\nblocking: [x]\n---\n## Question\nWhy?\n")
 	if got := rules(Question("knowledge/_questions/q-1.md", d, err)); len(got) != 0 {
 		t.Errorf("question: %v", got)

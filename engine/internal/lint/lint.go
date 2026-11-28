@@ -30,8 +30,10 @@ const (
 
 // Options select what to lint.
 type Options struct {
+	Stage string        // edit|stop|commit|ci enables the write-time rules; "" = structural lint only
 	Paths []string      // instance-relative path prefixes; empty = everything
 	Kinds []corpus.Kind // empty = all kinds
+	Scope Scope         // whose work the stage-aware rules cover
 	Fix   bool
 }
 
@@ -180,6 +182,10 @@ func check(items []*item, cfg config.Config, layout corpus.Layout, opt Options) 
 		rep.Findings = append(rep.Findings, tbl.links(it)...)
 		rep.Findings = append(rep.Findings, tbl.refs(it)...)
 		rep.Findings = append(rep.Findings, tbl.duplicates(it)...)
+		rep.Findings = append(rep.Findings, tbl.completeness(it, opt)...)
+	}
+	if opt.Stage != "" {
+		rep.Findings = append(rep.Findings, staleHubs(items, layout, opt)...)
 	}
 	finding.Sort(rep.Findings)
 	return rep

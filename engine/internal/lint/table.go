@@ -3,6 +3,7 @@ package lint
 import (
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/zbmowrey/strata/engine/internal/corpus"
 	"github.com/zbmowrey/strata/engine/internal/doc"
@@ -11,14 +12,17 @@ import (
 
 // table maps identifiers to the items that declare them.
 type table struct {
-	knowledge map[string][]*item // shard, hub and question ids
-	scripts   map[string][]*item
-	playbooks map[string]*item
-	aliases   map[string]string // alias → shard id
+	inbound     map[string]int // shard id → reachable inbound links (lazy)
+	items       []*item
+	inboundOnce sync.Once
+	knowledge   map[string][]*item // shard, hub and question ids
+	scripts     map[string][]*item
+	playbooks   map[string]*item
+	aliases     map[string]string // alias → shard id
 }
 
 func buildTable(items []*item) *table {
-	t := &table{knowledge: map[string][]*item{}, scripts: map[string][]*item{}, playbooks: map[string]*item{}, aliases: map[string]string{}}
+	t := &table{items: items, knowledge: map[string][]*item{}, scripts: map[string][]*item{}, playbooks: map[string]*item{}, aliases: map[string]string{}}
 	for _, it := range items {
 		if it.id == "" {
 			continue

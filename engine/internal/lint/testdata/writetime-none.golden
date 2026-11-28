@@ -1,0 +1,1 @@
+knowledge/beta/two/linker.md:12:37  warning  link/alias  [[ali-alias|the aliased one]] links to alias "ali-alias"; use the id "aliased" (hint: run `strata lint --fix` to rewrite it)
