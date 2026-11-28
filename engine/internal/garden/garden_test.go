@@ -301,3 +301,37 @@ func TestConflictCompatibleWith(t *testing.T) {
 		t.Fatalf("compatible_with did not resolve the pair: %d conflict tasks", n)
 	}
 }
+
+// TestDuplicatesDistinctFrom: a pair recorded in distinct_from on either side
+// is a reviewed non-duplicate and never becomes a merge task again.
+func TestDuplicatesDistinctFrom(t *testing.T) {
+	t.Parallel()
+	inst := seeded(t)
+	merges := func() []string {
+		t.Helper()
+		p, err := Run(context.Background(), inst, Options{Now: now, Plan: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, task := range p.Tasks {
+			if task.Type == MergeDuplicates {
+				ids = append(ids, task.ID)
+			}
+		}
+		return ids
+	}
+	const pair = MergeDuplicates + ":pg-connection-pool-size+postgres-connection-pool"
+	if !slices.Contains(merges(), pair) {
+		t.Fatalf("seeded duplicate not detected: %v", merges())
+	}
+	const rel = "knowledge/database/postgres/pg-connection-pool-size.md"
+	raw, err := os.ReadFile(filepath.Join(inst.Root, filepath.FromSlash(rel)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteFile(t, inst.Root, rel, strings.Replace(string(raw), "sources:", "distinct_from: [postgres-connection-pool]\nsources:", 1))
+	if got := merges(); slices.Contains(got, pair) {
+		t.Fatalf("distinct_from did not resolve the pair: %v", got)
+	}
+}

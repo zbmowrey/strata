@@ -1,6 +1,7 @@
 package garden
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -172,7 +173,7 @@ func (r *run) conflicts() error {
 	}
 	for i, a := range claims {
 		for _, b := range claims[i+1:] {
-			if !related(a, b) || negated(a) == negated(b) || sharedWords(a.Title, b.Title) < 2 || compatible(a, b) {
+			if !related(a, b) || textsim.Negated(a.Title+" "+a.Summary) == textsim.Negated(b.Title+" "+b.Summary) || sharedWords(a.Title, b.Title) < 2 || compatible(a, b) {
 				continue
 			}
 			r.add(newTask(ResolveConflict, High, "confirm the contradiction from code or sources; correct the weaker claim or raise a question",
@@ -190,13 +191,7 @@ func compatible(a, b *index.Record) bool {
 }
 
 func listsID(r *index.Record, id string) bool {
-	list, _ := r.Meta["compatible_with"].([]any)
-	for _, v := range list {
-		if s, ok := v.(string); ok && s == id {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(metaStrings(r, "compatible_with"), id)
 }
 
 func related(a, b *index.Record) bool {
@@ -219,19 +214,6 @@ func related(a, b *index.Record) bool {
 		}
 	}
 	return n >= 2
-}
-
-var negations = []string{"not", "never", "no", "don't", "dont", "doesn't", "avoid", "without", "cannot", "can't"}
-
-func negated(r *index.Record) bool {
-	for _, w := range strings.Fields(strings.ToLower(r.Title + " " + r.Summary)) {
-		for _, n := range negations {
-			if strings.Trim(w, ".,;:!?`'\"()") == n {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func sharedWords(a, b string) int {

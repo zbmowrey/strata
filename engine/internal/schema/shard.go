@@ -23,8 +23,13 @@ var (
 var ShardKeys = []string{
 	"id", "title", "summary", "type", KeyTags, KeyAliases, "status", "trust", "created", "updated",
 	"sources", "verified_at", "review_after", "verify", "applies_to", "scripts", "gates",
-	"supersedes", "superseded_by", "compatible_with", "occurrences", "sensitive",
+	"supersedes", "superseded_by", "compatible_with", KeyDistinctFrom, "occurrences", "sensitive",
 }
+
+// KeyDistinctFrom lists shards reviewed side by side with this one and found
+// not to duplicate it (docs/spec/14 §6): it silences dup/candidate and the
+// gardener's merge-duplicates for the pair.
+const KeyDistinctFrom = "distinct_from"
 
 var shardKnown = set(ShardKeys...)
 
@@ -58,7 +63,7 @@ func Shard(in ShardInput, k config.Knowledge) []finding.Finding {
 		c.date(key)
 	}
 	c.duration("review_after")
-	for _, key := range []string{KeyTags, KeyAliases, "scripts", "gates", "supersedes", "compatible_with"} {
+	for _, key := range []string{KeyTags, KeyAliases, "scripts", "gates", "supersedes", "compatible_with", KeyDistinctFrom} {
 		c.list(key)
 	}
 	if v, ok := c.meta.Get(KeyTags); ok && isList(v) && len(c.meta.Strings(KeyTags)) == 0 {

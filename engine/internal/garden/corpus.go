@@ -40,7 +40,7 @@ func loadCorpus(inst *config.Instance) (*corpusData, error) {
 		for _, a := range rec.Aliases {
 			d.alias[strings.ToLower(a)] = rec.ID
 		}
-		if rec.Kind == "shard" && (rec.Status == "active" || rec.Status == "draft" || rec.Status == "") {
+		if rec.LiveShard() {
 			d.shards = append(d.shards, rec)
 		}
 	}

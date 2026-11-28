@@ -8,6 +8,7 @@ import (
 	"github.com/zbmowrey/strata/engine/internal/corpus"
 	"github.com/zbmowrey/strata/engine/internal/doc"
 	"github.com/zbmowrey/strata/engine/internal/finding"
+	"github.com/zbmowrey/strata/engine/internal/schema"
 )
 
 // table maps identifiers to the items that declare them.
@@ -150,6 +151,8 @@ func (t *table) refs(it *item) []finding.Finding {
 			{"scripts", it.meta.Strings("scripts"), t.scripts},
 			{"supersedes", it.meta.Strings("supersedes"), t.knowledge},
 			{"superseded_by", nonEmpty(it.meta.String("superseded_by")), t.knowledge},
+			{"compatible_with", it.meta.Strings("compatible_with"), t.knowledge},
+			{schema.KeyDistinctFrom, it.meta.Strings(schema.KeyDistinctFrom), t.knowledge},
 			{"verify", nonEmpty(verify), t.scripts},
 		}
 	case corpus.Script:
