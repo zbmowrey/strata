@@ -291,3 +291,13 @@ func must[T any](v T, err error) T {
 	}
 	return v
 }
+
+func TestSessionEnvDropsGitHookVars(t *testing.T) { //nolint:paralleltest // sets the environment
+	t.Setenv("GIT_DIR", "/enclosing/.git")
+	t.Setenv("GIT_INDEX_FILE", "/enclosing/.git/index")
+	for _, kv := range sessionEnv("") {
+		if strings.HasPrefix(kv, "GIT_DIR=") || strings.HasPrefix(kv, "GIT_INDEX_FILE=") {
+			t.Fatalf("fixture git would act on the hook's repository: %s", kv)
+		}
+	}
+}

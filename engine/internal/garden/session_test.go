@@ -10,6 +10,7 @@ import (
 
 	"github.com/zbmowrey/strata/engine/internal/config"
 	"github.com/zbmowrey/strata/engine/internal/fail"
+	"github.com/zbmowrey/strata/engine/internal/gitenv"
 	"github.com/zbmowrey/strata/engine/internal/testutil"
 )
 
@@ -17,7 +18,7 @@ func sh(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 	cmd := exec.CommandContext(context.Background(), args[0], args[1:]...)
 	cmd.Dir = dir
-	cmd.Env = cleanGitEnv(os.Environ())
+	cmd.Env = gitenv.Clean(os.Environ())
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v: %v\n%s", args, err, out)

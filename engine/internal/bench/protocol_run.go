@@ -17,6 +17,7 @@ import (
 
 	"github.com/zbmowrey/strata/engine/internal/config"
 	"github.com/zbmowrey/strata/engine/internal/fsutil"
+	"github.com/zbmowrey/strata/engine/internal/gitenv"
 	"github.com/zbmowrey/strata/engine/internal/setup"
 )
 
@@ -251,7 +252,9 @@ func claudeArgs(sc *Scenario, opt ProtocolOptions) []string {
 
 // sessionEnv puts the strata binary first on PATH (hooks call `strata`).
 func sessionEnv(strata string) []string {
-	env := os.Environ()
+	// The fixture is its own repository: drop what a git hook exports
+	// (GIT_DIR, GIT_INDEX_FILE, …) so git, claude and strata act on it.
+	env := gitenv.Clean(os.Environ())
 	if strata == "" {
 		return env
 	}

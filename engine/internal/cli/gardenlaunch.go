@@ -18,6 +18,7 @@ import (
 	"github.com/zbmowrey/strata/engine/internal/config"
 	"github.com/zbmowrey/strata/engine/internal/fsutil"
 	"github.com/zbmowrey/strata/engine/internal/garden"
+	"github.com/zbmowrey/strata/engine/internal/gitenv"
 	"github.com/zbmowrey/strata/engine/internal/perms"
 )
 
@@ -74,6 +75,7 @@ func verifyRun(ctx context.Context, self, worktree string) (map[string]string, b
 	} {
 		cmd := exec.CommandContext(ctx, self, args...) //nolint:gosec // G204: the strata binary itself
 		cmd.Dir = worktree
+		cmd.Env = gitenv.Clean(os.Environ())
 		b, err := cmd.CombinedOutput()
 		if err != nil {
 			ok = false
@@ -137,7 +139,7 @@ func (l launcher) launch(ctx context.Context, inst *config.Instance, resume, dry
 		return 0, nil, fmt.Errorf("garden launch: %w", err)
 	}
 	defer func() { _ = logf.Close() }()
-	env := append(os.Environ(), envNoAutolaunch+"=1")
+	env := append(gitenv.Clean(os.Environ()), envNoAutolaunch+"=1")
 	// Detached: not tied to the caller's context, which ends with the hook.
 	cmd, err := l.exec(context.WithoutCancel(ctx), inst.Root, env, logf, argv[0], argv[1:]...)
 	if err != nil {
@@ -209,7 +211,7 @@ func (l launcher) supervise(ctx context.Context, inst *config.Instance, resume b
 	if err != nil {
 		return "", err
 	}
-	env := append(os.Environ(), envGarden+"=1", envGardenRun+"="+res.Run, envNoAutolaunch+"=1")
+	env := append(gitenv.Clean(os.Environ()), envGarden+"=1", envGardenRun+"="+res.Run, envNoAutolaunch+"=1")
 	outcome := l.runAgent(ctx, inst, res, env, logf, args, now)
 	if outcome != "" {
 		garden.RecordOutcome(inst, outcome, now(), 0)
