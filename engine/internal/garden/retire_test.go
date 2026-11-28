@@ -130,7 +130,8 @@ func TestEveryTaskTypeHasAClass(t *testing.T) {
 }
 
 // fix-orphan and link/orphan agree on what an orphan is: inbox items,
-// questions, hubs and frontmatter references do not make a shard reachable.
+// questions, hubs and supersedes do not make a shard reachable; `shards:`
+// lists do.
 func TestOrphansMatchLinkOrphan(t *testing.T) {
 	t.Parallel()
 	root := testutil.CopyFixture(t, "instance-basic")
@@ -163,6 +164,60 @@ func TestOrphansMatchLinkOrphan(t *testing.T) {
 	}
 	if !slices.Contains(garden, "coverage-floor") {
 		t.Error("a shard linked only from a question is an orphan")
+	}
+	if slices.Contains(garden, "hanging-test-diagnosis") || slices.Contains(garden, "image-tagging") {
+		t.Error("a shard named by a playbook's or a script's shards: is reachable")
+	}
+}
+
+// Frontmatter `shards:` lists of playbooks, project.md files and script
+// manifests are intentional inbound links for fix-orphan and link/orphan
+// alike; supersedes/superseded_by, a plan's `shards:` and archived sources are
+// not (corpus.Reach).
+func TestShardRefsRescueOrphans(t *testing.T) {
+	t.Parallel()
+	ref := func(id, extra string) string { return shard(id, "Shard "+id, "fact", "2026-01-01", extra, "x") }
+	files := map[string]string{
+		"knowledge/ops/x/by-playbook.md":   ref("by-playbook", ""),
+		"knowledge/ops/x/by-project.md":    ref("by-project", ""),
+		"knowledge/ops/x/by-script.md":     ref("by-script", ""),
+		"knowledge/ops/x/by-alias.md":      ref("by-alias", "aliases: [the-alias]\n"),
+		"knowledge/ops/x/old-claim.md":     ref("old-claim", "superseded_by: new-claim\n"),
+		"knowledge/ops/x/new-claim.md":     ref("new-claim", "supersedes: [old-claim]\n"),
+		"knowledge/ops/x/by-plan.md":       ref("by-plan", ""),
+		"knowledge/ops/x/by-archived.md":   ref("by-archived", ""),
+		"knowledge/ops/x/by-deprecated.md": ref("by-deprecated", ""),
+		".claude/skills/runbook/SKILL.md":  "---\nname: runbook\ndescription: A runbook.\ntags: [ops]\nshards: [by-playbook]\n---\n# Runbook\n",
+		"projects/p1/project.md":           "---\nid: p1\ntitle: P1\nstatus: active\ngoal: g\ncreated: 2026-01-01\nupdated: 2026-01-01\nshards: [by-project]\n---\nBody.\n",
+		"projects/p1/plan.md":              "---\nshards: [by-plan]\n---\n# Plan\n",
+		"projects/_archive/p0/project.md":  "---\nid: p0\ntitle: P0\nstatus: closed\ngoal: g\ncreated: 2026-01-01\nupdated: 2026-01-01\nshards: [by-archived]\n---\nBody.\n",
+		"scripts/ops/tool/script.yaml":     "id: tool\nsummary: A tool.\nstatus: active\nshards: [by-script, the-alias]\n",
+		"scripts/ops/old/script.yaml":      "id: old\nsummary: Old tool.\nstatus: deprecated\nshards: [by-deprecated]\n",
+	}
+	inst := miniInstance(t, "[garden]\norphan_min_age_days = 0\n", files)
+	var garden []string
+	for _, tk := range planOf(t, inst).Tasks {
+		if tk.Type == FixOrphan {
+			garden = append(garden, tk.Targets[0])
+		}
+	}
+	rep, err := lint.Run(inst, lint.Options{Stage: lint.StageCI})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lintIDs []string
+	for _, f := range rep.Findings {
+		if f.Rule == lint.RuleOrphan {
+			lintIDs = append(lintIDs, strings.TrimSuffix(f.File[strings.LastIndex(f.File, "/")+1:], ".md"))
+		}
+	}
+	slices.Sort(garden)
+	slices.Sort(lintIDs)
+	// A deprecated script still names the shard it implements: only archived
+	// sources stop counting.
+	want := []string{"by-archived", "by-plan", "new-claim", "old-claim"}
+	if !slices.Equal(garden, want) || !slices.Equal(lintIDs, want) {
+		t.Fatalf("fix-orphan %v\nlink/orphan %v\nwant %v", garden, lintIDs, want)
 	}
 }
 

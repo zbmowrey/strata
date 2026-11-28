@@ -2,6 +2,7 @@ package lint
 
 import (
 	"bytes"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -224,5 +225,33 @@ func TestUnparsableShardSkipsWriteTimeRules(t *testing.T) {
 		if strings.HasPrefix(f.Rule, "shard/") || f.Rule == RuleOrphan {
 			t.Errorf("unexpected %+v", f)
 		}
+	}
+}
+
+// A `shards:` list in a script manifest or project.md makes a shard
+// reachable; supersedes does not (corpus.Reach, shared with fix-orphan).
+func TestShardRefsAreInboundLinks(t *testing.T) {
+	t.Parallel()
+	dir := testutil.CopyFixture(t, "lint-writetime")
+	testutil.WriteFile(t, dir, "scripts/alpha/tool/script.yaml", "id: tool\nsummary: A tool.\nshards: [orphan]\n")
+	testutil.WriteFile(t, dir, "projects/p1/project.md", "---\nid: p1\nshards: [self-only]\n---\nBody.\n")
+	fm := "---\nid: %s\ntitle: T %s\nsummary: S %s.\ntype: fact\ntags: [alpha]\nstatus: active\ntrust: inferred\ncreated: 2026-11-01\nupdated: 2026-11-01\n%s---\nBody.\n"
+	testutil.WriteFile(t, dir, "knowledge/alpha/one/lonely.md", fmt.Sprintf(fm, "lonely", "lonely", "lonely", "superseded_by: later\n"))
+	testutil.WriteFile(t, dir, "knowledge/alpha/one/later.md", fmt.Sprintf(fm, "later", "later", "later", "supersedes: [lonely]\n"))
+	rep, err := Run(open(t, dir), Options{Stage: StageCI})
+	if err != nil {
+		t.Fatal(err)
+	}
+	orphans := map[string]bool{}
+	for _, f := range rep.Findings {
+		if f.Rule == RuleOrphan {
+			orphans[f.File] = true
+		}
+	}
+	if orphans[wtOrphan] || orphans[wtSelfOnly] {
+		t.Errorf("shards: lists must count as inbound links: %v", orphans)
+	}
+	if !orphans["knowledge/alpha/one/lonely.md"] || !orphans["knowledge/alpha/one/later.md"] {
+		t.Errorf("supersedes must not rescue a shard: %v", orphans)
 	}
 }

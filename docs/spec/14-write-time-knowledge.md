@@ -36,7 +36,7 @@ severity per rule, `engine/internal/gates/runner.go:149`).
 
 | Rule | Fires when | edit | stop (own work) | commit (staged) | ci / legacy |
 |---|---|---|---|---|---|
-| `link/orphan` | shard has no inbound link from a non-hub shard, playbook or project file | — | error | error | warning |
+| `link/orphan` | shard has no inbound link from a non-hub shard, playbook or project file (a wikilink, or a `shards:` entry of a playbook, project.md or script manifest) | — | error | error | warning |
 | `shard/placeholder` | title, summary or body still holds a template marker (`TODO`, `<!-- fill: … -->`) | warning | error | error | error |
 | `inbox/unfiled` | an inbox item captured by this session (its `session:` key) is not filed or deferred | — | error | error (added inbox files) | warning |
 | `dup/candidate` | a new shard's title Dice ≥ 0.8, or body MinHash ≥ 0.6, against an active shard (thresholds as `garden/dupes.go`) | — | error unless `distinct_from: [id]` | error unless `distinct_from` | warning |

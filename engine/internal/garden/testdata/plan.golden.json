@@ -12,7 +12,7 @@
     "file-inbox": 2,
     "fill-gap": 1,
     "fix-broken-link": 2,
-    "fix-orphan": 28,
+    "fix-orphan": 26,
     "merge-duplicates": 1,
     "promote": 7,
     "resolve-conflict": 1,
@@ -23,7 +23,7 @@
   },
   "classes": {
     "housekeeping": 3,
-    "lapse": 31,
+    "lapse": 29,
     "patterns": 11,
     "reconciliation": 2,
     "retirement": 5,
@@ -212,22 +212,6 @@
     },
     {
       "evidence": {
-        "domain": "testing",
-        "legacy": true,
-        "path": "knowledge/testing/debugging/hanging-test-diagnosis.md",
-        "topic": "debugging"
-      },
-      "id": "fix-orphan:hanging-test-diagnosis",
-      "type": "fix-orphan",
-      "class": "lapse",
-      "risk": "low",
-      "suggested_action": "link it from related shards (See also) or merge it into one",
-      "targets": [
-        "hanging-test-diagnosis"
-      ]
-    },
-    {
-      "evidence": {
         "domain": "api",
         "legacy": true,
         "path": "knowledge/api/http/http-timeouts.md",
@@ -240,22 +224,6 @@
       "suggested_action": "link it from related shards (See also) or merge it into one",
       "targets": [
         "http-timeouts"
-      ]
-    },
-    {
-      "evidence": {
-        "domain": "infra",
-        "legacy": true,
-        "path": "knowledge/infra/deploy/image-tagging.md",
-        "topic": "deploy"
-      },
-      "id": "fix-orphan:image-tagging",
-      "type": "fix-orphan",
-      "class": "lapse",
-      "risk": "low",
-      "suggested_action": "link it from related shards (See also) or merge it into one",
-      "targets": [
-        "image-tagging"
       ]
     },
     {

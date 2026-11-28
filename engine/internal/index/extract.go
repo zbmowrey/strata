@@ -49,6 +49,13 @@ type LinkRec struct {
 	Dst, Anchor, Kind string
 }
 
+// Link kinds that make a shard reachable (corpus.Reach): a body wikilink,
+// and an id from a `shards:` list (corpus.ShardRefKey).
+const (
+	LinkWiki     = "wikilink"
+	LinkShardRef = "related"
+)
+
 // extractor turns corpus files into records.
 type extractor struct {
 	layout corpus.Layout
@@ -80,7 +87,7 @@ func (x *extractor) base(f corpus.File, d *doc.Doc) Record {
 	}
 	for _, l := range d.Links {
 		if l.Target != "" && !strings.Contains(l.Target, ".") {
-			r.Links = append(r.Links, LinkRec{Dst: l.Target, Anchor: l.Anchor, Kind: "wikilink"})
+			r.Links = append(r.Links, LinkRec{Dst: l.Target, Anchor: l.Anchor, Kind: LinkWiki})
 		}
 	}
 	return r
@@ -110,7 +117,7 @@ func (x *extractor) markdown(f corpus.File, d *doc.Doc) Record {
 		r.Title = firstNonEmpty(r.Title, r.ID)
 		r.Summary = d.Meta.String("description")
 		r.Status = firstNonEmpty(r.Status, "active")
-		r.Links = append(r.Links, refLinks(d.Meta, "shards", "related")...)
+		r.Links = append(r.Links, refLinks(d.Meta, corpus.ShardRefKey, LinkShardRef)...)
 		r.Links = append(r.Links, refLinks(d.Meta, "scripts", "scripts")...)
 	default:
 	}
@@ -176,7 +183,7 @@ func (x *extractor) script(f corpus.File, raw []byte) Record {
 		r.Domain = parts[0]
 	}
 	r.Body = strings.Join([]string{m.String("description"), m.String("usage"), examplesText(m)}, "\n")
-	r.Links = refLinks(m, "shards", "related")
+	r.Links = refLinks(m, corpus.ShardRefKey, LinkShardRef)
 	return r
 }
 

@@ -66,7 +66,7 @@ work a file is:
 
 | Rule | Fires when | edit | stop: own / other | commit | ci |
 |---|---|---|---|---|---|
-| `link/orphan` | a live public shard has no inbound link from a non-hub shard, a playbook or a project file (hubs, inbox items, questions, scripts, archived files and, for a public shard, the private tier do not count) | — | error / warning | error | warning |
+| `link/orphan` | a live public shard has no inbound link: no wikilink from a non-hub shard, a playbook or a project file, and no `shards:` entry in a playbook, a project.md or a script manifest (hubs, inbox items, questions, other frontmatter references such as `supersedes`, archived files and, for a public shard, the private tier do not count; `corpus.Reach`) | — | error / warning | error | warning |
 | `shard/placeholder` | the title or summary starts with `TODO` or holds `<!-- fill: … -->`, or a body line outside code is a `TODO:` skeleton line, a bare `TODO` list item, or holds `<!-- fill: … -->` (archived shards exempt) | warning | error / warning | error | error |
 | `inbox/unfiled` | an inbox item has no `deferred:` reason (filing deletes it) | — | error / warning | error for added files, else warning | warning |
 | `hubs/stale` | an existing hub, or the root index, differs from its regenerated form; in scope when it, or a shard of its domain, is selected | — | warning (the stop hook regenerates first) | error | error |

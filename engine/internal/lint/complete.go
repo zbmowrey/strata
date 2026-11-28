@@ -44,8 +44,8 @@ func (t *table) completeness(it *item, opt Options) []finding.Finding {
 	return nil
 }
 
-// orphan flags a shard nothing links to except generated hubs, inbox items
-// and questions (D-033's definition; at write time without the age gate).
+// orphan flags a shard nothing makes reachable (inboundCount; D-033's
+// definition, at write time without the age gate).
 func (t *table) orphan(it *item, opt Options) (finding.Finding, bool) {
 	sev, ok := StageSeverity(RuleOrphan, opt.Stage, opt.Scope.ownAt(opt.Stage, it.file.Rel))
 	if !ok || !liveShard(it) || t.inboundCount(it.id) > 0 {
@@ -53,15 +53,17 @@ func (t *table) orphan(it *item, opt Options) (finding.Finding, bool) {
 	}
 	return finding.Finding{
 		Rule: RuleOrphan, Severity: sev, File: it.file.Rel, Line: 1, Col: 1,
-		Message: fmt.Sprintf("no shard, playbook or project file links to %q (hubs do not count)", it.id),
+		Message: fmt.Sprintf("no shard, playbook, project file or script links to %q (hubs do not count)", it.id),
 		FixHint: "link it from a related shard: a sibling in the same topic, or the shard this claim refines ([[" + it.id + "]])",
 	}, true
 }
 
-// inboundCount counts documents linking to id that make it reachable: live
-// shards, playbooks and project files. Hubs, inbox items, questions and
-// scripts do not count; archived files do not count; the private tier
-// counts only for private targets.
+// inboundCount counts documents linking to id that make it reachable
+// (corpus.Reach): wikilinks from live shards, playbooks and project files,
+// and the `shards:` lists of playbooks, project.md files and script
+// manifests. Hubs, inbox items and questions do not count, nor do other
+// frontmatter references (supersedes); archived files do not count; the
+// private tier counts only for private targets. Each source counts once.
 func (t *table) inboundCount(id string) int {
 	t.inboundOnce.Do(t.buildInbound)
 	return t.inbound[id]
@@ -73,14 +75,9 @@ func (t *table) buildInbound() {
 		if src.doc == nil || src.file.Archived {
 			continue
 		}
-		switch src.file.Kind {
-		case corpus.Shard, corpus.Playbook, corpus.Project:
-		default:
-			continue
-		}
 		seen := map[string]bool{}
-		for _, l := range src.doc.Links {
-			dst, ok := t.resolveShard(l.Target)
+		for _, target := range reachTargets(src) {
+			dst, ok := t.resolveShard(target)
 			if !ok || dst == src || seen[dst.id] {
 				continue
 			}
@@ -91,6 +88,22 @@ func (t *table) buildInbound() {
 			t.inbound[dst.id]++
 		}
 	}
+}
+
+// reachTargets lists the link targets of src that count for reachability
+// (corpus.Reach): its wikilinks and its `shards:` list, as its kind allows.
+func reachTargets(src *item) []string {
+	wikilinks, shardRefs := corpus.Reach(src.file.Kind, src.file.Role)
+	var out []string
+	if wikilinks {
+		for _, l := range src.doc.Links {
+			out = append(out, l.Target)
+		}
+	}
+	if shardRefs && src.meta != nil {
+		out = append(out, src.meta.Strings(corpus.ShardRefKey)...)
+	}
+	return out
 }
 
 // resolveShard resolves a link target (id or alias) to a shard.

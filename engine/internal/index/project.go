@@ -38,7 +38,7 @@ func (x *extractor) project(f corpus.File, raw []byte) []Record {
 		r.Title = firstNonEmpty(r.Title, slug)
 		r.Summary = firstNonEmpty(d.Meta.String("goal"), truncate(d.FirstParagraph(), 160))
 		r.Type = "project"
-		r.Links = append(r.Links, refLinks(d.Meta, "shards", "related")...)
+		r.Links = append(r.Links, refLinks(d.Meta, corpus.ShardRefKey, LinkShardRef)...)
 	case "log":
 		return x.logEntries(f, d, slug, r.Status)
 	default:
@@ -112,7 +112,7 @@ func (x *extractor) entryLinks(d *doc.Doc, h doc.Heading) []LinkRec {
 	var out []LinkRec
 	for _, l := range d.Links {
 		if l.Offset >= h.Start && l.Offset < h.End && l.Target != "" {
-			out = append(out, LinkRec{Dst: l.Target, Anchor: l.Anchor, Kind: "wikilink"})
+			out = append(out, LinkRec{Dst: l.Target, Anchor: l.Anchor, Kind: LinkWiki})
 		}
 	}
 	return out

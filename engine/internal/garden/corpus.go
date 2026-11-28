@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/zbmowrey/strata/engine/internal/config"
+	"github.com/zbmowrey/strata/engine/internal/corpus"
 	"github.com/zbmowrey/strata/engine/internal/index"
 )
 
@@ -80,35 +81,30 @@ func (d *corpusData) inboundFrom(id string, skipKinds ...string) int {
 // as strata-lint's link/orphan counts them.
 func (d *corpusData) reachable(id string) int { return d.reach[id] }
 
-// buildReach counts, per target, the distinct live (unarchived) shard,
-// playbook and project files linking to it by wikilink. Hubs, inbox items,
-// questions and scripts do not count, nor do frontmatter references
-// (supersedes, a playbook's shards:): only links a reader can follow.
+// buildReach counts, per target, the distinct live (unarchived) files that
+// make it reachable as strata-lint's link/orphan counts them (corpus.Reach):
+// wikilinks from shards, playbooks and project files, and the `shards:`
+// lists of playbooks, project.md files and script manifests. Hubs, inbox
+// items and questions do not count, nor do other frontmatter references
+// (supersedes, superseded_by).
 func (d *corpusData) buildReach() {
 	d.reach = map[string]int{}
 	seen := map[[2]string]bool{}
 	for _, src := range d.recs {
-		if src.Status == "archived" || !reachSource(src.Kind) {
+		if src.Status == "archived" {
 			continue
 		}
+		wikilinks, shardRefs := corpus.Reach(corpus.Kind(src.Kind), src.Type)
 		for _, l := range src.Links {
+			counts := (wikilinks && l.Kind == index.LinkWiki) || (shardRefs && l.Kind == index.LinkShardRef)
 			dst, ok := d.resolve(l.Dst)
 			key := [2]string{src.Src, dst}
-			if !ok || l.Kind != "wikilink" || dst == src.ID || seen[key] {
+			if !counts || !ok || dst == src.ID || seen[key] {
 				continue
 			}
 			seen[key] = true
 			d.reach[dst]++
 		}
-	}
-}
-
-func reachSource(kind string) bool {
-	switch kind {
-	case kindShard, kindPlaybook, "project":
-		return true
-	default:
-		return false
 	}
 }
 

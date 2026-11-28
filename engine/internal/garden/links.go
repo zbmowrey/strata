@@ -7,6 +7,7 @@ import (
 
 	"github.com/zbmowrey/strata/engine/internal/doc"
 	"github.com/zbmowrey/strata/engine/internal/fsutil"
+	"github.com/zbmowrey/strata/engine/internal/index"
 	"github.com/zbmowrey/strata/engine/internal/lint"
 	"github.com/zbmowrey/strata/engine/internal/textsim"
 )
@@ -28,7 +29,7 @@ func (r *run) brokenLinks() error {
 				continue
 			}
 			cands := candidates(l.Dst, names)
-			if len(cands) == 1 && r.opt.Apply && l.Kind == "wikilink" {
+			if len(cands) == 1 && r.opt.Apply && l.Kind == index.LinkWiki {
 				repl[l.Dst] = cands[0]
 				continue
 			}
