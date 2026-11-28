@@ -3,6 +3,7 @@ package doctor
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os/exec"
 	"regexp"
 	"slices"
@@ -124,6 +125,29 @@ func (d *doctor) lintSummary() []Check {
 		return []Check{{Name: checkLint, Status: Warn, Message: msg, Fix: "strata lint"}}
 	}
 	return []Check{{Name: checkLint, Status: OK, Message: msg}}
+}
+
+// templates validates the instance's shard template overrides
+// (.strata/templates/shard/<type>.md, docs/spec/14 §4); without overrides
+// there is nothing to report.
+func (d *doctor) templates() []Check {
+	probs, err := knowledge.New(d.inst, d.opt.Now, nil).TemplateProblems()
+	if err != nil {
+		return []Check{{Name: "templates", Status: Fail, Message: err.Error()}}
+	}
+	if len(probs) == 0 {
+		return nil
+	}
+	var bad []string
+	for _, rel := range slices.Sorted(maps.Keys(probs)) {
+		if len(probs[rel]) > 0 {
+			bad = append(bad, rel+": "+strings.Join(probs[rel], "; "))
+		}
+	}
+	if len(bad) > 0 {
+		return []Check{{Name: "templates", Status: Warn, Message: strings.Join(bad, " · "), Fix: "fix or remove the override (`strata new shard` falls back to the built-in template without it)"}}
+	}
+	return []Check{{Name: "templates", Status: OK, Message: plural(len(probs), "template override") + " valid"}}
 }
 
 func (d *doctor) questions() []Check {

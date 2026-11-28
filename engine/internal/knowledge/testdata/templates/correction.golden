@@ -1,0 +1,12 @@
+---
+id: tmpl-correction
+title: "<!-- fill: title, ≤ 80 chars -->"
+summary: "<!-- fill: one-line summary shown in search results, ≤ 160 chars -->"
+type: correction
+tags: [tmpl]
+status: active
+trust: inferred
+created: 2026-11-07
+updated: 2026-11-07
+---
+<!-- fill: the right answer, and the mistake it corrects, in ≤ 3 sentences -->

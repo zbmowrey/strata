@@ -1,18 +1,21 @@
 ---
 id: new-gotcha
-title: TODO new gotcha
-summary: TODO one-line summary shown in search results
+title: "<!-- fill: title, ≤ 80 chars -->"
+summary: "<!-- fill: one-line summary shown in search results, ≤ 160 chars -->"
 type: gotcha
 tags: [newdom]
-status: draft
+status: active
 trust: inferred
 created: 2026-11-07
 updated: 2026-11-07
 ---
-TODO: state the trap plainly in ≤ 3 sentences.
+<!-- fill: the trap, stated plainly in ≤ 3 sentences -->
 
 ## Symptom
+<!-- fill: what you see when you hit it -->
 
 ## Cause
+<!-- fill: why it happens -->
 
 ## Fix
+<!-- fill: what to do instead -->

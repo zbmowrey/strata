@@ -15,7 +15,7 @@ import (
 )
 
 // FillMarker opens the explicit template placeholder (docs/spec/14 §4).
-const FillMarker = "<!-- fill:"
+const FillMarker = schema.FillMarker
 
 // todoLine matches the TODO skeleton lines `strata new shard` writes
 // ("TODO: state the claim…", "1. TODO"): a line that starts with "TODO:",
@@ -140,7 +140,7 @@ func placeholders(it *item, opt Options) []finding.Finding {
 	}
 	var out []finding.Finding
 	for _, key := range []string{"title", "summary"} {
-		if v := it.meta.String(key); strings.HasPrefix(v, "TODO") || strings.Contains(v, FillMarker) {
+		if schema.IsPlaceholder(it.meta.String(key)) {
 			line, col := it.meta.Pos(key)
 			out = append(out, mk(line, col, key))
 		}

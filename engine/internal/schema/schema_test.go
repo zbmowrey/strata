@@ -217,3 +217,14 @@ func TestSources(t *testing.T) {
 		t.Fatalf("%+v", s)
 	}
 }
+
+func TestDupDocStripsPlaceholders(t *testing.T) {
+	t.Parallel()
+	d := DupDoc("x", "<!-- fill: title -->", "TODO summary", "<!-- fill: the claim,\nover two lines -->\n\n## Fix\nReal text.", nil, []string{"y"})
+	if d.Title != "" || d.Summary != "" || strings.Contains(d.Body, "fill") || !strings.Contains(d.Body, "Real text.") || d.Distinct[0] != "y" {
+		t.Fatalf("%+v", d)
+	}
+	if IsPlaceholder("A real title") {
+		t.Fatal("real title is not a placeholder")
+	}
+}

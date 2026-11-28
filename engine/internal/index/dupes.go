@@ -31,5 +31,5 @@ func (r *Record) DupDoc() textsim.Doc {
 			}
 		}
 	}
-	return textsim.Doc{ID: r.ID, Title: r.Title, Summary: r.Summary, Body: r.Body, Aliases: r.Aliases, Distinct: distinct}
+	return schema.DupDoc(r.ID, r.Title, r.Summary, r.Body, r.Aliases, distinct)
 }

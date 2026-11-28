@@ -122,7 +122,7 @@ func TestHubsDeterministicAndPreserveIntro(t *testing.T) {
 	raw := read(t, dir, hub)
 	withIntro := strings.Replace(raw, "---\n\n<!-- strata:hub:begin", "---\nHand-written intro: testing is sacred.\n\n<!-- strata:hub:begin", 1)
 	testutil.WriteFile(t, dir, hub, withIntro)
-	if _, err := s.NewShard(NewShardInput{Path: "testing/newtopic/brand-new-thing", Type: "fact", Title: "Brand new", Summary: "s"}); err != nil {
+	if _, _, err := s.NewShard(NewShardInput{Path: "testing/newtopic/brand-new-thing", Type: "fact", Title: "Brand new", Summary: "s"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Supersede("ci-cache-keys", "ci-pipeline-stages"); err != nil {
@@ -183,7 +183,7 @@ func TestNewShardAndPlaybook(t *testing.T) {
 	t.Parallel()
 	s, dir := newStore(t)
 	for _, typ := range []string{"gotcha", "decision", "standard", "howto", "fact"} {
-		rel, err := s.NewShard(NewShardInput{Path: "newdom/topic/new-" + typ, Type: typ})
+		rel, _, err := s.NewShard(NewShardInput{Path: "newdom/topic/new-" + typ, Type: typ})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -198,7 +198,7 @@ func TestNewShardAndPlaybook(t *testing.T) {
 		{Path: "a/b/ok-id", Type: "rumor"},
 		{Path: "a/b/deploy-flow", Type: "fact"},
 	} {
-		if _, err := s.NewShard(in); fail.CodeOf(err) != fail.Usage {
+		if _, _, err := s.NewShard(in); fail.CodeOf(err) != fail.Usage {
 			t.Errorf("%+v: %v", in, err)
 		}
 	}
@@ -337,7 +337,7 @@ func TestRefreshHubsOnlyForShardChanges(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "knowledge", "_hubs")); !os.IsNotExist(err) {
 		t.Fatal("hubs written for non-shard paths")
 	}
-	rel, err := s.NewShard(NewShardInput{Path: "api/auth/fresh-claim", Type: "fact", Title: "Fresh", Summary: "A fresh claim."})
+	rel, _, err := s.NewShard(NewShardInput{Path: "api/auth/fresh-claim", Type: "fact", Title: "Fresh", Summary: "A fresh claim."})
 	if err != nil {
 		t.Fatal(err)
 	}

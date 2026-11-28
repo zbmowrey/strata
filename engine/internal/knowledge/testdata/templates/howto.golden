@@ -1,0 +1,14 @@
+---
+id: tmpl-howto
+title: "<!-- fill: title, ≤ 80 chars -->"
+summary: "<!-- fill: one-line summary shown in search results, ≤ 160 chars -->"
+type: howto
+tags: [tmpl]
+status: active
+trust: inferred
+created: 2026-11-07
+updated: 2026-11-07
+---
+<!-- fill: what this procedure achieves, in one sentence -->
+
+1. <!-- fill: the first step (≤ 10 steps; a longer procedure is a playbook) -->

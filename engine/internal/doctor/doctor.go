@@ -59,7 +59,7 @@ func Run(ctx context.Context, inst *config.Instance, opt Options) []Check {
 	d := &doctor{ctx: ctx, inst: inst, opt: opt}
 	out := make([]Check, 0, 16)
 	for _, f := range []func() []Check{
-		d.engine, d.plugin, d.managed, d.gitHook, d.indexHealth, d.gatesConfig, d.tools, d.lintSummary, d.questions, d.gardenLock,
+		d.engine, d.plugin, d.managed, d.gitHook, d.indexHealth, d.gatesConfig, d.tools, d.lintSummary, d.templates, d.questions, d.gardenLock,
 	} {
 		out = append(out, f()...)
 	}

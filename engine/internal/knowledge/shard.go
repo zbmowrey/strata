@@ -1,22 +1,19 @@
 package knowledge
 
 import (
+	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/zbmowrey/strata/engine/internal/fail"
+	"github.com/zbmowrey/strata/engine/internal/index"
 	"github.com/zbmowrey/strata/engine/internal/schema"
+	"github.com/zbmowrey/strata/engine/internal/textsim"
 )
-
-// bodies are the type-specific section skeletons (docs/spec/02-knowledge.md §4).
-var bodies = map[string]string{
-	"gotcha":   "TODO: state the trap plainly in ≤ 3 sentences.\n\n## Symptom\n\n## Cause\n\n## Fix\n",
-	"decision": "TODO: state the decision plainly in ≤ 3 sentences.\n\n## Context\n\n## Decision\n\n## Alternatives\n\n## Consequences\n",
-	"standard": "TODO: state the rule plainly in ≤ 3 sentences.\n\n## Rule\n\n## Rationale\n\n## Enforcement\nnone yet\n",
-	"howto":    "TODO: what this procedure achieves, in one sentence.\n\n1. TODO\n",
-}
 
 // NewShardInput describes a shard to scaffold.
 type NewShardInput struct {
@@ -24,70 +21,177 @@ type NewShardInput struct {
 	Type    string
 	Title   string
 	Summary string
+	// Body, when set, replaces the template's opening claim placeholder
+	// (`strata file --new` prefills the inbox item's text).
+	Body string
+	// Sources is a rendered sources value (a YAML list); "" writes none.
+	Sources string
+	// Tags follow the domain tag.
+	Tags []string
+	// DistinctFrom records reviewed non-duplicates (distinct_from).
+	DistinctFrom []string
+	// Force creates the shard despite likely duplicates.
+	Force bool
 }
 
-// NewShard scaffolds a shard and returns its instance-relative path.
-func (s *Store) NewShard(in NewShardInput) (string, error) {
-	parts := strings.Split(strings.Trim(in.Path, "/"), "/")
-	if len(parts) < 3 {
-		return "", fail.New(fail.Usage, "use <domain>/<topic>/<id>, e.g. testing/pytest/fixture-teardown", "bad shard path %q", in.Path)
+// Candidate is a likely duplicate of a shard being created.
+type Candidate struct {
+	ID          string  `json:"id"`
+	Path        string  `json:"path"`
+	Title       string  `json:"title"`
+	TitleDice   float64 `json:"title_dice,omitempty"`
+	BodyJaccard float64 `json:"body_jaccard,omitempty"`
+}
+
+// Describe renders the candidate's id, path and matching score.
+func (c Candidate) Describe() string {
+	var why []string
+	if c.TitleDice > 0 {
+		why = append(why, fmt.Sprintf("title Dice %.2f", c.TitleDice))
 	}
-	for _, p := range parts[:len(parts)-1] {
-		if p == "" || strings.HasPrefix(p, "_") || strings.HasPrefix(p, ".") {
-			return "", fail.New(fail.Usage, "domains and topics are plain names (no _ or . prefix)", "bad shard path %q", in.Path)
-		}
+	if c.BodyJaccard > 0 {
+		why = append(why, fmt.Sprintf("body MinHash %.2f", c.BodyJaccard))
 	}
-	id := parts[len(parts)-1]
-	if err := validID(id); err != nil {
-		return "", err
+	return c.ID + "  " + c.Path + "  " + strings.Join(why, ", ")
+}
+
+// DuplicateError reports likely duplicates that block a create.
+type DuplicateError struct{ Candidates []Candidate }
+
+func (e *DuplicateError) Error() string {
+	ids := make([]string, len(e.Candidates))
+	for i, c := range e.Candidates {
+		ids[i] = c.ID
 	}
-	if !contains(schema.Types, in.Type) {
-		return "", fail.New(fail.Usage, "types: "+strings.Join(schema.Types, ", "), "unknown type %q", in.Type)
-	}
-	if rel, taken, err := s.idTaken(id); err != nil {
-		return "", err
-	} else if taken {
-		return "", fail.New(fail.Usage, "ids are globally unique; pick another or edit "+rel, "id %q already exists", id)
+	return "likely duplicate of " + strings.Join(ids, ", ")
+}
+
+// dupHint is the fix for a blocked create.
+const dupHint = "extend the existing shard instead (one owner per fact), or pass --distinct-from <id> after review, or --force"
+
+// NewShard scaffolds a shard from its type template and returns its
+// instance-relative path with the likely duplicates it was created despite
+// (--force). Likely duplicates not covered by DistinctFrom block it with a
+// *DuplicateError (fail.Blocking) unless Force is set (docs/spec/14 §4).
+func (s *Store) NewShard(in NewShardInput) (string, []Candidate, error) {
+	parts, id, err := s.checkNewShard(in)
+	if err != nil {
+		return "", nil, err
 	}
 	title := in.Title
 	if title == "" {
-		title = "TODO " + strings.ReplaceAll(id, "-", " ")
+		title = TitlePlaceholder
 	}
 	summary := in.Summary
 	if summary == "" {
-		summary = "TODO one-line summary shown in search results"
+		summary = SummaryPlaceholder
 	}
-	body, ok := bodies[in.Type]
-	if !ok {
-		body = "TODO: state the claim plainly in ≤ 3 sentences.\n"
+	q := textsim.Doc{ID: id, Title: in.Title, Summary: in.Summary, Body: in.Body, Distinct: in.DistinctFrom}
+	if q.Title == "" {
+		q.Title = strings.ReplaceAll(id, "-", " ")
 	}
-	today := s.today()
-	content := "---\n" +
-		"id: " + id + "\n" +
-		"title: " + Value(title) + "\n" +
-		"summary: " + Value(summary) + "\n" +
-		"type: " + in.Type + "\n" +
-		"tags: [" + parts[0] + "]\n" +
-		"status: draft\n" +
-		"trust: inferred\n" +
-		"created: " + today + "\n" +
-		"updated: " + today + "\n" +
-		"---\n" + body
+	cands, err := s.Similar(q)
+	if err != nil {
+		return "", nil, err
+	}
+	if len(cands) > 0 && !in.Force {
+		return "", cands, fail.Wrap(fail.Blocking, dupHint, &DuplicateError{Candidates: cands})
+	}
+	body, err := s.Template(in.Type)
+	if err != nil {
+		return "", nil, err
+	}
 	rel := path.Join(s.layout.Knowledge, strings.Join(parts, "/")) + ".md"
 	if _, err := os.Stat(s.abs(rel)); err == nil {
-		return "", fail.New(fail.Usage, "", "%s already exists", rel)
+		return "", nil, fail.New(fail.Usage, "", "%s already exists", rel)
 	}
+	content := s.shardFrontmatter(id, title, summary, in, parts[0]) + prefill(body, in.Body)
 	if err := s.writeFile(rel, []byte(content)); err != nil {
-		return "", fmt.Errorf("new shard: %w", err)
+		return "", nil, fmt.Errorf("new shard: %w", err)
 	}
-	return rel, nil
+	return rel, cands, nil
 }
 
-func contains(list []string, v string) bool {
-	for _, x := range list {
-		if x == v {
-			return true
+// checkNewShard validates the path, id, type and distinct_from ids.
+func (s *Store) checkNewShard(in NewShardInput) (parts []string, id string, err error) {
+	parts = strings.Split(strings.Trim(in.Path, "/"), "/")
+	if len(parts) < 3 {
+		return nil, "", fail.New(fail.Usage, "use <domain>/<topic>/<id>, e.g. testing/pytest/fixture-teardown", "bad shard path %q", in.Path)
+	}
+	for _, p := range parts[:len(parts)-1] {
+		if p == "" || strings.HasPrefix(p, "_") || strings.HasPrefix(p, ".") {
+			return nil, "", fail.New(fail.Usage, "domains and topics are plain names (no _ or . prefix)", "bad shard path %q", in.Path)
 		}
 	}
-	return false
+	id = parts[len(parts)-1]
+	if err := validID(id); err != nil {
+		return nil, "", err
+	}
+	if !slices.Contains(schema.Types, in.Type) {
+		return nil, "", fail.New(fail.Usage, "types: "+strings.Join(schema.Types, ", "), "unknown type %q", in.Type)
+	}
+	if rel, taken, err := s.idTaken(id); err != nil {
+		return nil, "", err
+	} else if taken {
+		return nil, "", fail.New(fail.Usage, "ids are globally unique; pick another or edit "+rel, "id %q already exists", id)
+	}
+	for _, d := range in.DistinctFrom {
+		if _, err := s.findShard(d); err != nil {
+			if errors.Is(err, ErrNotFound) {
+				return nil, "", fail.New(fail.Usage, "name the reviewed shard by its id", "--distinct-from %q: no such shard", d)
+			}
+			return nil, "", err
+		}
+	}
+	return parts, id, nil
 }
+
+// shardFrontmatter renders a new shard's frontmatter: status active and
+// trust inferred; the placeholder and orphan rules, not a draft status,
+// make the session finish it (docs/spec/14 §4).
+func (s *Store) shardFrontmatter(id, title, summary string, in NewShardInput, domain string) string {
+	tags := []string{domain}
+	for _, t := range in.Tags {
+		tags = appendUnique(tags, t)
+	}
+	today := s.today()
+	var b strings.Builder
+	b.WriteString("---\nid: " + id + "\ntitle: " + Value(title) + "\nsummary: " + Value(summary) + "\ntype: " + in.Type + "\n")
+	b.WriteString("tags: " + Value(tags) + "\nstatus: active\ntrust: inferred\ncreated: " + today + "\nupdated: " + today + "\n")
+	if in.Sources != "" {
+		b.WriteString("sources: " + in.Sources + "\n")
+	}
+	if len(in.DistinctFrom) > 0 {
+		b.WriteString(schema.KeyDistinctFrom + ": " + Value(in.DistinctFrom) + "\n")
+	}
+	b.WriteString("---\n")
+	return b.String()
+}
+
+// Similar returns the live public shards that q likely duplicates (the
+// dup/candidate detector, textsim.Dupes), sorted by id.
+func (s *Store) Similar(q textsim.Doc) ([]Candidate, error) {
+	recs, err := index.Scan(s.inst)
+	if err != nil {
+		return nil, err
+	}
+	var live []*index.Record
+	docs := make([]textsim.Doc, 0, len(recs))
+	for i := range recs {
+		if r := &recs[i]; r.LiveShard() {
+			live = append(live, r)
+			docs = append(docs, r.DupDoc())
+		}
+	}
+	var out []Candidate
+	for _, m := range textsim.NewDupes(docs).Similar(q) {
+		r := live[m.Index]
+		out = append(out, Candidate{ID: r.ID, Path: r.Src, Title: r.Title, TitleDice: round2(m.TitleDice), BodyJaccard: round2(m.BodyJaccard)})
+	}
+	slices.SortFunc(out, func(a, b Candidate) int { return strings.Compare(a.ID, b.ID) })
+	return out, nil
+}
+
+func round2(f float64) float64 { return math.Round(f*100) / 100 }
+
+func contains(list []string, v string) bool { return slices.Contains(list, v) }

@@ -1,0 +1,21 @@
+---
+id: tmpl-standard
+title: "<!-- fill: title, ≤ 80 chars -->"
+summary: "<!-- fill: one-line summary shown in search results, ≤ 160 chars -->"
+type: standard
+tags: [tmpl]
+status: active
+trust: inferred
+created: 2026-11-07
+updated: 2026-11-07
+---
+<!-- fill: the rule, stated plainly in ≤ 3 sentences -->
+
+## Rule
+<!-- fill: the rule, precisely: what must or must not be done, and where -->
+
+## Rationale
+<!-- fill: why the codebase follows it -->
+
+## Enforcement
+<!-- fill: the gate or script that checks it, or "none yet" -->

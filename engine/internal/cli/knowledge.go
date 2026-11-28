@@ -59,15 +59,21 @@ func newShardCmd(a *app) *cobra.Command {
 	var in knowledge.NewShardInput
 	cmd := &cobra.Command{
 		Use:   "shard <domain>/<topic>/<id>",
-		Short: "Scaffold a shard (one idea per shard)",
-		Args:  cobra.ExactArgs(1),
+		Short: "Scaffold a shard from its type template (one idea per shard)",
+		Long: `Scaffold a shard from its type template (status active, trust inferred).
+Fill every <!-- fill: … --> marker and link the shard from a related one before you stop.
+A likely duplicate (title Dice ≥ 0.8, an alias collision, or body MinHash ≥ 0.6) is listed
+on stderr and blocks the create: extend that shard instead, or pass --distinct-from <id>
+after review (recorded as distinct_from), or --force.`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			st, err := a.store()
 			if err != nil {
 				return err
 			}
 			in.Path = args[0]
-			rel, err := st.NewShard(in)
+			rel, cands, err := st.NewShard(in)
+			a.reportCandidates(cands, err == nil)
 			if err != nil {
 				return err
 			}
@@ -79,11 +85,31 @@ func newShardCmd(a *app) *cobra.Command {
 			return a.printPaths(rel)
 		},
 	}
+	shardFlags(cmd, &in)
 	cmd.Flags().StringVar(&in.Type, "type", "", "shard type (required): fact|gotcha|howto|decision|standard|reference|glossary|correction")
-	cmd.Flags().StringVar(&in.Title, "title", "", "title (≤ 80 chars)")
-	cmd.Flags().StringVar(&in.Summary, "summary", "", "one-line summary (≤ 160 chars)")
 	_ = cmd.MarkFlagRequired("type")
 	return cmd
+}
+
+// shardFlags registers the flags `new shard` and `file --new` share.
+func shardFlags(cmd *cobra.Command, in *knowledge.NewShardInput) {
+	f := cmd.Flags()
+	f.StringVar(&in.Title, "title", "", "title (≤ 80 chars)")
+	f.StringVar(&in.Summary, "summary", "", "one-line summary (≤ 160 chars)")
+	f.StringSliceVar(&in.DistinctFrom, "distinct-from", nil, "a likely duplicate reviewed and found distinct (recorded as distinct_from; repeatable)")
+	f.BoolVar(&in.Force, "force", false, "create despite likely duplicates")
+}
+
+// reportCandidates lists likely duplicates on stderr: the reason a create
+// was blocked, or (created with --force) a warning.
+func (a *app) reportCandidates(cands []knowledge.Candidate, created bool) {
+	for _, c := range cands {
+		if created {
+			a.warnf("likely duplicate: %s", c.Describe())
+			continue
+		}
+		_, _ = fmt.Fprintf(a.io.Err, "strata: likely duplicate: %s\n", c.Describe())
+	}
 }
 
 func newPlaybookCmd(a *app) *cobra.Command {

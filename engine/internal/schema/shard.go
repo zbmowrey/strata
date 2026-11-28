@@ -2,12 +2,14 @@ package schema
 
 import (
 	"path"
+	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/zbmowrey/strata/engine/internal/config"
 	"github.com/zbmowrey/strata/engine/internal/doc"
 	"github.com/zbmowrey/strata/engine/internal/finding"
+	"github.com/zbmowrey/strata/engine/internal/textsim"
 )
 
 // Shard vocabularies (docs/spec/02-knowledge.md §2–§3).
@@ -25,6 +27,10 @@ var ShardKeys = []string{
 	"sources", "verified_at", "review_after", "verify", "applies_to", "scripts", "gates",
 	"supersedes", "superseded_by", "compatible_with", KeyDistinctFrom, "occurrences", "sensitive",
 }
+
+// FillMarker opens an explicit template placeholder, `<!-- fill: … -->`
+// (docs/spec/14 §4); shard/placeholder flags any left in a shard.
+const FillMarker = "<!-- fill:"
 
 // KeyDistinctFrom lists shards reviewed side by side with this one and found
 // not to duplicate it (docs/spec/14 §6): it silences dup/candidate and the
@@ -208,4 +214,26 @@ func shardSizes(c *checker, d *doc.Doc, k config.Knowledge) {
 	if n := len(d.Links); n > k.MaxLinks {
 		c.add(finding.Warning, RuleLinks, d.BodyLine, 1, "", "%d outbound links > %d", n, k.MaxLinks)
 	}
+}
+
+// fillSpan matches one explicit template placeholder.
+var fillSpan = regexp.MustCompile(`(?s)` + regexp.QuoteMeta(FillMarker) + `.*?-->`)
+
+// IsPlaceholder reports whether a title or summary is still a template
+// placeholder: it starts with TODO or holds a fill marker.
+func IsPlaceholder(s string) bool {
+	return strings.HasPrefix(s, "TODO") || strings.Contains(s, FillMarker)
+}
+
+// DupDoc returns a shard as the duplicate detector sees it, without its
+// template placeholders: two unfinished shards are not duplicates because
+// they share a template's markers.
+func DupDoc(id, title, summary, body string, aliases, distinct []string) textsim.Doc {
+	if IsPlaceholder(title) {
+		title = ""
+	}
+	if IsPlaceholder(summary) {
+		summary = ""
+	}
+	return textsim.Doc{ID: id, Title: title, Summary: summary, Body: fillSpan.ReplaceAllString(body, ""), Aliases: aliases, Distinct: distinct}
 }

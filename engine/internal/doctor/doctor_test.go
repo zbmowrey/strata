@@ -185,3 +185,21 @@ func TestDefaultPluginsFile(t *testing.T) { //nolint:paralleltest // t.Setenv ca
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestTemplateOverrides(t *testing.T) {
+	t.Parallel()
+	inst := instance(t)
+	opt := Options{Now: now, ToolsRun: fakeTools(nil)}
+	if _, ok := byName(Run(context.Background(), inst, opt))["templates"]; ok {
+		t.Fatal("templates check without overrides")
+	}
+	testutil.WriteFile(t, inst.Root, ".strata/templates/shard/fact.md", "<!-- fill: the claim -->\n")
+	if c := byName(Run(context.Background(), inst, opt))["templates"]; c.Status != OK || c.Message != "1 template override valid" {
+		t.Fatalf("valid override: %+v", c)
+	}
+	testutil.WriteFile(t, inst.Root, ".strata/templates/shard/gotcha.md", "## Symptom\n<!-- fill: x -->\n")
+	c := byName(Run(context.Background(), inst, opt))["templates"]
+	if c.Status != Warn || !strings.Contains(c.Message, "gotcha.md: lacks the required section ## Cause") || c.Fix == "" {
+		t.Fatalf("invalid override: %+v", c)
+	}
+}

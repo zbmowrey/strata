@@ -1,0 +1,12 @@
+---
+id: tmpl-fact
+title: "<!-- fill: title, ≤ 80 chars -->"
+summary: "<!-- fill: one-line summary shown in search results, ≤ 160 chars -->"
+type: fact
+tags: [tmpl]
+status: active
+trust: inferred
+created: 2026-11-07
+updated: 2026-11-07
+---
+<!-- fill: the claim, stated plainly in ≤ 3 sentences -->
