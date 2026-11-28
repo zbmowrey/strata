@@ -11,6 +11,7 @@ import type { StrataEngine } from '../types'
 import {
   benchArgv,
   captureArgv,
+  fileArgv,
   gardenMode,
   projectArgv,
   resumeArgv,
@@ -41,12 +42,20 @@ export const COMMANDS = [
   },
   {
     name: 'capture',
-    description: 'Capture something non-obvious into the Strata inbox',
+    description:
+      'Capture something non-obvious into the Strata inbox (file it with /file before you stop)',
     argumentHint: '<text>',
   },
   {
+    name: 'file',
+    description: 'File an inbox item: merge it into a shard, create one, defer or drop it',
+    argumentHint:
+      '<inbox-item> --into <id> | --new <domain>/<topic>/<id> | --defer "<reason>" | --drop "<reason>"',
+  },
+  {
     name: 'promote',
-    description: 'Ask the gardener whether a shard should move down the ladder now',
+    description:
+      'Ask the gardener whether a shard should be promoted now (correction → gotcha → gate, howto → script)',
     argumentHint: '<id>',
   },
   {
@@ -197,11 +206,27 @@ async function promote($: $, args: string): Promise<string> {
       `Evaluate whether ${id} should be promoted down the ladder now (docs/spec/07-gardener.md §4: ` +
       'correction → gotcha, shard → playbook, howto → script, gotcha/standard → gate). Read it with ' +
       '`strata show`, check its signals (occurrences, enforcement, telemetry), and answer with a ' +
-      'recommendation and the exact next step. Do not change files: promotions land through /garden.',
+      'recommendation and the exact next step. Do not change files: promotions are maintenance work and land through /garden.',
   })
   return spawned.deny === undefined
     ? `The gardener is evaluating ${id}; its recommendation will appear when it finishes.`
     : `Could not start the gardener: ${spawned.deny}`
+}
+
+/** /file: `strata file`; a refused create (exit 2) says how to proceed. */
+async function file($: $, args: string): Promise<string> {
+  const plan = fileArgv(args)
+  if (plan.kind === 'usage') {
+    return plan.text
+  }
+  const res = await call<unknown>($, plan.args, { text: true, timeoutMs: 120_000 })
+  if (res.ok) {
+    return typeof res.data === 'string' ? `Filed → ${res.data.trimEnd()}` : ''
+  }
+  const out = describe(res)
+  return res.exitCode === EXIT.blocking
+    ? `${out}\nExtend that shard and /file <item> --into <id>, or pass --distinct-from <id> once you have checked it is a different claim.`
+    : out
 }
 
 async function command($: $, name: string, args: string): Promise<string> {
@@ -212,6 +237,8 @@ async function command($: $, name: string, args: string): Promise<string> {
       const out = await runPlan($, captureArgv(args, await currentProject($)))
       return out.startsWith('strata:') || out.startsWith('Usage') ? out : `Captured → ${out}`
     }
+    case 'file':
+      return file($, args)
     case 'promote':
       return promote($, args)
     case 'bench':

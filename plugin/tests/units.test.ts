@@ -3,6 +3,7 @@ import { expect, test } from 'claude-code/testing'
 import {
   benchArgv,
   captureArgv,
+  fileArgv,
   gardenMode,
   projectArgv,
   resumeArgv,
@@ -101,6 +102,23 @@ test('command → CLI argv mapping', () => {
     json: false,
   })
   expect(captureArgv('  ', null).kind).toBe('usage')
+  expect(fileArgv('knowledge/_inbox/a.md --into pool-size')).toEqual({
+    kind: 'engine',
+    args: ['file', 'knowledge/_inbox/a.md', '--into', 'pool-size'],
+    json: false,
+  })
+  expect(fileArgv('knowledge/_inbox/a.md --defer "needs the owner\'s call"')).toEqual({
+    kind: 'engine',
+    args: ['file', 'knowledge/_inbox/a.md', '--defer', "needs the owner's call"],
+    json: false,
+  })
+  expect(
+    fileArgv('a.md --new=db/pg/pool --title "Pool size" --distinct-from postgres-pool').kind,
+  ).toBe('engine')
+  expect(fileArgv('').kind).toBe('usage')
+  expect(fileArgv('--into x').kind).toBe('usage')
+  expect(fileArgv('a.md').kind).toBe('usage')
+  expect(fileArgv('a.md --into x --drop "no"').kind).toBe('usage')
   expect(resumeArgv('')).toEqual({ kind: 'engine', args: ['resume'], json: false })
   expect(resumeArgv('ci-flake')).toEqual({
     kind: 'engine',

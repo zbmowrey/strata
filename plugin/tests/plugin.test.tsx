@@ -170,6 +170,54 @@ test('slash commands map to engine argv', async ($, on) => {
   expect(bench.text).toBe('strata: unknown command "bench" (hint: see strata --help)')
 })
 
+test('/file: thin caller of strata file', async ($, on) => {
+  const { calls } = engine(on, {
+    file: {
+      exitCode: 0,
+      stdout:
+        'knowledge/database/postgres/pool-size.md\nknowledge/_inbox/20261108-010203-pool.md\n',
+    },
+  })
+  await $.session.start(start)
+  const ok = await $.command.run(
+    cmd('file', 'knowledge/_inbox/20261108-010203-pool.md --new database/postgres/pool-size'),
+  )
+  expect(ok.text).toBe(
+    'Filed → knowledge/database/postgres/pool-size.md\nknowledge/_inbox/20261108-010203-pool.md',
+  )
+  expect(calls).toContainEqual([
+    'strata',
+    'file',
+    'knowledge/_inbox/20261108-010203-pool.md',
+    '--new',
+    'database/postgres/pool-size',
+  ])
+  const bad = await $.command.run(cmd('file', 'knowledge/_inbox/x.md'))
+  expect(bad.text).toContain('Usage: /file')
+})
+
+test('/file: a refused duplicate says how to proceed', async ($, on) => {
+  engine(on, {
+    file: {
+      exitCode: 2,
+      stdout: '',
+      stderr:
+        'strata: likely duplicate of postgres-connection-pool (hint: extend the existing shard instead)\n',
+    },
+  })
+  await $.session.start(start)
+  const out = await $.command.run(cmd('file', 'knowledge/_inbox/x.md --new db/pg/pool'))
+  expect(out.text).toContain('strata: likely duplicate of postgres-connection-pool')
+  expect(out.text).toContain('--distinct-from <id>')
+})
+
+test('/file: other engine errors pass through', async ($, on) => {
+  engine(on, { file: { exitCode: 4, stdout: '', stderr: 'strata: x is not an inbox item\n' } })
+  await $.session.start(start)
+  const out = await $.command.run(cmd('file', 'x --drop "no"'))
+  expect(out.text).toBe('strata: x is not an inbox item')
+})
+
 test('engine errors surface with hints', async ($, on) => {
   engine(on, {
     capture: {
