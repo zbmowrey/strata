@@ -75,6 +75,9 @@ func Fallback(_ context.Context, inst *config.Instance, req Request) (*Result, e
 func hitOf(r *index.Record, today time.Time) Hit {
 	h := Hit{ID: r.ID, Kind: r.Kind, Type: r.Type, Title: r.Title, Summary: r.Summary, Path: r.Path, Status: r.Status, Trust: r.Trust, SideEffect: r.SideEffect, Updated: r.Updated}
 	h.Stale = recStale(r, today)
+	if v, ok := r.Meta["expires"].(string); ok {
+		h.Expires, h.Expired = v, Expired(v, today)
+	}
 	return h
 }
 

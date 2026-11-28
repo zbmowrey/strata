@@ -85,6 +85,9 @@ func (a *app) runShow(ctx context.Context, req search.ShowRequest, format string
 		return err
 	}
 	defer func() { _ = ix.Close() }()
+	if req.Today.IsZero() {
+		req.Today = a.now()
+	}
 	res, err := search.New(ix).Show(ctx, inst.Root, req)
 	if err != nil {
 		return err
@@ -149,6 +152,9 @@ func showMarkers(d search.ShownDoc) []string {
 	}
 	if d.Status == "archived" || d.Status == "superseded" || d.Status == "deprecated" {
 		tags = append(tags, "["+d.Status+"]")
+	}
+	if d.Expired {
+		tags = append(tags, "[expired "+d.Expires+"]")
 	}
 	if d.Private {
 		tags = append(tags, "[private]")

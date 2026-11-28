@@ -79,12 +79,17 @@ func TestShardRules(t *testing.T) {
 		"bad verify":           {"verify: { script: check-it, args: [] }", "verify: check-it", RuleType},
 		"bad occurrences":      {"occurrences: 2", "occurrences: -1", RuleType},
 		"short id":             {"id: good-shard", "id: ab", RuleIDFormat},
+		"expires not a date":   {"occurrences: 2", "expires: soon", RuleDate},
+		"expires timestamp":    {"occurrences: 2", "expires: 2027-01-01T10:00:00Z", RuleDate},
 	}
 	for name, tc := range cases {
 		src := strings.Replace(good, tc.from, tc.to, 1)
 		if got := shard(t, src, "d/t/good-shard.md", k, false); !slices.Contains(got, tc.rule) {
 			t.Errorf("%s: want %s, got %v", name, tc.rule, got)
 		}
+	}
+	if got := shard(t, strings.Replace(good, "occurrences: 2", "expires: 2027-03-31", 1), "d/t/good-shard.md", k, false); len(got) != 0 {
+		t.Errorf("expires date: %v", got)
 	}
 	if got := shard(t, strings.Replace(good, "occurrences: 2", "sensitive: true", 1), "_private/d/t/good-shard.md", k, true); len(got) != 0 {
 		t.Errorf("private sensitive: %v", got)

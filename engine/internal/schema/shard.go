@@ -24,7 +24,7 @@ var (
 // ShardKeys is the canonical key order of shard frontmatter.
 var ShardKeys = []string{
 	"id", "title", "summary", "type", KeyTags, KeyAliases, "status", "trust", "created", "updated",
-	"sources", "verified_at", "review_after", "verify", "applies_to", "scripts", "gates",
+	"sources", "verified_at", "review_after", KeyExpires, "verify", "applies_to", "scripts", "gates",
 	"supersedes", "superseded_by", "compatible_with", KeyDistinctFrom, "occurrences", "sensitive",
 }
 
@@ -36,6 +36,11 @@ const FillMarker = "<!-- fill:"
 // not to duplicate it (docs/spec/14 §6): it silences dup/candidate and the
 // gardener's merge-duplicates for the pair.
 const KeyDistinctFrom = "distinct_from"
+
+// KeyExpires is the date after which a shard's claim no longer holds
+// (docs/spec/02 §3): the gardener archives it, search de-ranks it. Unlike
+// review_after it does not ask for a re-check; the claim simply lapses.
+const KeyExpires = "expires"
 
 var shardKnown = set(ShardKeys...)
 
@@ -69,6 +74,7 @@ func Shard(in ShardInput, k config.Knowledge) []finding.Finding {
 		c.date(key)
 	}
 	c.duration("review_after")
+	c.dateOnly(KeyExpires)
 	for _, key := range []string{KeyTags, KeyAliases, "scripts", "gates", "supersedes", "compatible_with", KeyDistinctFrom} {
 		c.list(key)
 	}

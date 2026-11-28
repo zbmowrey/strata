@@ -9,6 +9,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/zbmowrey/strata/engine/internal/doc"
 	"github.com/zbmowrey/strata/engine/internal/graph"
@@ -32,6 +33,7 @@ type ShowRequest struct {
 	Links  int // BFS depth 0-2
 	Budget int // tokens (bytes/4); 0 = unlimited
 	Mode   ShowMode
+	Today  time.Time // for the expired marker; zero = now
 }
 
 // ShownDoc is one document in a show response.
@@ -48,6 +50,7 @@ type ShownDoc struct {
 	Trust      string         `json:"trust,omitempty"`
 	Updated    string         `json:"updated,omitempty"`
 	VerifiedAt string         `json:"verified_at,omitempty"`
+	Expires    string         `json:"expires,omitempty"`
 	SideEffect string         `json:"side_effect,omitempty"`
 	Section    string         `json:"section,omitempty"`
 	Content    string         `json:"content"`
@@ -56,6 +59,7 @@ type ShownDoc struct {
 	LinksIn    int            `json:"links_in"`
 	Linked     bool           `json:"linked,omitempty"`
 	Private    bool           `json:"private,omitempty"`
+	Expired    bool           `json:"expired,omitempty"` // past its expires date
 	sections   []doc.Heading
 	fm         string
 }
@@ -107,8 +111,15 @@ func (s *Searcher) Show(ctx context.Context, root string, req ShowRequest) (*Sho
 			return nil, err
 		}
 	}
+	if req.Today.IsZero() {
+		req.Today = time.Now()
+	}
 	for i := range res.Docs {
-		applyMode(&res.Docs[i], req.Mode)
+		d := &res.Docs[i]
+		if v, ok := d.Meta["expires"].(string); ok {
+			d.Expires, d.Expired = v, Expired(v, req.Today)
+		}
+		applyMode(d, req.Mode)
 	}
 	applyBudget(res, req.Budget)
 	return res, nil

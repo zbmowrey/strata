@@ -226,6 +226,17 @@ func parseDate(v string, today time.Time) (string, error) {
 	return t.Format(time.DateOnly), nil
 }
 
+// ExpiresSQL selects a document's expires date (docs/spec/02 §3), "" when unset.
+const ExpiresSQL = "coalesce(substr(json_extract(d.meta_json, '$.expires'), 1, 10), '')"
+
+// Expired reports whether an expires date (YYYY-MM-DD) lies before today:
+// the claim held through that day and no longer does. An unset or
+// malformed date never expires.
+func Expired(expires string, today time.Time) bool {
+	t, err := time.Parse(time.DateOnly, expires)
+	return err == nil && today.Format(time.DateOnly) > t.Format(time.DateOnly)
+}
+
 // StaleSQL is the staleness predicate (docs/spec/02-knowledge.md §7).
 const StaleSQL = "(d.review_after_days > 0 AND julianday(?) > julianday(substr(coalesce(nullif(d.verified_at, ''), d.updated), 1, 10)) + d.review_after_days)"
 

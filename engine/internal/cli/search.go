@@ -210,6 +210,9 @@ func hitText(h search.Hit) string {
 	if h.Status == "superseded" || h.Status == "deprecated" || h.Status == "archived" {
 		text = "(" + h.Status + ") " + text
 	}
+	if h.Expired {
+		text = "(expired " + h.Expires + ") " + text
+	}
 	return render.OneLine(text)
 }
 
