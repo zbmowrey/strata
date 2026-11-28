@@ -42,7 +42,7 @@ Don't capture what the code or git history already says. Never capture secrets.
 When the user corrects you, capture it with --type correction.
 Before you stop, file each capture: `strata file <item> --into <id>` (merged into that
 shard) | `--new <domain>/<topic>/<id>` | `--defer "<why>"` | `--drop "<why>"`. A new shard is a
-template: fill every `<!-- fill -->` marker and link it from a related shard. Likely
+template: fill every `<!-- fill: … -->` marker and link it from a related shard. Likely
 duplicates are refused: extend that shard, or pass `--distinct-from <id>` after checking.
 
 ### 4. Correct the record

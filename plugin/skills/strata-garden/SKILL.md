@@ -1,6 +1,6 @@
 ---
 name: strata-garden
-description: The Strata gardener's operating manual — how to execute a garden plan (.strata/garden/plan.json) task by task under the autonomy matrix, commit per category, verify, raise questions and write the PR digest; also how to schedule /garden. Use when running /garden, acting as the strata:gardener agent, or setting up recurring gardening.
+description: The Strata gardener's operating manual — the maintenance pass (retire, re-verify, reconcile across sessions, promote patterns), how to execute a garden plan (.strata/garden/plan.json) task by task under the autonomy matrix, report write-time lapses, commit per category, verify, raise questions and write the PR digest; also how to schedule /garden. Use when running /garden, acting as the strata:gardener agent, or setting up recurring gardening.
 tags: [strata, garden]
 ---
 
@@ -11,36 +11,51 @@ you work the plan **in that worktree** → `strata garden finish --body-file <di
 draft PR, mark ready, clean up). `strata garden abort` throws the run away.
 Never merge. Never read `knowledge/_private/`. Never touch the human's working tree.
 
+## What a garden run is for
+
+A **maintenance pass** (D-038). Sessions finish their own knowledge: they file their
+captures, fill templates and link new shards, or `stop`/`commit` block. The garden does
+what no single session can: **retire** (expired, long-superseded), **validate**
+(re-verify stale shards, resolve conflicts, fix broken links), **reconcile** across
+sessions (duplicates written by different sessions, answered questions) and **promote
+patterns** (correction → gotcha → gate, howto → script, repeated commands → scripts).
+
+**Lapses** (`file-inbox`, `fix-orphan`, `split-oversize`) are write-time work a session
+left unfinished. Do them, but count them: the target is **zero**. For each one that is not
+legacy (no `evidence.legacy`) and not deferred (`evidence.deferred` is a session's
+reasoned hand-off), say in its `--note` which write-time rule, hook or skill let it
+through (for example "captured by session s-1, never filed: stop gave up after 3 blocks",
+or "orphan created by a `sed` edit outside the own-work set") and add it to
+`.strata/garden-summary.md` under **Lapse findings**: each is a finding for the engine.
+Legacy lapses (before `[garden] write_time_since`) are debt, not findings.
+
 ## Task recipes (plan order)
 
 Every task has a `class` (retirement, validation, reconciliation, patterns, housekeeping,
-lapse). **Lapses** (`file-inbox`, `fix-orphan`, `split-oversize`) are write-time work a
-session left unfinished: do them, and when one is not legacy (no `evidence.legacy`) note
-in your summary which write-time rule or skill let it through, as a finding for the engine.
-The digest counts them under **Write-time lapses** with a target of zero.
+lapse); the digest groups by it.
 
-| Type                        | Do                                                                                                                                                                                                                 |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `file-inbox`                | `strata search` the claim; merge into an existing shard or `strata new shard …`; delete the inbox file.                                                                                                            |
-| `merge-duplicates`          | Keep the better-sourced shard; fold the other's evidence into it; `strata supersede <loser> <keeper>` (delete only an exact duplicate). Either side `user-stated` → question.                                      |
-| `split-oversize`            | Split into focused shards linked both ways; the original id keeps the core claim.                                                                                                                                  |
-| `fix-orphan`                | Link it from related shards' See also, or merge it into one.                                                                                                                                                       |
-| `reverify-stale`            | `verify_script` in evidence → `strata run <script>`; pass → bump `verified_at`; fail → correct (`observed`/`inferred`) or question (`user-stated`). No script → re-check sources/code.                             |
-| `archive-cold`              | `strata archive <id>` (never delete).                                                                                                                                                                              |
-| `archive-expired`           | Past `expires`: `strata archive <id>`. User-stated too (archiving is reversible, D-037); say so in the task note so the digest lists it. Never delete.                                                             |
-| `archive-superseded`        | Superseded longer than `superseded_grace_days`: check `superseded_by` resolves, then `strata archive <id>`. User-stated too, noted as above.                                                                       |
-| `aging-draft`               | Always a question: finish the draft (`status: active`) or archive it?                                                                                                                                              |
-| `aging-deprecated`          | Always a question: archive it, or supersede it with its replacement?                                                                                                                                               |
-| `fill-gap`                  | Find the answer in code/docs; write the shard; note the query for `bench-grow`.                                                                                                                                    |
-| `distill-project`           | Read the chronicle; durable facts/gotchas/decisions → shards with `kind: session` sources; list them in `project.md` `shards:`. Never close a project yourself.                                                    |
-| `promote`                   | `evidence.to`: `gotcha` (correction ≥ 2), `gate` (ratchet rule below), `script` (via scriptsmith), `playbook` (`strata new playbook <name>` linking the shards). Link both ways (`scripts:`/`gates:` ↔ `shards:`). |
-| `scriptify`                 | Write the script for the repeated command (scriptsmith protocol).                                                                                                                                                  |
-| `fix-broken-link`           | Point the link at the right id or remove it.                                                                                                                                                                       |
-| `resolve-conflict`          | Confirm from code/sources; correct the weaker claim; equal trust → question. Not a contradiction → add each id to the other's `compatible_with` (so it stays resolved).                                            |
-| `apply-answer`              | Apply the human's answer (under `## Answer`) to the shards it concerns.                                                                                                                                            |
-| `stale-project`             | Always a question: pause, close or continue?                                                                                                                                                                       |
-| `deprecated-script-removal` | Delete the script dir; repoint references to `replaced_by`; `strata scripts catalog`.                                                                                                                              |
-| `bench-grow`                | Add the query with its relevant ids to `.strata/bench/retrieval.yaml`.                                                                                                                                             |
+| Type                        | Do                                                                                                                                                                                                                                                                                                                                       |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `file-inbox`                | Lapse (a deferred or abandoned capture). Read `evidence.deferred` first: resolve what it was waiting for, else leave it and say why. Then file it as a session would (strata-capture §2): edit the home shard and `strata file <item> --into <id>`, or `strata file <item> --new …` and fill + link it, or `--drop "<why>"`.             |
+| `merge-duplicates`          | Keep the better-sourced shard; fold the other's evidence into it; `strata supersede <loser> <keeper>` (delete only an exact duplicate). Either side `user-stated` → question.                                                                                                                                                            |
+| `split-oversize`            | Split into focused shards linked both ways; the original id keeps the core claim.                                                                                                                                                                                                                                                        |
+| `fix-orphan`                | Lapse. Link it from the shard it refines or a sibling in its topic (`## See also`), or name it in the `shards:` of the playbook/script that uses it, or merge it into one. Hubs do not count.                                                                                                                                            |
+| `reverify-stale`            | `verify_script` in evidence → `strata run <script>`; pass → bump `verified_at`; fail → correct (`observed`/`inferred`) or question (`user-stated`). No script → re-check sources/code.                                                                                                                                                   |
+| `archive-cold`              | `strata archive <id>` (never delete).                                                                                                                                                                                                                                                                                                    |
+| `archive-expired`           | Past `expires`: `strata archive <id>`. User-stated too (archiving is reversible, D-037); say so in the task note so the digest lists it. Never delete.                                                                                                                                                                                   |
+| `archive-superseded`        | Superseded longer than `superseded_grace_days`: check `superseded_by` resolves, then `strata archive <id>`. User-stated too, noted as above.                                                                                                                                                                                             |
+| `aging-draft`               | Always a question: finish the draft (`status: active`) or archive it?                                                                                                                                                                                                                                                                    |
+| `aging-deprecated`          | Always a question: archive it, or supersede it with its replacement?                                                                                                                                                                                                                                                                     |
+| `fill-gap`                  | Find the answer in code/docs; write the shard; note the query for `bench-grow`.                                                                                                                                                                                                                                                          |
+| `distill-project`           | Safety net: the closing session should have distilled (strata-project §Close). Check the chronicle for durable lessons not yet in a shard listed in `project.md` `shards:`; file any (with `kind: session` sources), then archive the project. Never close a project yourself. A done project with nothing distilled is a lapse finding. |
+| `promote`                   | `evidence.to`: `gotcha` (correction ≥ 2), `gate` (ratchet rule below), `script` (via scriptsmith), `playbook` (`strata new playbook <name>` linking the shards). Link both ways (`scripts:`/`gates:` ↔ `shards:`).                                                                                                                       |
+| `scriptify`                 | Write the script for the repeated command (scriptsmith protocol).                                                                                                                                                                                                                                                                        |
+| `fix-broken-link`           | Point the link at the right id or remove it.                                                                                                                                                                                                                                                                                             |
+| `resolve-conflict`          | Confirm from code/sources; correct the weaker claim; equal trust → question. Not a contradiction → add each id to the other's `compatible_with` (so it stays resolved).                                                                                                                                                                  |
+| `apply-answer`              | Apply the human's answer (under `## Answer`) to the shards it concerns.                                                                                                                                                                                                                                                                  |
+| `stale-project`             | Always a question: pause, close or continue?                                                                                                                                                                                                                                                                                             |
+| `deprecated-script-removal` | Delete the script dir; repoint references to `replaced_by`; `strata scripts catalog`.                                                                                                                                                                                                                                                    |
+| `bench-grow`                | Add the query with its relevant ids to `.strata/bench/retrieval.yaml`.                                                                                                                                                                                                                                                                   |
 
 ## Autonomy
 
@@ -80,8 +95,9 @@ why under Skipped / deferred.
 
 The engine renders the PR body from your `strata garden task … --note` lines, grouped by
 outcome (questions, retired, done, skipped), plus `.strata/garden-summary.md` if you write
-one, and always appends a **Write-time lapses** section (lapse tasks by type, sessions whose
-stop hook gave up). Without an `origin` remote, `finish` keeps the branch for review, or
+one, and always appends a **Write-time lapses: N (target 0)** section (lapse tasks by type,
+legacy and deferred noted, and the sessions whose stop hook gave up, from
+`.strata/garden/lapses.jsonl`). Your **Lapse findings** in the summary explain the non-zero part. Without an `origin` remote, `finish` keeps the branch for review, or
 fast-forwards the default branch when `[garden] local_merge = "ff"` (D-039). In an interactive `/garden`
 your final report becomes the body instead. Either way it follows this shape:
 

@@ -12,7 +12,7 @@ import (
 )
 
 // NudgeText is the once-per-session knowledge checkpoint (docs/spec/08 §4.5).
-const NudgeText = "Knowledge checkpoint: capture anything non-obvious you learned (strata capture …) and update the project handoff if this is multi-session work — or reply that there is nothing to capture."
+const NudgeText = "Knowledge checkpoint: capture anything non-obvious you learned and file it (strata capture …, then strata file …), and update the project handoff if this is multi-session work — or reply that there is nothing to capture."
 
 // stop regenerates the hubs for the session's own work, runs stop-stage
 // gates with the loop guard, then the knowledge nudge.

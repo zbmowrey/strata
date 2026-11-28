@@ -52,7 +52,7 @@ Don't capture what the code or git history already says. Never capture secrets.
 When the user corrects you, capture it with --type correction.
 Before you stop, file each capture: `strata file <item> --into <id>` (merged into that
 shard) | `--new <domain>/<topic>/<id>` | `--defer "<why>"` | `--drop "<why>"`. A new shard is a
-template: fill every `<!-- fill -->` marker and link it from a related shard. Likely
+template: fill every `<!-- fill: … -->` marker and link it from a related shard. Likely
 duplicates are refused: extend that shard, or pass `--distinct-from <id>` after checking.
 
 ### 4. Correct the record
@@ -127,7 +127,7 @@ Record a `bash` telemetry event (program name + normalized hash only; [01](01-ar
 ### 4.5 `stop`
 1. If the own-work set holds a path that can change a hub (knowledge markdown outside `_hubs/`, `_inbox/`, `_questions/`, `_private/`), regenerate the hubs ([14](14-write-time-knowledge.md) §5; a failure is reported on stderr and the gates still run).
 2. Run `stop`-stage gates on changed files (cached results reused), with the own-work set as `strata-lint`'s scope ([06](06-gates.md) §2.2). Blocking findings → block with findings (bounded by the loop guard).
-3. **Knowledge nudge** (`[hooks] stop_nudge = "once"|"off"`, default `once`): if gates are clean and this session made code changes or had gate failures or a `correction`-like event, *and* no `capture`/`project log` occurred this session, block **once** with: "Knowledge checkpoint: capture anything non-obvious you learned (strata capture …) and update the project handoff if this is multi-session work — or reply that there is nothing to capture." Never fires twice per session. This is the soft side of D-008: one nudge, trivially satisfiable.
+3. **Knowledge nudge** (`[hooks] stop_nudge = "once"|"off"`, default `once`): if gates are clean and this session made code changes or had gate failures or a `correction`-like event, *and* no `capture`/`project log` occurred this session, block **once** with: "Knowledge checkpoint: capture anything non-obvious you learned and file it (strata capture …, then strata file …), and update the project handoff if this is multi-session work — or reply that there is nothing to capture." Never fires twice per session. This is the soft side of D-008: one nudge, trivially satisfiable.
 
 ### 4.6 `pre-compact`
 Print a reminder (advisory) to update `handoff.md` for active projects; include the last 5 `log.md` entry headlines so the post-compaction context retains the thread.
@@ -149,8 +149,9 @@ The plugin is a Claude Code mod (function-hooks module in TypeScript) plus markd
 | Command | Behavior |
 |---|---|
 | `/garden [--plan-only]` | Runs the gardener judgment phase ([07](07-gardener.md) §3): plan → worktree → `strata:gardener` agent → PR. `--plan-only` prints the plan. |
-| `/capture <text>` | `strata capture` with the current project; confirms the inbox id. |
-| `/promote <id>` | Asks the gardener agent to evaluate promoting a specific shard down the ladder now. |
+| `/capture <text>` | `strata capture` with the current project; confirms the inbox id and prints the related shards and the filing reminder. |
+| `/file <inbox-item> --into <id> \| --new <domain>/<topic>/<id> \| --defer "<reason>" \| --drop "<reason>" [flags]` | `strata file` (exactly one outcome; other flags pass through to the engine). A refused create (likely duplicate, exit 2) adds how to proceed: extend the shard (`--into`) or `--distinct-from` after review. |
+| `/promote <id>` | Asks the gardener agent to evaluate promoting a specific shard down the ladder now (a maintenance decision; it changes nothing). |
 | `/bench [retrieval\|protocol]` | Runs the bench; renders metrics vs. baseline. |
 | `/strata resume [slug]` | Prints `strata resume`. (Not `/resume`: that name is a Claude Code built-in and registering it is refused.) |
 | `/project <new\|list\|close\|handoff> …` | Project lifecycle shortcuts. |
@@ -174,19 +175,19 @@ Register `strata_search` and `strata_show` via `$.tool.register` as typed tools 
 |---|---|---|---|
 | `gardener` | Executes garden plans under the autonomy matrix | all | Loads `strata-garden` skill; never merges; escalates per [07](07-gardener.md) §5.3; frontmatter pins `model: opus` (D-032) rather than `inherit`; headless runs pass `[garden] model`/`effort` explicitly ([07](07-gardener.md) §9.4) |
 | `scout` | KB-first read-only research: answers a question using search → show → code, returns ids + conclusion | read-only + Bash(strata search/show/context) | Terse returns with shard ids, not dumps |
-| `scribe` | Turns raw findings/logs into well-formed shards (schema, size, links) | Read, Write, Edit, Bash(strata …) | Used by gardener for filing/distillation |
+| `scribe` | Turns raw findings, inbox items and chronicles into finished shards (template filled, sourced, linked, not a duplicate) and files each item with `strata file` | Read, Write, Edit, Bash(strata …) | Used by sessions for bulk filing and project distillation before close ([14](14-write-time-knowledge.md) §7), and by the gardener |
 | `scriptsmith` | Writes or extends scripts per [04](04-scriptorium.md) §9 | all | Must leave all gates green |
 | `verifier` | Runs gates/tests/bench and reviews a change against standards shards | read-only + Bash(strata check, tests) | Returns pass/fail + findings |
 
 ### 5.7 Skills (`plugin/skills/*/SKILL.md`)
 
-`strata-capture` (what/how to capture; shard anatomy; examples of good and bad shards) · `strata-scriptsmith` (the script creation protocol) · `strata-garden` (the gardener's operating manual: task handling per type, autonomy matrix, commit/PR conventions, scheduling `/garden`) · `strata-project` (project lifecycle, chronicle and handoff discipline) · `strata-search` (retrieval ladder, query language, batching). Skills are themselves indexed as playbooks.
+`strata-capture` (what to capture, then the write-time recipe: file each capture with `strata file`, fill the type's template, link the new shard, handle likely duplicates, defer or drop; shard anatomy; good and bad examples) · `strata-scriptsmith` (the script creation protocol) · `strata-garden` (the gardener's operating manual: the maintenance pass, task handling per type, lapse reporting, autonomy matrix, commit/PR conventions, scheduling `/garden`) · `strata-project` (project lifecycle, chronicle and handoff discipline; at close the session distills durable lessons itself) · `strata-search` (retrieval ladder, query language, batching). Skills are themselves indexed as playbooks.
 
 ### 5.8 Implementation notes (v0.1)
 
 - Status line comes from `strata status --session <id> --format json` (session id from `$.session.id()`); while a `/garden` run is active it shows `garden running since HH:MM` instead of an open-PR number. Refreshed at session start, after main-loop Edit/Write, after Bash calls running `strata`, and when a garden run ends.
 - `/garden` runs `strata garden start`, then `$.agent.spawn({ subagentType: 'strata:gardener', cwd: <worktree>, prompt })`; a `turn.complete` hook for that agent writes its final answer (the digest) to `<worktree>/.strata/garden/digest.md` and runs `strata garden finish --body-file …`. If the spawn is refused, the command prints instructions for the main agent. `/garden finish` and `/garden abort` are manual fallbacks.
-- `/capture` files into the single active project (else `_adhoc`); `strata_show` returns the engine's markdown; `/promote` spawns `strata:gardener` in evaluate-only mode; the pane's Bench section shows a hint until bench data exists.
+- `/capture` files into the single active project (else `_adhoc`); `/file` is a thin caller of `strata file` (D-016) and validates only that one outcome flag is given; `strata_show` returns the engine's markdown; `/promote` spawns `strata:gardener` in evaluate-only mode; the pane's Bench section shows a hint until bench data exists.
 - Agent frontmatter `tools` takes tool names only, so per-command Bash limits (scout, verifier) are stated in the agent prompt.
 - The mod API types are vendored at `plugin/vendor/claude-code.d.ts` so `tsc` runs without the engine; `no-misused-promises` runs with `checksVoidReturn: false` (that check took minutes per file on `on(...)` registrations).
 

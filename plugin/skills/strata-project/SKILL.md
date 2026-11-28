@@ -1,6 +1,6 @@
 ---
 name: strata-project
-description: Strata project lifecycle for multi-session work — creating a project, keeping plan.md current, logging the chronicle (tried/failed/worked/learned/decided/blocked/next/note), writing handoff.md before stopping or compaction, resuming, pausing and closing. Use when work will span sessions, when resuming work, or before context compaction.
+description: Strata project lifecycle for multi-session work — creating a project, keeping plan.md current, logging the chronicle (tried/failed/worked/learned/decided/blocked/next/note), writing handoff.md before stopping or compaction, resuming, pausing, and closing (distilling durable lessons into shards yourself first). Use when work will span sessions, when resuming work, or before context compaction.
 tags: [strata, projects]
 ---
 
@@ -30,7 +30,8 @@ strata project log ci-flake --next "write find-leaked-fixtures"
 
 Prefixes: tried, failed, worked, learned, decided, blocked, next, note. No slug → `_adhoc`.
 Lines from one session within 30 minutes group into one dated entry. Durable lessons also
-go to the knowledge base (`strata capture … --project ci-flake`).
+go to the knowledge base (`strata capture … --project ci-flake`), filed before you stop
+like any capture (strata-capture skill).
 
 ## Handoff — before stopping, and when context is about to be compacted
 
@@ -53,5 +54,20 @@ A fresh session must be able to continue from `strata resume` alone.
 
 `strata project list` (stale flagged) · `strata project show <slug>` ·
 `strata project pause <slug>` / `strata project activate <slug>` ·
-`strata project close <slug>` (done → the gardener distills it into shards, then archives
-it). Version a project file only on explicit request: `strata project track <slug> <glob>`.
+`strata project track <slug> <glob>` (version a project file, only on explicit request).
+
+## Close — you distill, then close
+
+Distilling is the session's job, not the gardener's. Before `strata project close <slug>`:
+
+1. Read `log.md` and `handoff.md` for what will still be true next month: `learned:`,
+   `decided:` and `failed:` lines (dead ends are knowledge too).
+2. For each durable lesson, extend the shard that holds it, or capture it and
+   `strata file <item> --into <id>` / `--new <domain>/<topic>/<id>`; fill the template and
+   link it (strata-capture skill). Use `kind: session` sources pointing at `log.md`.
+   Many lessons → hand them to the `strata:scribe` agent.
+3. List the shard ids in `project.md`'s `shards:` (that list also links them).
+4. `strata check --changed` clean, then `strata project close <slug>` (sets `done`).
+
+The gardener's `distill-project` task then only checks for missed lessons and archives
+the project: a safety net, not the plan.

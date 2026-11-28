@@ -46,7 +46,7 @@ func newProjectCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{Use: projectCmd, Short: "Local, multi-session working memory (plan, chronicle, handoff)"}
 	cmd.AddCommand(newProjectNewCmd(a), newProjectListCmd(a), newProjectShowCmd(a), newProjectLogCmd(a),
 		newProjectHandoffCmd(a), newProjectStatusCmd(a, "pause", projects.StatusPaused, "Pause a project"),
-		newProjectStatusCmd(a, "close", projects.StatusDone, "Close a project (the gardener distills it into knowledge)"),
+		newProjectStatusCmd(a, "close", projects.StatusDone, "Close a project (distill its durable lessons with `strata file` first; the gardener archives it)"),
 		newProjectStatusCmd(a, "activate", projects.StatusActive, "Mark a paused project active again"),
 		newProjectTrackCmd(a), newResumeCmd(a))
 	return cmd
