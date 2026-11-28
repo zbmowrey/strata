@@ -13,7 +13,9 @@ files:
     applies_to = ["app/**/*.py"]
     stages = ["edit", "stop", "commit", "ci"]
     scope = "file"
-    cmd = ["grep", "-nH", "print(", "{targets}"]
+    # grep exits 1 on no match, which the runner treats as a tool failure
+    # (fail closed); invert it so a clean file passes and a match blocks.
+    cmd = ["sh", "-c", "! grep -nH 'print(' \"$@\"", "no-print", "{targets}"]
     parser = "lines"
     severity = "error"
     timeout = "10s"
