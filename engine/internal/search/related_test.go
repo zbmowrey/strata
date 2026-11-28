@@ -29,6 +29,15 @@ func TestRelated(t *testing.T) {
 	if hits, err := s.Related(context.Background(), long, 3, today); err != nil || slices.Contains(ids(hits), "pgbouncer-transaction-mode") {
 		t.Fatalf("term cap: %v %v", ids(hits), err)
 	}
+	// The relevance floor: a shard sharing one word ("down") with the text
+	// is not related; one sharing several is, even when it ranks lower.
+	hits, err = s.Related(context.Background(), "pytest fixtures leak database connections unless torn down", 3, today)
+	if err != nil || slices.Contains(ids(hits), "k8s-glossary-pdb") || !slices.Equal(ids(hits), []string{"pytest-fixture-teardown", "postgres-connection-pool", "pytest-parallel-xdist"}) {
+		t.Fatalf("floor: %v %v", ids(hits), err)
+	}
+	if hits, err := s.Related(context.Background(), "down", 3, today); err != nil || !slices.Contains(ids(hits), "k8s-glossary-pdb") {
+		t.Fatalf("a one-word text needs one shared word: %v %v", ids(hits), err)
+	}
 	if _, err := s.Related(context.Background(), "pgbouncer", MaxLimit+1, today); err == nil {
 		t.Fatal("limit above MaxLimit")
 	}
