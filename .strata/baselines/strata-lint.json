@@ -1,0 +1,200 @@
+{
+  "gate": "strata-lint",
+  "entries": [
+    {
+      "rule": "inbox/unfiled",
+      "file": "knowledge/_inbox/20261114-113841-garden-fix-orphan-flags-every-shard-orphans.md",
+      "fingerprint": "4fee70c1b14c6b61"
+    },
+    {
+      "rule": "inbox/unfiled",
+      "file": "knowledge/_inbox/20261114-120433-subagent-permissions-and-models-per-the.md",
+      "fingerprint": "4fee70c1b14c6b61"
+    },
+    {
+      "rule": "inbox/unfiled",
+      "file": "knowledge/_inbox/20261115-114255-garden-worktrees-have-no-project-virtualenv.md",
+      "fingerprint": "4fee70c1b14c6b61"
+    },
+    {
+      "rule": "inbox/unfiled",
+      "file": "knowledge/_inbox/20261115-114255-osv-scanner-deps-gate-finds-no-package.md",
+      "fingerprint": "4fee70c1b14c6b61"
+    },
+    {
+      "rule": "inbox/unfiled",
+      "file": "knowledge/_inbox/20261115-114255-resolve-conflict-heuristic-flags-question.md",
+      "fingerprint": "4fee70c1b14c6b61"
+    },
+    {
+      "rule": "inbox/unfiled",
+      "file": "knowledge/_inbox/20261115-123649-secrets-gate-runs-gitleaks-dir-over-the.md",
+      "fingerprint": "4fee70c1b14c6b61"
+    },
+    {
+      "rule": "link/orphan",
+      "file": "knowledge/claude-code/headless/background-agent-no-permission-prompts.md",
+      "fingerprint": "f9cd5b9b8c4d7737"
+    },
+    {
+      "rule": "link/orphan",
+      "file": "knowledge/claude-code/headless/background-task-notice-early.md",
+      "fingerprint": "f9cd5b9b8c4d7737"
+    },
+    {
+      "rule": "link/orphan",
+      "file": "knowledge/claude-code/headless/headless-bypass-permissions-refused.md",
+      "fingerprint": "f9cd5b9b8c4d7737"
+    },
+    {
+      "rule": "link/orphan",
+      "file": "knowledge/claude-code/headless/untrusted-workspace-ignores-allowlist.md",
+      "fingerprint": "f9cd5b9b8c4d7737"
+    },
+    {
+      "rule": "link/orphan",
+      "file": "knowledge/claude-code/hooks/hook-exit-2-feeds-stderr.md",
+      "fingerprint": "f9cd5b9b8c4d7737"
+    },
+    {
+      "rule": "link/orphan",
+      "file": "knowledge/claude-code/hooks/pretooluse-additional-context.md",
+      "fingerprint": "f9cd5b9b8c4d7737"
+    },
+    {
+      "rule": "link/orphan",
+      "file": "knowledge/claude-code/plugins/agent-frontmatter-tools-names-only.md",
+      "fingerprint": "f9cd5b9b8c4d7737"
+    },
+    {
+      "rule": "link/orphan",
+      "file": "knowledge/claude-code/plugins/agent-spawn-cwd-not-shell.md",
+      "fingerprint": "f9cd5b9b8c4d7737"
+    },
+    {
+      "rule": "link/orphan",
+      "file": "knowledge/claude-code/plugins/mod-dollar-not-storable.md",
+      "fingerprint": "f9cd5b9b8c4d7737"
+    },
+    {
+      "rule": "link/orphan",
+      "file": "knowledge/claude-code/plugins/mod-model-tool-names.md",
+      "fingerprint": "f9cd5b9b8c4d7737"
+    },
+    {
+      "rule": "link/orphan",
+      "file": "knowledge/engine/garden/forge-auto-detect.md",
+      "fingerprint": "f9cd5b9b8c4d7737"
+    },
+    {
+      "rule": "link/orphan",
+      "file": "knowledge/engine/garden/garden-flow-engine-helpers.md",
+      "fingerprint": "f9cd5b9b8c4d7737"
+    },
+    {
+      "rule": "link/orphan",
+      "file": "knowledge/engine/garden/garden-task-ids.md",
+      "fingerprint": "f9cd5b9b8c4d7737"
+    },
+    {
+      "rule": "link/orphan",
+      "file": "knowledge/engine/gates/git-hook-env-leaks.md",
+      "fingerprint": "f9cd5b9b8c4d7737"
+    },
+    {
+      "rule": "link/orphan",
+      "file": "knowledge/engine/gates/gitleaks-report-path-dash.md",
+      "fingerprint": "f9cd5b9b8c4d7737"
+    },
+    {
+      "rule": "link/orphan",
+      "file": "knowledge/engine/gates/golangci-fast-only-skips-errcheck.md",
+      "fingerprint": "f9cd5b9b8c4d7737"
+    },
+    {
+      "rule": "link/orphan",
+      "file": "knowledge/engine/gates/macos-sh-echo-expands-escapes.md",
+      "fingerprint": "f9cd5b9b8c4d7737"
+    },
+    {
+      "rule": "link/orphan",
+      "file": "knowledge/engine/gates/missing-tool-is-warning.md",
+      "fingerprint": "f9cd5b9b8c4d7737"
+    },
+    {
+      "rule": "link/orphan",
+      "file": "knowledge/engine/gates/sarif-suppressed-results.md",
+      "fingerprint": "f9cd5b9b8c4d7737"
+    },
+    {
+      "rule": "link/orphan",
+      "file": "knowledge/engine/gates/testdata-maps-to-owning-package.md",
+      "fingerprint": "f9cd5b9b8c4d7737"
+    },
+    {
+      "rule": "link/orphan",
+      "file": "knowledge/engine/gates/typos-force-exclude.md",
+      "fingerprint": "f9cd5b9b8c4d7737"
+    },
+    {
+      "rule": "link/orphan",
+      "file": "knowledge/engine/hooks/hook-telemetry-field-hook.md",
+      "fingerprint": "f9cd5b9b8c4d7737"
+    },
+    {
+      "rule": "link/orphan",
+      "file": "knowledge/engine/hooks/hooks-fail-open.md",
+      "fingerprint": "f9cd5b9b8c4d7737"
+    },
+    {
+      "rule": "link/orphan",
+      "file": "knowledge/engine/hooks/managed-block-guard-any-file.md",
+      "fingerprint": "f9cd5b9b8c4d7737"
+    },
+    {
+      "rule": "link/orphan",
+      "file": "knowledge/engine/hooks/session-start-budget-incremental-garden.md",
+      "fingerprint": "f9cd5b9b8c4d7737"
+    },
+    {
+      "rule": "link/orphan",
+      "file": "knowledge/engine/hooks/subagents-share-session-state.md",
+      "fingerprint": "f9cd5b9b8c4d7737"
+    },
+    {
+      "rule": "link/orphan",
+      "file": "knowledge/engine/index/apfs-parallel-lstat-serializes.md",
+      "fingerprint": "f9cd5b9b8c4d7737"
+    },
+    {
+      "rule": "link/orphan",
+      "file": "knowledge/engine/index/fts5-contentless-delete.md",
+      "fingerprint": "f9cd5b9b8c4d7737"
+    },
+    {
+      "rule": "link/orphan",
+      "file": "knowledge/engine/index/id-collision-kind-rank.md",
+      "fingerprint": "f9cd5b9b8c4d7737"
+    },
+    {
+      "rule": "link/orphan",
+      "file": "knowledge/engine/search/bm25-normalize-divide-by-best.md",
+      "fingerprint": "f9cd5b9b8c4d7737"
+    },
+    {
+      "rule": "link/orphan",
+      "file": "knowledge/engine/search/leading-dash-negates-term.md",
+      "fingerprint": "f9cd5b9b8c4d7737"
+    },
+    {
+      "rule": "link/orphan",
+      "file": "knowledge/engine/testing/bench-tests-load-independent.md",
+      "fingerprint": "f9cd5b9b8c4d7737"
+    },
+    {
+      "rule": "link/orphan",
+      "file": "knowledge/engine/testing/fork-worktrees-branch-from-main.md",
+      "fingerprint": "f9cd5b9b8c4d7737"
+    }
+  ]
+}
