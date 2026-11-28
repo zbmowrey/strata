@@ -1,0 +1,163 @@
+# 14 — Write-time knowledge (draft, 2026-11-28)
+
+**Status: proposed.** This spec changes who finishes knowledge work. Today a session leaves new
+knowledge half-done: captures wait in `_inbox/`, new shards have no inbound links, and hubs go
+stale until the next SessionStart. A gardener run finishes the job later. Under this spec, **the
+session that writes knowledge completes it**, and the gardener becomes a **maintenance pass**:
+validation, retirement, cross-session reconciliation and pattern-driven promotion. Decisions
+D-034 to D-039 ([13](13-decisions.md)). When a phase lands, its rules move into specs 02, 06, 07
+and 08, and this file shrinks to the rationale and a pointer.
+
+**Evidence.** In the `know` instance's 2026-11-27 garden run, all 11 tasks were write-time lapses
+(2 inbox items, 9 orphans). This repo's own inbox has held 6 unfiled items since 2026-11-14/15.
+Every instruction surface (the CLAUDE.md block §3/§7, strata-capture, strata-project, `/capture`)
+tells sessions to leave filing to the gardener.
+
+## 1. Principles
+
+1. **Catalogue at the point of entry.** A shard is accepted only once it is complete: classified,
+   sourced, linked, free of template placeholders, and not a duplicate of an existing shard.
+2. **Own work blocks; other work advises.** Completeness rules bind the shards a session created
+   or changed (§3). Legacy gaps a session didn't touch are warnings and garden debt.
+3. **Edits never block on completeness.** A new shard has no links yet. Completeness is checked
+   at `stop` and `commit`. Structural lint stays at `edit` (D-008's code-quality half).
+4. **Deterministic first.** Detection lives in the engine (D-016). Skills and templates make the
+   compliant path the easy path. The model does only what needs judgment: wording, merging,
+   choosing a link.
+5. **Derived files regenerate themselves.** Hubs and catalogs are rebuilt by the commands and
+   hooks that change their inputs, never by a later garden run (D-007).
+6. **Retire, don't delete.** Expired and superseded knowledge is archived. Git and `_archive/`
+   keep it (D-037).
+
+## 2. Completeness rules (strata-lint)
+
+Severity depends on the stage (new: `[lint.stage_severity]`; today strata-lint has a single
+severity per rule, `engine/internal/gates/runner.go:149`).
+
+| Rule | Fires when | edit | stop (own work) | commit (staged) | ci / legacy |
+|---|---|---|---|---|---|
+| `link/orphan` | shard has no inbound link from a non-hub shard, playbook or project file | — | error | error | warning |
+| `shard/placeholder` | title, summary or body still holds a template marker (`TODO`, `<!-- fill: … -->`) | warning | error | error | error |
+| `inbox/unfiled` | an inbox item captured by this session (its `session:` key) is not filed or deferred | — | error | error (added inbox files) | warning |
+| `dup/candidate` | a new shard's title Dice ≥ 0.8, or body MinHash ≥ 0.6, against an active shard (thresholds as `garden/dupes.go`) | — | error unless `distinct_from: [id]` | error unless `distinct_from` | warning |
+| `tag/new` | a tag not used anywhere else and not in `.strata/vocabulary.txt` | — | warning, with the nearest existing tags | warning | — |
+| `status/draft` | `status: draft` | — | warning | warning | warning |
+| `hubs/stale` | a hub differs from its regenerated form | — | auto-fixed (§5) | error | error |
+
+- **Own work** = the paths recorded in the session's state by post-edit and post-bash
+  (`.strata/session/`). Fallback when no state exists: uncommitted knowledge files. This keeps
+  parallel sessions in one tree (common in `know`) from blocking each other.
+- **The loop guard stays.** After 3 blocked stops the session may end. The lapse is recorded in
+  `.strata/garden/lapses.jsonl` and becomes garden debt and a digest line (§6).
+- **The ratchet (D-025).** Existing findings are baselined at upgrade. Only own work must be clean.
+
+## 3. Filing: the session empties its own inbox
+
+`strata capture` keeps its job as the cheap, mid-task note (02 §8.1, "nearly free"). Its output
+now prints the top 3 related shards (deliberate command output, so D-006 holds) and the reminder
+`file before you stop: strata file <item>`.
+
+New command, `strata file <inbox-item>`:
+
+| Form | Effect |
+|---|---|
+| `--into <id>` | Requires that `<id>` was edited this session (or `--note-only`). Appends the item's sources to the shard's `sources`, bumps `updated`, deletes the item. |
+| `--new <domain>/<topic>/<id>` | Creates the shard from the type template (§4), prefilled with the item's text and sources, and deletes the item. The `link/orphan` and `shard/placeholder` rules then make the session finish it. |
+| `--defer "<reason>"` | Leaves the item, sets `deferred: <reason>`, and satisfies `inbox/unfiled`. Deferred items are garden debt. |
+| `--drop "<reason>"` | Not worth keeping: deletes the item and logs the reason to telemetry. |
+
+Corrections (`--type correction --shard X`) still increment `occurrences` (promotion input).
+Project close (05) has the **session** distill durable lessons with `strata file`; the gardener's
+`distill-project` becomes a safety net.
+
+## 4. Templates
+
+- Every shard type gets a template with its required sections: fact, gotcha, decision, standard,
+  reference, howto, correction, plus playbook.
+- The engine embeds them (`engine/internal/knowledge/templates/<type>.md`). An instance overrides
+  one with `.strata/templates/shard/<type>.md`, which is checked by `strata doctor`.
+- Placeholders are explicit markers (`<!-- fill: one-line claim -->`), which is what
+  `shard/placeholder` detects.
+- `strata new shard` writes `status: active` and `trust: inferred`. The placeholder and orphan
+  rules, not a draft status, enforce completion. `draft` stays valid for deliberate unfinished
+  work.
+- `strata new shard` runs the same similarity check as `dup/candidate`. When it finds a likely
+  duplicate it lists the candidates and exits non-zero unless `--distinct-from <id>` or `--force`
+  is given.
+
+## 5. Derived files
+
+`strata new|file|mv|supersede|archive` regenerate the affected hubs in the same call. The stop
+hook regenerates hubs for own-work shards before running stop-stage gates (the fast path in
+`garden/fixes.go:49-71`, budget ≤ 300 ms). So `hubs/stale` normally fires only at commit, for
+hand edits. Hub churn now lands in the user's commits. That is deliberate (D-007): those commits
+change the inputs.
+
+## 6. Lifecycle and the maintenance gardener
+
+**New frontmatter**
+- `expires: YYYY-MM-DD` (optional): the date after which the claim is no longer true, for
+  example a market snapshot or a dated price. It is distinct from `review_after`, which says when
+  to re-check.
+- `distinct_from: [id]`: records a reviewed non-duplicate.
+- `deferred: <reason>` (inbox items only).
+
+**The gardener's task set, by class**
+
+| Class | Tasks | Autonomy |
+|---|---|---|
+| Retirement (new) | `archive-expired` (past `expires`); `archive-superseded` (`superseded` for more than `superseded_grace_days`, default 30); `deprecated` and `draft` aging past 90 days → question | act; user-stated → act and list in the digest (archiving is reversible) |
+| Validation | `reverify-stale`, `resolve-conflict`, `fix-broken-link` (cross-file references) | unchanged |
+| Reconciliation | `merge-duplicates` (pairs written by different sessions), `apply-answer` | unchanged |
+| Patterns | `promote`, `scriptify`, `fill-gap`, `bench-grow`, `archive-cold` | unchanged |
+| Housekeeping | `stale-project`, `deprecated-script-removal`, `distill-project` (safety net) | unchanged |
+| **Lapses** | `file-inbox` (deferred or abandoned items), `fix-orphan`, `split-oversize` | act, and count them under **Write-time lapses** in the digest. The target is zero. A non-zero count means a write-time rule or skill has a gap; record it as a finding for the engine. |
+
+D-033's age gate now applies only to legacy shards that predate the upgrade. New and changed
+shards are covered by `link/orphan` at write time.
+
+**Local fast-forward (D-039).** For instances without an `origin` remote and with
+`[garden] local_merge = "ff"`, `strata garden finish` fast-forwards the default branch to the
+garden branch after verification. It does so only when the default branch still points at the
+run's base and the merge is `--ff-only`; otherwise it falls back to today's behavior (keep the
+branch, outcome `local`). The gardener's commits stay separate from the human's, so they can be
+reverted. Instances with a remote keep the PR flow (D-011).
+
+## 7. Instruction surfaces (change together; D-015 dogfood)
+
+- **Block §3 "Capture as you go"** becomes **"Capture and file"**: capture mid-task, then before
+  stopping file each item (`strata file`), link new shards from a related shard, and fill the
+  template.
+- **Block §7:** `/garden` is maintenance (retire, re-verify, reconcile); unfinished knowledge is
+  your job.
+- **strata-capture skill:** adds the filing recipe (the scribe recipe, made the default), the
+  template sections per type, and a link-placement heuristic (a sibling in the same topic, or the
+  shard the claim refines).
+- **strata-project:** close means the session distills.
+- **scribe agent:** usable by sessions for bulk filing.
+- **`/capture`:** unchanged; **`/file`:** new.
+- **Protocol evals (10 §2):** add `file-at-write`, `link-new-shard`, `defer-with-reason` and
+  `no-duplicate-on-create`. The existing `capture-*` scenarios must not regress, since capture
+  friction is the main risk.
+
+## 8. Phases
+
+| Phase | Scope | Exit |
+|---|---|---|
+| W-0 | This spec plus D-034 to D-039; user review | approved |
+| W-1 | Stage-aware lint severity; own-work set from session state; `link/orphan`, `shard/placeholder`, `inbox/unfiled`, `hubs/stale`; hub regeneration in the commands and the stop hook | `just test` and `just check` green; engine repo baselined |
+| W-2 | Templates; `strata new` similarity check; `dup/candidate`; `strata file`; capture prints related shards; `tag/new` with the vocabulary | goldens and coverage floor |
+| W-3 | `expires`/`distinct_from`/`deferred` keys; retirement tasks; lapse class and digest section; `lapses.jsonl`; `local_merge = "ff"` | garden goldens |
+| W-4 | Instruction surfaces (§7); `/file`; protocol scenarios; CHANGELOG; docs | protocol suite has no regressions |
+| W-5 | Dogfood: file this repo's 6 inbox items; upgrade `know` and run a garden there. Target: 0 lapses in its next two runs | lapse count 0 |
+
+## 9. Risks
+
+- **Capture friction.** Fewer captures would be worse than late filing. Mitigations: `--defer`
+  is one command; measure with the `capture-*` evals.
+- **Latency.** Similarity checks across the corpus run at stop and commit, not edit. The stop
+  budget is ≤ 2 s.
+- **Parallel sessions in one tree.** The own-work set handles them; the fallback (uncommitted
+  files) can over-block. That happens only when session state is missing.
+- **Thresholds.** Thresholds borrowed from the duplicate detector may misfire on short titles.
+  `distinct_from` records a reviewed pair, so a pair is never flagged twice.
