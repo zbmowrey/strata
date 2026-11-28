@@ -33,7 +33,8 @@ func (t *table) completeness(it *item, opt Options) []finding.Finding {
 		if f, ok := t.orphan(it, opt); ok {
 			out = append(out, f)
 		}
-		return out
+		out = append(out, t.duplicateOf(it, opt)...)
+		return append(out, t.newTags(it, opt)...)
 	case corpus.Inbox:
 		if f, ok := unfiled(it, opt); ok {
 			return []finding.Finding{f}
@@ -47,7 +48,7 @@ func (t *table) completeness(it *item, opt Options) []finding.Finding {
 // and questions (D-033's definition; at write time without the age gate).
 func (t *table) orphan(it *item, opt Options) (finding.Finding, bool) {
 	sev, ok := StageSeverity(RuleOrphan, opt.Stage, opt.Scope.ownAt(opt.Stage, it.file.Rel))
-	if !ok || !orphanCandidate(it) || t.inboundCount(it.id) > 0 {
+	if !ok || !liveShard(it) || t.inboundCount(it.id) > 0 {
 		return finding.Finding{}, false
 	}
 	return finding.Finding{
@@ -55,20 +56,6 @@ func (t *table) orphan(it *item, opt Options) (finding.Finding, bool) {
 		Message: fmt.Sprintf("no shard, playbook or project file links to %q (hubs do not count)", it.id),
 		FixHint: "link it from a related shard: a sibling in the same topic, or the shard this claim refines ([[" + it.id + "]])",
 	}, true
-}
-
-// orphanCandidate reports whether a shard must have an inbound link: a
-// public, live (active, draft or unset status) shard.
-func orphanCandidate(it *item) bool {
-	if it.file.Archived || it.file.Private {
-		return false
-	}
-	switch it.meta.String("status") {
-	case "", "active", "draft":
-		return true
-	default:
-		return false
-	}
 }
 
 // inboundCount counts documents linking to id that make it reachable: live
@@ -182,7 +169,7 @@ func unfiled(it *item, opt Options) (finding.Finding, bool) {
 	}
 	return finding.Finding{
 		Rule: RuleUnfiled, Severity: sev, File: it.file.Rel, Line: 1, Col: 1, Message: msg,
-		FixHint: "merge it into a shard or create one (`strata new shard`) and delete the item, or set `deferred: <reason>`",
+		FixHint: "file it: `strata file " + it.file.Rel + " --into <id>` (after merging it into that shard) or `--new <domain>/<topic>/<id>`; or `--defer \"<reason>\"` / `--drop \"<reason>\"`",
 	}, true
 }
 

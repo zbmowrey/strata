@@ -11,6 +11,7 @@ import (
 	"github.com/zbmowrey/strata/engine/internal/knowledge"
 	"github.com/zbmowrey/strata/engine/internal/lint"
 	"github.com/zbmowrey/strata/engine/internal/search"
+	"github.com/zbmowrey/strata/engine/internal/textsim"
 )
 
 // corpusDir returns a generated 10k corpus, cached across runs under
@@ -145,6 +146,20 @@ func BenchmarkStopLint10(b *testing.B) {
 	b.ResetTimer()
 	for b.Loop() {
 		if _, err := lint.Run(inst, lint.Options{Paths: rels, Stage: lint.StageStop, Scope: lint.Scope{OwnKnown: true, Own: rels}}); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// BenchmarkNewShardSimilar is `strata new shard`'s similarity check (and
+// `strata file --new`'s) against the whole corpus (docs/spec/14 §4).
+func BenchmarkNewShardSimilar(b *testing.B) {
+	inst, _ := openBench(b)
+	st := knowledge.New(inst, nil, nil)
+	q := textsim.Doc{ID: "bench-new-shard", Title: "Connection pool size for the worker fleet", Body: "Every worker opens a connection pool whose size follows the number of threads it runs."}
+	b.ResetTimer()
+	for b.Loop() {
+		if _, err := st.Similar(q); err != nil {
 			b.Fatal(err)
 		}
 	}

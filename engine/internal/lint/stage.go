@@ -18,10 +18,12 @@ const (
 
 // Write-time completeness rules (docs/spec/14-write-time-knowledge.md §2).
 const (
-	RuleOrphan      = "link/orphan"
-	RulePlaceholder = "shard/placeholder"
-	RuleUnfiled     = "inbox/unfiled"
-	RuleHubsStale   = "hubs/stale"
+	RuleOrphan       = "link/orphan"
+	RulePlaceholder  = "shard/placeholder"
+	RuleUnfiled      = "inbox/unfiled"
+	RuleHubsStale    = "hubs/stale"
+	RuleDupCandidate = "dup/candidate"
+	RuleTagNew       = "tag/new"
 )
 
 // severity is a rule's severity for own work and for other work at a stage.
@@ -47,6 +49,15 @@ var stageSeverity = map[string]map[string]severity{
 		StageStop:   {finding.Error, finding.Warning},
 		StageCommit: {finding.Error, finding.Warning},
 		StageCI:     {finding.Warning, finding.Warning},
+	},
+	RuleDupCandidate: {
+		StageStop:   {finding.Error, finding.Warning},
+		StageCommit: {finding.Error, finding.Error},
+		StageCI:     {finding.Warning, finding.Warning},
+	},
+	RuleTagNew: {
+		StageStop:   {finding.Warning, finding.Warning},
+		StageCommit: {finding.Warning, finding.Warning},
 	},
 	RuleHubsStale: {
 		StageStop:   {finding.Warning, finding.Warning}, // the stop hook regenerates hubs first

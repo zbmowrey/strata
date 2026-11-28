@@ -35,6 +35,7 @@ type Options struct {
 	Kinds []corpus.Kind // empty = all kinds
 	Scope Scope         // whose work the stage-aware rules cover
 	Fix   bool
+	vocab map[string]bool // .strata/vocabulary.txt (tag/new), loaded by Run
 }
 
 // Report is the outcome of a lint run.
@@ -59,6 +60,11 @@ func Run(inst *config.Instance, opt Options) (*Report, error) {
 	files, err := corpus.Walk(inst.Root, layout)
 	if err != nil {
 		return nil, err
+	}
+	if opt.Stage != "" {
+		if opt.vocab, err = LoadVocabulary(inst); err != nil {
+			return nil, err
+		}
 	}
 	items := parseAll(files)
 	rep := check(items, inst.Config, layout, opt)

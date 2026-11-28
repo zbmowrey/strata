@@ -9,11 +9,18 @@ import (
 	"github.com/zbmowrey/strata/engine/internal/doc"
 	"github.com/zbmowrey/strata/engine/internal/finding"
 	"github.com/zbmowrey/strata/engine/internal/schema"
+	"github.com/zbmowrey/strata/engine/internal/textsim"
 )
 
 // table maps identifiers to the items that declare them.
 type table struct {
 	inbound     map[string]int // shard id → reachable inbound links (lazy)
+	dupes       *textsim.Dupes // live public shards (lazy, dup/candidate)
+	dupPos      map[*item]int
+	tagUse      map[string]int // lowercase tag → shards and playbooks using it (lazy)
+	dupItems    []*item
+	dupesOnce   sync.Once
+	tagsOnce    sync.Once
 	items       []*item
 	inboundOnce sync.Once
 	knowledge   map[string][]*item // shard, hub and question ids
