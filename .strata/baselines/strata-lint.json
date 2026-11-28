@@ -98,11 +98,6 @@
     },
     {
       "rule": "link/orphan",
-      "file": "knowledge/engine/gates/git-hook-env-leaks.md",
-      "fingerprint": "f9cd5b9b8c4d7737"
-    },
-    {
-      "rule": "link/orphan",
       "file": "knowledge/engine/gates/gitleaks-report-path-dash.md",
       "fingerprint": "f9cd5b9b8c4d7737"
     },

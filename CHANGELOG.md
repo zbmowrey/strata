@@ -6,6 +6,40 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+### Added
+
+- **Write-time knowledge rules in `strata-lint`** (spec 14, D-034). The session that writes
+  knowledge finishes it: `link/orphan` (a shard nothing but hubs links to), `shard/placeholder`
+  (`TODO` skeleton or `<!-- fill: … -->` left in a shard), `inbox/unfiled` (an inbox item neither
+  filed nor `deferred:`) and `hubs/stale` (a hub that differs from its regenerated form). Their
+  severity depends on the stage: edits never block on completeness; `stop` blocks the session's own
+  work and advises for the rest; `commit` blocks staged files (for the inbox, newly added items);
+  `ci` blocks stale hubs and placeholders and warns about legacy orphans and inbox items.
+- **Own-work set.** The post-edit and post-bash hooks record the knowledge files a session writes in
+  `.strata/session/<id>.json`; the stop stage scopes the new rules to them, so parallel sessions in
+  one tree do not block each other. Without session state, the uncommitted files count as own work.
+- `strata lint --stage edit|stop|commit|ci` (default `ci`), and the optional inbox key
+  `deferred: <reason>`.
+
+### Changed
+
+- **Hubs regenerate themselves.** `strata new shard`, `mv`, `supersede` and `archive` regenerate the
+  affected hubs in the same call (`mv`, `supersede` and `archive` list them among the changed
+  paths), and the stop hook regenerates them for the session's own shards before its gates.
+- The `edit` stage never shrinks a baseline: its cheaper variants report a subset of the findings.
+- Existing instances: upgrade the `strata` binary first (an older engine ratchets the new baseline
+  entries away), then run `strata hubs`, add `baseline = ".strata/baselines/strata-lint.json"` to the
+  `strata-lint` gate and run `strata gates baseline strata-lint --accept` to baseline legacy orphans
+  and inbox items (D-025).
+
+### Fixed
+
+- **Engine tests no longer act on the enclosing repository when run from a git hook.** The
+  `strata check --staged` pre-commit hook ran the go-test gate with git's `GIT_DIR` and
+  `GIT_INDEX_FILE` set, and tests that create temp repositories committed fixtures onto the current
+  branch and set `core.bare = true` in the real repository's config. `testutil` drops git's hook
+  variables in every test binary.
+
 ## [0.1.7] - 2026-11-22
 
 ### Security

@@ -1,6 +1,6 @@
-# 14 — Write-time knowledge (draft, 2026-11-28)
+# 14 — Write-time knowledge (2026-11-28)
 
-**Status: proposed.** This spec changes who finishes knowledge work. Today a session leaves new
+**Status: approved by the owner on 2026-11-28; W-1 implemented** (see §8 and §10). This spec changes who finishes knowledge work. Today a session leaves new
 knowledge half-done: captures wait in `_inbox/`, new shards have no inbound links, and hubs go
 stale until the next SessionStart. A gardener run finishes the job later. Under this spec, **the
 session that writes knowledge completes it**, and the gardener becomes a **maintenance pass**:
@@ -145,7 +145,7 @@ reverted. Instances with a remote keep the PR flow (D-011).
 | Phase | Scope | Exit |
 |---|---|---|
 | W-0 | This spec plus D-034 to D-039; user review | approved |
-| W-1 | Stage-aware lint severity; own-work set from session state; `link/orphan`, `shard/placeholder`, `inbox/unfiled`, `hubs/stale`; hub regeneration in the commands and the stop hook | `just test` and `just check` green; engine repo baselined |
+| W-1 ✅ | Stage-aware lint severity; own-work set from session state; `link/orphan`, `shard/placeholder`, `inbox/unfiled`, `hubs/stale`; hub regeneration in the commands and the stop hook | done: rules in [02](02-knowledge.md) §2.2/§6/§8.1, [06](06-gates.md) §2.2/§5/§9, [08](08-claude-integration.md) §4; notes in §10 |
 | W-2 | Templates; `strata new` similarity check; `dup/candidate`; `strata file`; capture prints related shards; `tag/new` with the vocabulary | goldens and coverage floor |
 | W-3 | `expires`/`distinct_from`/`deferred` keys; retirement tasks; lapse class and digest section; `lapses.jsonl`; `local_merge = "ff"` | garden goldens |
 | W-4 | Instruction surfaces (§7); `/file`; protocol scenarios; CHANGELOG; docs | protocol suite has no regressions |
@@ -161,3 +161,68 @@ reverted. Instances with a remote keep the PR flow (D-011).
   files) can over-block. That happens only when session state is missing.
 - **Thresholds.** Thresholds borrowed from the duplicate detector may misfire on short titles.
   `distinct_from` records a reviewed pair, so a pair is never flagged twice.
+
+## 10. Implementation notes
+
+Choices made while implementing, where this spec was silent or ambiguous. The conservative option
+was taken each time.
+
+**W-1 (2026-11-28)**
+
+1. **Severity table is built in.** `lint.StageSeverity` holds §2's table; the `[lint.stage_severity]`
+   override named in §2 is not added, so no config key can weaken the rules. Revisit if an instance
+   needs it.
+2. **Other work at `stop` is a warning** for `link/orphan`, `shard/placeholder` and `inbox/unfiled`
+   (principle 2: own work blocks, other work advises). At `commit` every staged file is own work.
+3. **`hubs/stale` at `stop` is a warning**, not a silent fix: the stop hook regenerates the hubs
+   before its gates, so the rule fires there only for a manual `strata check`.
+4. **When the state is authoritative.** The session-start hook creates the session's state, so in a
+   hooked session an empty own-work set means "wrote no knowledge" rather than "unknown". The
+   uncommitted-files fallback applies only without state (no session id, hooks not wired), which
+   keeps parallel sessions from blocking each other. Knowledge written outside Edit/Write/MultiEdit
+   and the five recorded commands (a `sed -i`, a script) is not own work at `stop`; `commit`
+   catches it. Subagents share their parent's state, so their writes count as the parent's.
+5. **post-bash records every knowledge path a command prints** (hubs excluded). For `mv` that
+   includes the shards whose links it rewrote: they changed in this session.
+6. **Command output.** `strata new shard` still prints only the scaffolded path (09 §3; skills may
+   capture it); `mv`, `supersede` and `archive` print the regenerated hubs among their changed paths.
+7. **`hubs/stale` scope.** Only existing hub files and the existing root index are compared; a new
+   domain's missing hub shows as a stale index (creating hubs stays `strata hubs`' job). A hub is in
+   scope when it or a shard of its domain is selected, so a deleted shard (never in a selection)
+   surfaces only in CI. Like every gate, `commit` reads the working tree: a regenerated but unstaged
+   hub passes.
+8. **`link/orphan` candidates and sources.** Candidates are public, unarchived shards with status
+   `active`, `draft` or none. Links count from shards, playbooks and project files; not from hubs,
+   inbox items, questions, scripts or archived files; a private shard's links count only for private
+   targets. A shard linked only from a local project file (D-029 `local`) passes locally and warns in
+   CI. The gardener's orphan analysis (`garden/corpus.go`, which still counts inbox items and
+   questions, with D-033's age gate) is unchanged until W-3.
+9. **`shard/placeholder` matching.** Title or summary starting with `TODO` (as `script/placeholder`
+   does for manifests) or holding `<!-- fill:`; body lines outside code fences and code spans that
+   start with `TODO:`, are a bare `TODO` list item, or hold `<!-- fill:`. A `TODO` in prose is not a
+   placeholder. Archived shards are exempt; `draft` shards are not (W-1's `strata new shard` still
+   writes `draft`).
+10. **`inbox/unfiled`.** `deferred:` must be a non-empty reason (a schema error otherwise). A
+    capture whose `session:` is empty (no session id in the environment) is matched through the
+    own-work set instead, since post-bash records the path `strata capture` prints. A `commit` run
+    without the added-file list (`strata check --stage commit <paths>`) treats every selected inbox
+    file as added.
+11. **The edit stage never ratchets a baseline** (06 §5). It runs cheaper variants that report a
+    subset (`edit_cmd`, and `strata-lint` without `link/orphan`), so a vanished finding there is not
+    a fixed one. This also closes a latent hole for `edit_cmd` gates.
+12. **`strata lint` takes `--stage`, default `ci`**, which is what `just check` and CI run. Internal
+    callers without a stage (`strata doctor`, `garden --auto`) keep structural lint only.
+13. **Dogfood.** This repo's hubs were stale (regenerated). `strata-lint` gained a baseline with the
+    39 legacy findings (33 orphans, 6 inbox items, warnings at `ci`); the inbox items stay for W-5.
+14. **Latency** (10k-shard synthetic corpus, Apple M4 Max): stop-hook hub regeneration after one
+    shard edit 72 ms (budget 300 ms); strata-lint at `stop` over 10 files 266 ms with the write-time
+    rules, 170 ms without (stop budget 2 s).
+15. **Engine version skew and the ratchet.** An engine older than W-1 runs `strata-lint` without the
+    write-time rules, so with `--ratchet` (every `strata check`, including the `--staged`
+    pre-commit hook) it removes a W-1 baseline's entries for the files it covers as "fixed".
+    Upgrade the binary together with the instance's gate config.
+16. **Test hygiene found on the way.** Tests that run git in temp repositories inherited the
+    pre-commit hook's `GIT_DIR`/`GIT_INDEX_FILE` and acted on the enclosing repository (see the
+    `git-hook-env-leaks` shard); `testutil` now drops those variables in every test binary. The
+    gate results cache keys a package-scope `go test` on its target files only, so a failure caused
+    by another package (here: the leak) replays from cache until `.strata/cache/gates/` is cleared.
