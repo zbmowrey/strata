@@ -391,4 +391,16 @@ was taken each time.
     `fix-broken-link`. Archiving the distilled project is left to the session or the owner. The
     plan golden gains a distilled project (no task) and a half-distilled one (task and broken
     link).
+46. **Full protocol run** (2026-11-28, claude-opus-5-5, all 16 scenarios × 3, `--plugin-dir plugin`,
+    this branch's binary): 15/16 pass the ≥ 2/3 bar; ~$20.7 spent (gate-response twice). No budget
+    was raised. **`file-at-write` 1/3** (was 2/3): both failing runs answered in 6 turns without
+    capturing anything. That is instructions, not budget (25 turns) or permissions (eval sessions
+    get `Bash(strata:*)`, so note 23 does not change them): the prompt is a read-only question, and
+    the stop nudge (08 §4.5) fires only after code changes, gate failures or a correction, so
+    nothing prompts a capture. `script-reuse` 2/3 (one run did the task ad hoc). **`gate-response`
+    was a fixture bug:** its `no-print` gate ran bare `grep`, which exits 1 on a clean file, and
+    since gates fail closed on a non-zero exit without findings the untouched fixture already
+    failed `no-print/tool-failed`; the gate now inverts grep under `sh` (assertions unchanged),
+    1/3 → 3/3. Against 2026-11-08 the older scenarios cost 10–40 % more per run (e.g.
+    `script-create` 27 → 43 turns, $0.80 → $1.11; `script-new-not-mutate` $1.00 → $1.24).
 
