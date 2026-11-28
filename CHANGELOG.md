@@ -35,6 +35,22 @@ Claude Code plugin are versioned together.
   `distinct_from: [id]` key, which the gardener's `merge-duplicates` honors too.
 - **`tag/new`**: a warning at `stop` and `commit` for a tag no other shard or playbook uses, naming
   the nearest existing tags. Tags meant to be new go in `.strata/vocabulary.txt`, one per line.
+- **`expires: YYYY-MM-DD`** shard key for claims that lapse on a date (a price, a snapshot);
+  distinct from `review_after`. Expired shards rank like deprecated ones and are marked
+  `(expired …)` in search and `[expired …]` in `show`.
+- **Retirement garden tasks** (D-037): `archive-expired`, `archive-superseded` (after
+  `[garden] superseded_grace_days`, default 30) archive with `strata archive`, user-stated shards
+  included and listed in the digest; `aging-draft` and `aging-deprecated` (older than
+  `[garden] aging_days`, default 90) become questions.
+- **Task classes and write-time lapses** (D-038): every plan task has a `class`; `file-inbox`,
+  `fix-orphan` and `split-oversize` are lapses. When the stop hook's loop guard gives up with
+  write-time findings, the session is recorded in `.strata/garden/lapses.jsonl`; garden debt counts
+  unresolved lapses, and the digest gains **Retired** and **Write-time lapses (target 0)** sections.
+- **`[garden] local_merge = "ff"`** (D-039, default off): without an `origin` remote,
+  `strata garden finish` fast-forwards the default branch to the garden branch when it still points
+  at the run's base, refusing rather than overwriting local changes; outcome `local-ff`.
+- `[garden] write_time_since`: the date an instance adopted write-time completeness. `strata init`
+  sets it; shards created since then get `fix-orphan` without D-033's age gate.
 
 ### Changed
 
@@ -49,6 +65,9 @@ Claude Code plugin are versioned together.
   stopping, after the item path (still the first line); it gains `--format json`.
 - `inbox/unfiled` suggests `strata file`; `compatible_with` ids are now checked for unresolved
   references, like `distinct_from`.
+- **`fix-orphan` counts links as `link/orphan` does:** inbox items, questions and frontmatter
+  references no longer make a shard reachable, so the gardener and the lint rule agree.
+- `strata capture`'s related shards must share at least two distinctive words with the capture.
 - Existing instances: upgrade the `strata` binary first (an older engine ratchets the new baseline
   entries away), then run `strata hubs`, add `baseline = ".strata/baselines/strata-lint.json"` to the
   `strata-lint` gate and run `strata gates baseline strata-lint --accept` to baseline legacy orphans
@@ -60,7 +79,9 @@ Claude Code plugin are versioned together.
   `strata check --staged` pre-commit hook ran the go-test gate with git's `GIT_DIR` and
   `GIT_INDEX_FILE` set, and tests that create temp repositories committed fixtures onto the current
   branch and set `core.bare = true` in the real repository's config. `testutil` drops git's hook
-  variables in every test binary.
+  variables in every test binary, and the engine's own child processes in other repositories (the
+  protocol eval's fixture, the garden worktree's supervisor, the perf bench) drop them too
+  (`internal/gitenv`).
 
 ## [0.1.7] - 2026-11-22
 

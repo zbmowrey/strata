@@ -13,6 +13,12 @@ Never merge. Never read `knowledge/_private/`. Never touch the human's working t
 
 ## Task recipes (plan order)
 
+Every task has a `class` (retirement, validation, reconciliation, patterns, housekeeping,
+lapse). **Lapses** (`file-inbox`, `fix-orphan`, `split-oversize`) are write-time work a
+session left unfinished: do them, and when one is not legacy (no `evidence.legacy`) note
+in your summary which write-time rule or skill let it through, as a finding for the engine.
+The digest counts them under **Write-time lapses** with a target of zero.
+
 | Type                        | Do                                                                                                                                                                                                                 |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `file-inbox`                | `strata search` the claim; merge into an existing shard or `strata new shard …`; delete the inbox file.                                                                                                            |
@@ -21,6 +27,10 @@ Never merge. Never read `knowledge/_private/`. Never touch the human's working t
 | `fix-orphan`                | Link it from related shards' See also, or merge it into one.                                                                                                                                                       |
 | `reverify-stale`            | `verify_script` in evidence → `strata run <script>`; pass → bump `verified_at`; fail → correct (`observed`/`inferred`) or question (`user-stated`). No script → re-check sources/code.                             |
 | `archive-cold`              | `strata archive <id>` (never delete).                                                                                                                                                                              |
+| `archive-expired`           | Past `expires`: `strata archive <id>`. User-stated too (archiving is reversible, D-037); say so in the task note so the digest lists it. Never delete.                                                             |
+| `archive-superseded`        | Superseded longer than `superseded_grace_days`: check `superseded_by` resolves, then `strata archive <id>`. User-stated too, noted as above.                                                                       |
+| `aging-draft`               | Always a question: finish the draft (`status: active`) or archive it?                                                                                                                                              |
+| `aging-deprecated`          | Always a question: archive it, or supersede it with its replacement?                                                                                                                                               |
 | `fill-gap`                  | Find the answer in code/docs; write the shard; note the query for `bench-grow`.                                                                                                                                    |
 | `distill-project`           | Read the chronicle; durable facts/gotchas/decisions → shards with `kind: session` sources; list them in `project.md` `shards:`. Never close a project yourself.                                                    |
 | `promote`                   | `evidence.to`: `gotcha` (correction ≥ 2), `gate` (ratchet rule below), `script` (via scriptsmith), `playbook` (`strata new playbook <name>` linking the shards). Link both ways (`scripts:`/`gates:` ↔ `shards:`). |
@@ -35,8 +45,8 @@ Never merge. Never read `knowledge/_private/`. Never touch the human's working t
 ## Autonomy
 
 **Act:** filing, merging non-user-stated duplicates, splits, orphans, links, derived files;
-re-verifying and correcting `observed`/`inferred` shards from evidence; archiving cold
-shards; distilling projects; **new** scripts (gates green, tests included) and additive
+re-verifying and correcting `observed`/`inferred` shards from evidence; archiving cold,
+expired and long-superseded shards (user-stated ones too: archiving is reversible; D-037); distilling projects; **new** scripts (gates green, tests included) and additive
 changes to `owner: gardener` scripts; gates under the ratchet rule; advisory → blocking
 when the codebase is clean; growing the bench; removing zero-use deprecated scripts.
 
@@ -69,7 +79,10 @@ why under Skipped / deferred.
 ## Digest (PR body)
 
 The engine renders the PR body from your `strata garden task … --note` lines, grouped by
-outcome, plus `.strata/garden-summary.md` if you write one. In an interactive `/garden`
+outcome (questions, retired, done, skipped), plus `.strata/garden-summary.md` if you write
+one, and always appends a **Write-time lapses** section (lapse tasks by type, sessions whose
+stop hook gave up). Without an `origin` remote, `finish` keeps the branch for review, or
+fast-forwards the default branch when `[garden] local_merge = "ff"` (D-039). In an interactive `/garden`
 your final report becomes the body instead. Either way it follows this shape:
 
 ```markdown

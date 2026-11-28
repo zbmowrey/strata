@@ -226,7 +226,7 @@ func parseDate(v string, today time.Time) (string, error) {
 	return t.Format(time.DateOnly), nil
 }
 
-// ExpiresSQL selects a document's expires date (docs/spec/02 §3), "" when unset.
+// ExpiresSQL selects a document's expires date (docs/spec/02 §7), "" when unset.
 const ExpiresSQL = "coalesce(substr(json_extract(d.meta_json, '$.expires'), 1, 10), '')"
 
 // Expired reports whether an expires date (YYYY-MM-DD) lies before today:

@@ -42,7 +42,7 @@ Binary: `strata`. All commands run from anywhere inside an instance (repo root d
 | Command | Synopsis |
 |---|---|
 | `new shard` | `strata new shard <domain>/<topic>/<id> --type T [--title …] [--summary …] [--distinct-from id]… [--force]` → scaffolded file path (from the type template, [02](02-knowledge.md) §4; hubs regenerated in the same call). Likely duplicates are listed on stderr and exit 2 unless each is covered by `--distinct-from` or `--force` is given |
-| `capture` | `strata capture "<text>" [--type T] [--tags a,b] [--source kind:ref] [--project slug] [--shard id]` → the item path (first line), then up to 3 `related: <id>  <title>` lines and `file before you stop: strata file <item> …`; `--format json`: `{"v":1,"path","related":[{id,type,title,path,score}],"file"}` |
+| `capture` | `strata capture "<text>" [--type T] [--tags a,b] [--source kind:ref] [--project slug] [--shard id]` → the item path (first line), then up to 3 `related: <id>  <title>` lines (shards sharing at least two of the text's distinctive words) and `file before you stop: strata file <item> …`; `--format json`: `{"v":1,"path","related":[{id,type,title,path,score}],"file"}` |
 | `file` | `strata file <inbox-item> (--into <id> [--note-only] \| --new <domain>/<topic>/<id> [--type T] [--title …] [--summary …] [--distinct-from id]… [--force] \| --defer "<reason>" \| --drop "<reason>")` → the changed paths (hubs included), then the removed item; `--format json`: `{"v":1,"outcome","item","shard","written","removed","candidates"}`. `--into` needs `<id>` in the session's own work (else the uncommitted files) unless `--note-only` ([02](02-knowledge.md) §8.1) |
 | `mv` | `strata mv <old-id> <new-id>` (rewrites links, adds alias, regenerates hubs; prints every changed path) |
 | `supersede` | `strata supersede <old-id> <new-id>` (regenerates hubs) |
@@ -70,7 +70,7 @@ Binary: `strata`. All commands run from anywhere inside an instance (repo root d
 `strata check [--changed\|--staged\|--all\|<paths…>] [--stage edit\|stop\|commit\|ci] [--fix]` · `gates list` · `gates explain <gate>[/<rule>]` · `gates baseline <gate> [--accept]`.
 
 ### Gardener
-`strata garden [--plan] [--auto] [--format json]` (deterministic phase; judgment phase is `/garden` in the plugin). Run control ([07](07-gardener.md) §3, §9): `garden start [--launcher manual|headless]` · `garden finish [--fence N] […]` · `garden abort` · `garden resume [--force]` · `garden task start|done|skip|escalate <task-id> [--note …]` · `garden status` · `garden launch [--resume] [--dry-run]` (`garden supervise` is internal).
+`strata garden [--plan] [--auto] [--format json]` (deterministic phase; judgment phase is `/garden` in the plugin). Run control ([07](07-gardener.md) §3, §9): `garden start [--launcher manual|headless]` · `garden finish [--fence N] […]` (without an `origin` remote: keeps the branch, or with `local_merge = "ff"` fast-forwards the default branch when it still points at the run's base; json adds `branch`, `digest`, `merged`) · `garden abort` · `garden resume [--force]` · `garden task start|done|skip|escalate <task-id> [--note …]` · `garden status` · `garden launch [--resume] [--dry-run]` (`garden supervise` is internal).
 
 ### Claude integration
 `strata hook <session-start\|pre-edit\|post-edit\|post-bash\|stop\|pre-compact> [--subagent]` (reads stdin JSON) · `strata perms sync`.
@@ -156,7 +156,11 @@ max_run = "90m"              # supervisor kills the agent after this
 max_attempts = 3             # resumes before a run is marked stuck
 max_open_prs = 1             # launch defers while this many garden PRs are open
 launch_per_day = 1
-orphan_min_age_days = 30     # D-033
+orphan_min_age_days = 30     # D-033; applies to shards created before write_time_since (D-038)
+write_time_since = ""        # YYYY-MM-DD the instance adopted write-time completeness; `strata init` sets today
+superseded_grace_days = 30   # archive-superseded after this many days since updated (D-037)
+aging_days = 90              # draft/deprecated older than this → question
+local_merge = "off"          # off | ff — fast-forward the default branch at a remote-less finish (D-039)
 debt_inbox_days = 3          # debt is due when any threshold is crossed (07 §9.1)
 debt_tasks = 10
 debt_days = 7

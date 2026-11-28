@@ -1,6 +1,6 @@
 # 14 — Write-time knowledge (2026-11-28)
 
-**Status: approved by the owner on 2026-11-28; W-1 and W-2 implemented** (see §8 and §10). This spec changes who finishes knowledge work. Today a session leaves new
+**Status: approved by the owner on 2026-11-28; W-1, W-2 and W-3 implemented** (see §8 and §10). This spec changes who finishes knowledge work. Today a session leaves new
 knowledge half-done: captures wait in `_inbox/`, new shards have no inbound links, and hubs go
 stale until the next SessionStart. A gardener run finishes the job later. Under this spec, **the
 session that writes knowledge completes it**, and the gardener becomes a **maintenance pass**:
@@ -147,7 +147,7 @@ reverted. Instances with a remote keep the PR flow (D-011).
 | W-0 | This spec plus D-034 to D-039; user review | approved |
 | W-1 ✅ | Stage-aware lint severity; own-work set from session state; `link/orphan`, `shard/placeholder`, `inbox/unfiled`, `hubs/stale`; hub regeneration in the commands and the stop hook | done: rules in [02](02-knowledge.md) §2.2/§6/§8.1, [06](06-gates.md) §2.2/§5/§9, [08](08-claude-integration.md) §4; notes in §10 |
 | W-2 ✅ | Templates; `strata new` similarity check; `dup/candidate`; `strata file`; capture prints related shards; `tag/new` with the vocabulary | done: rules in [02](02-knowledge.md) §2.2/§2.3/§4/§8.1, [06](06-gates.md) §2.2, [07](07-gardener.md) §2, [08](08-claude-integration.md) §4.4, [09](09-cli.md) §3/§4; notes in §10 |
-| W-3 | `expires`/`distinct_from`/`deferred` keys; retirement tasks; lapse class and digest section; `lapses.jsonl`; `local_merge = "ff"` | garden goldens |
+| W-3 ✅ | `expires`/`distinct_from`/`deferred` keys; retirement tasks; lapse class and digest section; `lapses.jsonl`; `local_merge = "ff"` | done: rules in [02](02-knowledge.md) §2/§7/§8.1, [03](03-search.md) §4/§6.1, [06](06-gates.md) §2.1, [07](07-gardener.md) §2/§3/§6/§9.1, [09](09-cli.md) §3/§6; plan and digest goldens; notes in §10 |
 | W-4 | Instruction surfaces (§7); `/file`; protocol scenarios; CHANGELOG; docs | protocol suite has no regressions |
 | W-5 | Dogfood: file this repo's 6 inbox items; upgrade `know` and run a garden there. Target: 0 lapses in its next two runs | lapse count 0 |
 
@@ -274,3 +274,58 @@ was taken each time.
 25. **Dogfood.** This repository has no `dup/candidate` findings; `tag/new` warns for 17 legacy
     single-use tags when their shards are touched at `stop` or `commit`. No vocabulary is seeded and
     the `strata-lint` baseline is unchanged (`tag/new` does not run at `ci`).
+
+**W-3 (2026-11-28)**
+
+26. **`expires`.** A plain `YYYY-MM-DD` (a timestamp is a `schema/date` error); the claim holds through
+    that day, so a shard is expired when `today > expires`. Search caps an expired hit's status
+    multiplier at the deprecated 0.5 (indexed and fallback paths), and lines and `show` mark it.
+    `strata context` (the pre-edit advisory) and `strata map` do not filter expired shards: neither path
+    has an injectable clock, and the gardener archives expired shards. `distinct_from` and `deferred`
+    landed in W-2 and W-1.
+27. **Retirement is plan tasks, not mechanical fixes.** `archive-expired` and `archive-superseded` are
+    deterministic, but applying them as fixes would let `garden --auto` archive in the human's tree, and
+    the digest's list of retired user-stated shards (D-037) would need a second path. The gardener runs
+    `strata archive <id>` per task instead; the cost is a few tool calls per run.
+28. **Retirement detection.** `archive-expired` covers any unarchived public shard past `expires` except
+    `superseded` ones (their grace period decides), so a deprecated shard past `expires` is archived
+    rather than raised as `aging-deprecated`. Grace and aging are measured from `updated`; an unparsable
+    date never retires anything. `aging-draft`/`aging-deprecated` are always questions, whatever
+    `[garden] escalate` says. `superseded_grace_days` may be 0; `aging_days` must be ≥ 1.
+29. **Classes.** Every task carries `class`; the plan adds `classes` (tasks per class) and keeps `v: 1`
+    (additive). An oversize howto's `promote#playbook` task stays *patterns*; only `split-oversize` is a
+    lapse.
+30. **Orphans as `link/orphan` sees them.** The gardener now counts only wikilinks from live shards,
+    playbooks and project files, so inbox items, questions, hubs, scripts, archived files and
+    frontmatter references (`supersedes`, a playbook's `shards:`) no longer rescue a shard; a test
+    compares both sets on the fixture. For D-033's age gate the conservative, testable rule is an
+    explicit cutover, `[garden] write_time_since = "YYYY-MM-DD"`: shards created before it (or undated)
+    are legacy and keep the gate; newer ones get `fix-orphan` at any age, since `link/orphan` held them
+    when written. Unset means every shard is legacy (D-033's behavior unchanged). `strata init` writes
+    today's date; `strata upgrade` never edits config, so an existing instance adds the key itself.
+    Legacy orphans carry `evidence.legacy: true` and are counted apart in the digest.
+31. **`lapses.jsonl`.** Only write-time rule findings are recorded (an abandoned stop with only test or
+    code findings records nothing); `rules` are `gate/rule`, `paths` the findings' files, both sorted and
+    unique. A lapse is unresolved until a run that *started* after it finishes (that run's plan saw the
+    tree it left); the digest lists the lapses between the previous finished run's start and this run's
+    start. Debt reports `lapses` and counts them toward the "last garden long ago with work waiting"
+    signal only: a lapse already shows up as an orphan or unfiled item in the plan, so it does not make
+    debt due on its own.
+32. **Local fast-forward.** The lease records `base_sha` (older leases fall back to the merge base). The
+    default branch must point at it exactly. Checked out in the main tree → `git merge --ff-only` there
+    (git refuses to overwrite local changes, including untracked files in the way); checked out in
+    another worktree → refused; not checked out → `git update-ref <ref> <head> <base>`. The garden branch
+    is then deleted with `update-ref -d` against the merged head. The headless supervisor's finish takes
+    the same path, so with `ff` an unattended run can move a clean, checked-out default branch: that is
+    D-039's intent. The user's own `post-merge` hook runs as for any merge.
+33. **Capture's related shards** must share at least two of the text's distinctive words in their indexed
+    text (one for a one-word text), out of five times the requested number of candidates. A shared-term
+    count rather than a score ratio keeps the floor independent of corpus size and BM25 scale; the
+    fixture's Kubernetes glossary shard matched only "down".
+34. **Git environment.** `internal/gitenv` is the one list of git's hook variables; the garden's git
+    runner, the protocol eval's fixture repository (git, claude, `strata check`), the perf bench's runs
+    and the headless supervisor's children scrub them. `gates`' own git calls and `scripts`' `git status`
+    are left alone: they are meant to act on the hook's repository.
+35. **Not done here.** `file-inbox` tasks are not marked legacy by capture date; this repository's config
+    does not set `write_time_since` (the owner's call, with W-5's dogfood); `garden-plan` latency on the
+    10k corpus is unchanged at p50 (2183 ms against a 2197 ms baseline; budget 5 s).

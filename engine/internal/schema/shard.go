@@ -38,7 +38,7 @@ const FillMarker = "<!-- fill:"
 const KeyDistinctFrom = "distinct_from"
 
 // KeyExpires is the date after which a shard's claim no longer holds
-// (docs/spec/02 §3): the gardener archives it, search de-ranks it. Unlike
+// (docs/spec/02 §2, §7): the gardener archives it, search de-ranks it. Unlike
 // review_after it does not ask for a re-check; the claim simply lapses.
 const KeyExpires = "expires"
 

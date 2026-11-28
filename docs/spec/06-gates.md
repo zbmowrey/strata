@@ -56,7 +56,7 @@ Order within a stage: `fix`-mode gates first (formatters, auto-fixers), then `ch
 
 ### 2.1 Stop-stage loop guard
 
-The Stop hook blocks completion while blocking gates fail. To avoid infinite loops: the hook reads `stop_hook_active` and a per-session counter in `.strata/session/<id>.json`. It blocks at most `[gates] stop_max_blocks` (default 3) consecutive times for the *same* finding set; if findings are unchanged after that, it allows the stop, prints a loud summary (`✗ 4 blocking findings unresolved — see strata check`), and records a `gate` telemetry event with `result: abandoned`. Progress (finding set shrinks) resets the counter.
+The Stop hook blocks completion while blocking gates fail. To avoid infinite loops: the hook reads `stop_hook_active` and a per-session counter in `.strata/session/<id>.json`. It blocks at most `[gates] stop_max_blocks` (default 3) consecutive times for the *same* finding set; if findings are unchanged after that, it allows the stop, prints a loud summary (`✗ 4 blocking findings unresolved — see strata check`), and records a `gate` telemetry event with `result: abandoned`. When write-time completeness findings (§2.2) are among those still blocking, it also appends a lapse `{at, session, rules: [gate/rule…], paths: […]}` to `.strata/garden/lapses.jsonl` (local, gitignored) and says so; code findings alone record none. Lapses are garden debt and a digest line ([07](07-gardener.md) §6, §9.1). Progress (finding set shrinks) resets the counter.
 
 ### 2.2 Stage-aware `strata-lint` (write-time knowledge, D-034)
 

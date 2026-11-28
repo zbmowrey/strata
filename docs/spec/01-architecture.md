@@ -47,6 +47,7 @@ strata/
 │   │   ├── perms/                # .claude/settings.json allowlist generator
 │   │   ├── doctor/               # environment + instance health checks
 │   │   ├── fsutil/               # atomic writes, file locks, managed-block editing
+│   │   ├── gitenv/               # drops git's hook variables from child processes run in other repositories
 │   │   └── version/              # build info, min-version checks, migrations registry
 │   ├── testdata/                 # fixtures, golden outputs, fuzz corpora
 │   └── tools/corpusgen/          # synthetic 10k+ corpus generator for perf tests
