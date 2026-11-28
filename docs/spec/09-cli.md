@@ -41,8 +41,9 @@ Binary: `strata`. All commands run from anywhere inside an instance (repo root d
 ### Knowledge
 | Command | Synopsis |
 |---|---|
-| `new shard` | `strata new shard <domain>/<topic>/<id> --type T [--title …] [--summary …]` → scaffolded file path (hubs regenerated in the same call) |
-| `capture` | `strata capture "<text>" [--type T] [--tags a,b] [--source kind:ref] [--project slug] [--shard id]` |
+| `new shard` | `strata new shard <domain>/<topic>/<id> --type T [--title …] [--summary …] [--distinct-from id]… [--force]` → scaffolded file path (from the type template, [02](02-knowledge.md) §4; hubs regenerated in the same call). Likely duplicates are listed on stderr and exit 2 unless each is covered by `--distinct-from` or `--force` is given |
+| `capture` | `strata capture "<text>" [--type T] [--tags a,b] [--source kind:ref] [--project slug] [--shard id]` → the item path (first line), then up to 3 `related: <id>  <title>` lines and `file before you stop: strata file <item> …`; `--format json`: `{"v":1,"path","related":[{id,type,title,path,score}],"file"}` |
+| `file` | `strata file <inbox-item> (--into <id> [--note-only] \| --new <domain>/<topic>/<id> [--type T] [--title …] [--summary …] [--distinct-from id]… [--force] \| --defer "<reason>" \| --drop "<reason>")` → the changed paths (hubs included), then the removed item; `--format json`: `{"v":1,"outcome","item","shard","written","removed","candidates"}`. `--into` needs `<id>` in the session's own work (else the uncommitted files) unless `--note-only` ([02](02-knowledge.md) §8.1) |
 | `mv` | `strata mv <old-id> <new-id>` (rewrites links, adds alias, regenerates hubs; prints every changed path) |
 | `supersede` | `strata supersede <old-id> <new-id>` (regenerates hubs) |
 | `archive` | `strata archive <id>…` (regenerates hubs) |
@@ -86,7 +87,7 @@ Binary: `strata`. All commands run from anywhere inside an instance (repo root d
 
 ## 4. `strata doctor` checks
 
-Engine version ≥ `min_version`; plugin installed and version-matched (from Claude Code's `plugins/installed_plugins.json`; a warning, since the hooks enforce without the plugin); hooks present in `.claude/settings.json`; `CLAUDE.md` managed block present and current; required tools present at pinned versions (`tools.toml`); index healthy; git pre-commit hook installed; `.gitignore` managed blocks current; no disabled gates without reasons; lint summary (counts by severity); open questions; garden lease: live, resumable (expired with commits or salvageable changes → "resumable: strata garden resume"), or debris (expired, nothing to salvage → offer to clear); a `stuck` run is reported with `.strata/garden/last-failure`. `--fix` applies safe fixes (regenerate managed blocks, install missing git hook, clear stale lock) and prints install commands for missing tools (it never installs system tools itself).
+Engine version ≥ `min_version`; plugin installed and version-matched (from Claude Code's `plugins/installed_plugins.json`; a warning, since the hooks enforce without the plugin); hooks present in `.claude/settings.json`; `CLAUDE.md` managed block present and current; required tools present at pinned versions (`tools.toml`); index healthy; git pre-commit hook installed; `.gitignore` managed blocks current; no disabled gates without reasons; shard template overrides (`.strata/templates/shard/<type>.md`: a known type, body only, the type's required sections, at least one `<!-- fill: … -->` marker; reported only when overrides exist); lint summary (counts by severity); open questions; garden lease: live, resumable (expired with commits or salvageable changes → "resumable: strata garden resume"), or debris (expired, nothing to salvage → offer to clear); a `stuck` run is reported with `.strata/garden/last-failure`. `--fix` applies safe fixes (regenerate managed blocks, install missing git hook, clear stale lock) and prints install commands for missing tools (it never installs system tools itself).
 
 ## 5. Output conventions
 

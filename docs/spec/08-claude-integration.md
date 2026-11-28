@@ -116,7 +116,7 @@ garden ▸ launched (opus, inbox oldest 6d) — strata garden status
 Run `edit`-stage gates on the touched file(s) ([06](06-gates.md) §2): fix-mode gates first, then checks. Blocking findings → exit 2 with the formatted findings on stderr (Claude receives them and must fix). Clean → exit 0 silently. Markdown in `knowledge/` → `strata lint` on that file (schema, size, links) is part of this stage; completeness never blocks an edit (`shard/placeholder` is a warning here, D-034). A knowledge markdown path outside `_hubs/` joins the own-work set.
 
 ### 4.4 `post-bash`
-Record a `bash` telemetry event (program name + normalized hash only; [01](01-architecture.md) §8). Also records `strata run`/`strata search` usage counts for protocol evals. After `strata new|capture|mv|supersede|archive`, the knowledge markdown paths the command printed on stdout (one per line, the mutating-command contract; hubs excluded) join the own-work set. Silent.
+Record a `bash` telemetry event (program name + normalized hash only; [01](01-architecture.md) §8). Also records `strata run`/`strata search` usage counts for protocol evals. After `strata new|capture|file|mv|supersede|archive`, the knowledge markdown paths the command printed on stdout (one per line, the mutating-command contract; hubs excluded) join the own-work set. Silent.
 
 ### 4.5 `stop`
 1. If the own-work set holds a path that can change a hub (knowledge markdown outside `_hubs/`, `_inbox/`, `_questions/`, `_private/`), regenerate the hubs ([14](14-write-time-knowledge.md) §5; a failure is reported on stderr and the gates still run).

@@ -34,7 +34,7 @@ Sessions the gardener starts set `STRATA_GARDEN=1`; the `pre-edit` hook then ref
 | Task type | Detection | Default risk |
 |---|---|---|
 | `file-inbox` | each `_inbox/` item | low |
-| `merge-duplicates` | title/alias trigram similarity ≥ 0.8 **or** body MinHash Jaccard ≥ 0.6 between two shards | low (medium if either is `user-stated`) |
+| `merge-duplicates` | title/alias trigram similarity ≥ 0.8 **or** body MinHash Jaccard ≥ 0.6 between two shards (not a pair listed in `distinct_from`) | low (medium if either is `user-stated`) |
 | `split-oversize` | size-limit warnings/errors | low |
 | `fix-orphan` | shard with no inbound links other than from generated hubs, created more than `[garden] orphan_min_age_days` (default 30) days ago (D-033) | low |
 | `reverify-stale` | stale per [02](02-knowledge.md) §7; includes `verify.script` if present | low (high if verification fails on `user-stated`) |
@@ -52,7 +52,7 @@ Sessions the gardener starts set `STRATA_GARDEN=1`; the `pre-edit` hook then ref
 
 Each task: `{id, type, risk, targets[], evidence{…}, suggested_action, escalate?}`. Plan output is deterministic and diffable: tasks sorted by the table order above, then id; ids are `<type>:<targets joined by +>` (qualified with `#<detail>` when one target has several tasks of a type, e.g. `fix-broken-link:api-retries#old-id`). Telemetry-derived targets are `query:<normalized query>` and `bash:<hash>`; project targets are `project:<slug>`. A type listed in `[garden] escalate` gets `escalate: true` and risk `question`.
 
-Implementation notes (v0.1): duplicate titles use trigram Dice over lowercase titles via an inverted index (trigrams shared by > 400 titles are skipped), plus "alias equals the other's id"; bodies use 64-permutation MinHash over word 3-shingles with 16×4 LSH banding; a pair whose titles differ by negation is a `resolve-conflict` candidate, not a duplicate. `archive-cold` and `deprecated-script-removal` are only judged when telemetry reaches back over the whole window (a new instance has no usage history). `fill-gap` needs the zero-result query in telemetry (`[telemetry] store_queries`); `bench-grow` = a former gap query that now has results and is absent from `.strata/bench/retrieval.yaml`. Link repair rewrites only wikilinks with exactly one candidate at Dice ≥ 0.9 over ids; frontmatter link fields become tasks.
+Implementation notes (v0.1): duplicate titles use trigram Dice over lowercase titles via an inverted index (trigrams shared by > 400 titles are skipped), plus "alias equals the other's id"; bodies use 64-permutation MinHash over word 3-shingles with 16×4 LSH banding; a pair whose titles differ by negation is a `resolve-conflict` candidate, not a duplicate. The detector (`textsim.Dupes`) is shared with the `dup/candidate` lint rule and `strata new shard` (D-016); template placeholders are stripped before comparison. `archive-cold` and `deprecated-script-removal` are only judged when telemetry reaches back over the whole window (a new instance has no usage history). `fill-gap` needs the zero-result query in telemetry (`[telemetry] store_queries`); `bench-grow` = a former gap query that now has results and is absent from `.strata/bench/retrieval.yaml`. Link repair rewrites only wikilinks with exactly one candidate at Dice ≥ 0.9 over ids; frontmatter link fields become tasks.
 
 ## 3. Judgment phase (`/garden`)
 

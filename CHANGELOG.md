@@ -20,13 +20,35 @@ Claude Code plugin are versioned together.
   one tree do not block each other. Without session state, the uncommitted files count as own work.
 - `strata lint --stage edit|stop|commit|ci` (default `ci`), and the optional inbox key
   `deferred: <reason>`.
+- **`strata file <inbox-item>`** (D-035) files a capture in one call: `--into <id>` (after merging
+  it into a shard this session edited; `--note-only` records only its sources) appends the item's
+  sources and bumps `updated`; `--new <domain>/<topic>/<id>` creates the shard from its template,
+  prefilled with the item's text, sources and tags; `--defer "<reason>"` sets `deferred:`;
+  `--drop "<reason>"` deletes the item and logs the reason to telemetry. Hubs regenerate in the
+  same call; `--format json` is supported.
+- **Typed shard templates** (D-036) for every shard type and playbooks, with the type's required
+  sections and explicit `<!-- fill: … -->` placeholders. Override one with
+  `.strata/templates/shard/<type>.md`; `strata doctor` validates overrides.
+- **`dup/candidate`**: a shard whose title (trigram Dice ≥ 0.8, or an alias collision) or body
+  (MinHash ≥ 0.6) likely duplicates another live shard blocks the session's own work at `stop` and
+  staged shards at `commit` (a warning otherwise). Record a reviewed non-duplicate with the new
+  `distinct_from: [id]` key, which the gardener's `merge-duplicates` honors too.
+- **`tag/new`**: a warning at `stop` and `commit` for a tag no other shard or playbook uses, naming
+  the nearest existing tags. Tags meant to be new go in `.strata/vocabulary.txt`, one per line.
 
 ### Changed
 
-- **Hubs regenerate themselves.** `strata new shard`, `mv`, `supersede` and `archive` regenerate the
+- **Hubs regenerate themselves.** `strata new shard`, `file`, `mv`, `supersede` and `archive` regenerate the
   affected hubs in the same call (`mv`, `supersede` and `archive` list them among the changed
   paths), and the stop hook regenerates them for the session's own shards before its gates.
 - The `edit` stage never shrinks a baseline: its cheaper variants report a subset of the findings.
+- **`strata new shard` writes `status: active`** from the type template and first checks for likely
+  duplicates: they are listed on stderr and block the create (exit 2) unless each is covered by
+  `--distinct-from <id>` or `--force` is given.
+- **`strata capture`** prints up to three related shards and the reminder to file the item before
+  stopping, after the item path (still the first line); it gains `--format json`.
+- `inbox/unfiled` suggests `strata file`; `compatible_with` ids are now checked for unresolved
+  references, like `distinct_from`.
 - Existing instances: upgrade the `strata` binary first (an older engine ratchets the new baseline
   entries away), then run `strata hubs`, add `baseline = ".strata/baselines/strata-lint.json"` to the
   `strata-lint` gate and run `strata gates baseline strata-lint --accept` to baseline legacy orphans

@@ -70,6 +70,8 @@ work a file is:
 | `shard/placeholder` | the title or summary starts with `TODO` or holds `<!-- fill: … -->`, or a body line outside code is a `TODO:` skeleton line, a bare `TODO` list item, or holds `<!-- fill: … -->` (archived shards exempt) | warning | error / warning | error | error |
 | `inbox/unfiled` | an inbox item has no `deferred:` reason (filing deletes it) | — | error / warning | error for added files, else warning | warning |
 | `hubs/stale` | an existing hub, or the root index, differs from its regenerated form; in scope when it, or a shard of its domain, is selected | — | warning (the stop hook regenerates first) | error | error |
+| `dup/candidate` | a live public shard likely duplicates another live public shard: title trigram Dice ≥ 0.8 or an alias collision, or body MinHash Jaccard ≥ 0.6 (template markers stripped; negated twins and pairs listed in `distinct_from` on either side excluded; one finding per match) | — | error / warning | error | warning |
+| `tag/new` | a tag no other shard or playbook uses and `.strata/vocabulary.txt` does not list; the message names up to three nearest existing tags (trigram Dice ≥ 0.3) | — | warning / warning | warning | — |
 
 - **Own work at `stop`** is the set of knowledge paths the session wrote, recorded in
   `.strata/session/<id>.json` by the post-edit and post-bash hooks ([08](08-claude-integration.md)
@@ -81,6 +83,12 @@ work a file is:
 - **At `ci`** (and `strata lint`, whose `--stage` defaults to `ci`) every finding is legacy.
 - Internal callers that pass no stage (`strata doctor`, `garden --auto`) run the structural rules
   only.
+- `dup/candidate` uses the detector of the gardener's `merge-duplicates` and of `strata new shard`
+  (`textsim.Dupes`, D-016). A reviewed non-duplicate is recorded with `distinct_from: [id]` on
+  either shard, which silences the pair in all three.
+- **Vocabulary** (`.strata/vocabulary.txt`): tags that are meant to be new, one per line; `#` starts
+  a comment; blank lines are ignored; matching is case-insensitive. Listing a tag there silences
+  `tag/new` for it ([02](02-knowledge.md) §2.3).
 
 ## 3. Findings and feedback format
 

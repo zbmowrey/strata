@@ -1,6 +1,6 @@
 # 14 — Write-time knowledge (2026-11-28)
 
-**Status: approved by the owner on 2026-11-28; W-1 implemented** (see §8 and §10). This spec changes who finishes knowledge work. Today a session leaves new
+**Status: approved by the owner on 2026-11-28; W-1 and W-2 implemented** (see §8 and §10). This spec changes who finishes knowledge work. Today a session leaves new
 knowledge half-done: captures wait in `_inbox/`, new shards have no inbound links, and hubs go
 stale until the next SessionStart. A gardener run finishes the job later. Under this spec, **the
 session that writes knowledge completes it**, and the gardener becomes a **maintenance pass**:
@@ -146,7 +146,7 @@ reverted. Instances with a remote keep the PR flow (D-011).
 |---|---|---|
 | W-0 | This spec plus D-034 to D-039; user review | approved |
 | W-1 ✅ | Stage-aware lint severity; own-work set from session state; `link/orphan`, `shard/placeholder`, `inbox/unfiled`, `hubs/stale`; hub regeneration in the commands and the stop hook | done: rules in [02](02-knowledge.md) §2.2/§6/§8.1, [06](06-gates.md) §2.2/§5/§9, [08](08-claude-integration.md) §4; notes in §10 |
-| W-2 | Templates; `strata new` similarity check; `dup/candidate`; `strata file`; capture prints related shards; `tag/new` with the vocabulary | goldens and coverage floor |
+| W-2 ✅ | Templates; `strata new` similarity check; `dup/candidate`; `strata file`; capture prints related shards; `tag/new` with the vocabulary | done: rules in [02](02-knowledge.md) §2.2/§2.3/§4/§8.1, [06](06-gates.md) §2.2, [07](07-gardener.md) §2, [08](08-claude-integration.md) §4.4, [09](09-cli.md) §3/§4; notes in §10 |
 | W-3 | `expires`/`distinct_from`/`deferred` keys; retirement tasks; lapse class and digest section; `lapses.jsonl`; `local_merge = "ff"` | garden goldens |
 | W-4 | Instruction surfaces (§7); `/file`; protocol scenarios; CHANGELOG; docs | protocol suite has no regressions |
 | W-5 | Dogfood: file this repo's 6 inbox items; upgrade `know` and run a garden there. Target: 0 lapses in its next two runs | lapse count 0 |
@@ -226,3 +226,51 @@ was taken each time.
     `git-hook-env-leaks` shard); `testutil` now drops those variables in every test binary. The
     gate results cache keys a package-scope `go test` on its target files only, so a failure caused
     by another package (here: the leak) replays from cache until `.strata/cache/gates/` is cleared.
+
+**W-2 (2026-11-28)**
+
+17. **Templates.** One per schema type (glossary included, which §4's list omits) plus playbook. Only
+    `gotcha`, `decision` and `standard` have required sections (02 §4); the others hold the opening
+    claim (`howto` adds a first step). The playbook override lives at
+    `.strata/templates/shard/playbook.md`, beside the shard types. Title and summary default to fill
+    markers. A playbook's `description:` keeps its `TODO` (the file must stay a valid skill, and
+    `shard/placeholder` does not lint playbooks). `strata doctor` reports overrides only when some
+    exist, as a warning; `new shard` still uses an invalid override.
+18. **Similarity at create.** The query is `--title` (else the id with hyphens as spaces) and, for
+    `file --new`, the item's text as body. Candidates are the live public shards (status active,
+    draft or unset: the gardener's set, not only `active`). Template markers and placeholder titles
+    are stripped before comparison, so unfinished shards never match through their template; negated
+    twins are excluded, as in the gardener. A blocked create exits 2 (the check acts as a gate);
+    every candidate must be covered by `--distinct-from`, whose ids must name existing shards;
+    `--force` lists the candidates as warnings.
+19. **`dup/candidate` scope.** Subjects and corpus are the live public shards (the private tier is
+    left out, as in the gardener). One finding per match. Other work at `stop` is a warning (note
+    2); at `commit` every staged shard is own work, modified as well as added. `distinct_from` on
+    either side silences the pair. `distinct_from` is ref-checked (`ref/unresolved`, a warning);
+    `compatible_with`, which this spec assumed was ref-checked, now is too.
+20. **`tag/new` counting.** A tag counts as used when another shard (any tier or status, archived
+    included) or a playbook lists it; inbox items do not count. Matching is case-insensitive.
+    Suggestions are the three nearest used or vocabulary tags by trigram Dice ≥ 0.3 over the
+    space-padded tag. Own and other work are both warnings.
+21. **`strata file`.** `--into` checks own work from the session's state, else the uncommitted
+    files, else (not a git repository) nothing; `--note-only` records sources without the edit.
+    Only sources the shard lacks (same kind and ref) are appended; a block list keeps its lines, a
+    flow list becomes a block list. An archived target is refused. `--new` takes the item's type
+    (else `fact`), keeps `trust: inferred` even with sources, and adds the item's tags after the
+    domain. Line output lists the removed item last, so post-bash records that (deleted) inbox path
+    as own work too, which is harmless. Every outcome emits a `file` telemetry event; only `--drop`
+    stores its reason.
+22. **Capture's related shards** come from an OR query over at most 12 distinctive words (≥ 3
+    letters, stop words dropped), `kind:shard`, top 3 with no score floor. The `related:` lines hold
+    spaces, so post-bash never takes them for written paths. `--quiet` does not hide them (stdout).
+    A failed search warns and the capture still succeeds.
+23. **Not done here.** `strata file` is not added to the permissions allowlist (`perms.Always`,
+    08 §7): that changes the security model and is the owner's call. Instruction surfaces (skills,
+    block §3/§7, `/file`) stay W-4; this repo's inbox stays W-5.
+24. **Latency** (10k-shard synthetic corpus, Apple M4 Max): strata-lint at `stop` over 10 files
+    232 ms with `dup/candidate` and `tag/new`; the create-time similarity check 0.83 s, dominated by
+    reading every file (`index.Scan`; bodies are not stored in the index database). No budget is set
+    for `new shard`.
+25. **Dogfood.** This repository has no `dup/candidate` findings; `tag/new` warns for 17 legacy
+    single-use tags when their shards are touched at `stop` or `commit`. No vocabulary is seeded and
+    the `strata-lint` baseline is unchanged (`tag/new` does not run at `ci`).
