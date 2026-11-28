@@ -17,7 +17,7 @@ The plugin does **not** register enforcement hooks if the repo already has them 
 
 ## 2. The `CLAUDE.md` managed block
 
-`strata init` inserts this block (rendered from `engine/internal/scaffold/templates/claude-block.md`, with instance paths substituted) between markers. `strata upgrade` replaces only the content between markers; user content outside is never touched. The block must stay under ~80 lines: it is loaded into every session.
+`strata init` inserts this block (rendered from `engine/internal/scaffold/templates/instance/claude-block.md.tmpl`; shown here for a default instance, whose paths and `[scripts] default_runtime` are substituted) between markers. `strata upgrade` replaces only the content between markers; user content outside is never touched, and the marker version changes only when the markers themselves do. The block must stay under ~80 lines: it is loaded into every session. A test keeps this copy identical to the template.
 
 ```markdown
 <!-- strata:begin v1 — managed by `strata upgrade`; edit outside these markers -->
@@ -42,14 +42,18 @@ If an operation is repeatable and can be deterministic, find a script first:
 - Fits → run it. Nearly fits and the change is additive → extend it with tests.
 - Nearly fits but changing it is risky (semantics, interface, side effects) → write a new
   script that reuses scripts/lib/. Nothing fits and it will recur → `strata new script`.
-- Default runtime is {{.Runtime}} (`[scripts] default_runtime`, Go unless configured); any other runtime needs a written justification in script.yaml.
+- Default runtime is Go; any other runtime needs a written justification in script.yaml.
 
-### 3. Capture as you go
+### 3. Capture and file
 When you learn something non-obvious and reusable — a gotcha, a decision and its reason,
 how a thing really works, a correction from the user — capture it immediately:
   strata capture "<what, why, evidence>" [--type gotcha|fact|decision|correction] [--project <slug>]
 Don't capture what the code or git history already says. Never capture secrets.
 When the user corrects you, capture it with --type correction.
+Before you stop, file each capture: `strata file <item> --into <id>` (merged into that
+shard) | `--new <domain>/<topic>/<id>` | `--defer "<why>"` | `--drop "<why>"`. A new shard is a
+template: fill every `<!-- fill -->` marker and link it from a related shard. Likely
+duplicates are refused: extend that shard, or pass `--distinct-from <id>` after checking.
 
 ### 4. Correct the record
 If a shard is wrong, fix it in place now: correct the claim, add the evidence to `sources`,
@@ -63,19 +67,21 @@ Edits are checked as you make them; failing checks block. Fix the root cause. Do
 suppress a finding without a rule id and a reason; never weaken gate config to pass.
   strata check --changed        strata gates explain <gate>/<rule>
 
-### 6. Projects hold epic-sized work
-A feature, bug-fixing session, audit, research question or initiative is a project:
-`strata project new <slug> --type <profile>`. Record the request verbatim in `request.md`;
-draft requirements for approval; give every user call, assumption and key (architectural or
-pivotal) decision a D-n (`strata project decide`), and surface key decisions you made for
-ratification. Keep `plan.md` current; log tried/failed/learned/decided steps; update
-`handoff.md` before stopping or compaction. Status lives only in `project.md`.
+### 6. Projects hold multi-session work
+For work spanning sessions: `strata project new <slug>`; keep `plan.md` current; log
+tried/failed/learned/decided steps (`strata project log <slug> --tried "…"`); update
+`handoff.md` before stopping or when context is about to be compacted. `strata resume`
+shows where active work stands.
 
 ### 7. Leave it better
-Don't hand-edit generated files (hubs, catalogs, managed blocks). `/garden` runs the
-gardener, which consolidates knowledge and opens a PR for review.
+Don't hand-edit generated files (hubs, catalogs, managed blocks). Finishing your own
+knowledge is your job: stop and commit block until it is filed, linked and filled in.
+`/garden` is maintenance (retire expired/superseded shards, re-verify stale ones, reconcile
+duplicates and conflicts across sessions, promote patterns) and opens a PR for review.
 <!-- strata:end -->
 ```
+
+**Pending with the project record family** ([05](05-projects.md) §3, §7, not yet implemented): §6 becomes "Projects hold epic-sized work". A feature, bug-fixing session, audit, research question or initiative is a project: `strata project new <slug> --type <profile>`. Record the request verbatim in `request.md`; draft requirements for approval; give every user call, assumption and key (architectural or pivotal) decision a D-n (`strata project decide`), and surface key decisions you made for ratification. Keep `plan.md` current; log tried/failed/learned/decided steps; update `handoff.md` before stopping or compaction. Status lives only in `project.md`.
 
 ## 3. Hook wiring (written by `strata init` into `.claude/settings.json`)
 
