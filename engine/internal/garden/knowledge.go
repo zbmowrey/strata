@@ -71,8 +71,8 @@ func (r *run) orphans() error {
 			continue
 		}
 		ev := map[string]any{evPath: rec.Src, "domain": rec.Domain, "topic": rec.Topic}
-		if legacy && g.WriteTimeSince != "" {
-			ev["legacy"] = true
+		if legacy {
+			ev["legacy"] = true // predates write-time rules: debt, not a rule gap
 		}
 		r.add(newTask(FixOrphan, Low, "link it from related shards (See also) or merge it into one", []string{rec.ID}, ev))
 	}

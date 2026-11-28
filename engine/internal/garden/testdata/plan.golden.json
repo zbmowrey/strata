@@ -101,6 +101,7 @@
     {
       "evidence": {
         "domain": "database",
+        "legacy": true,
         "path": "knowledge/database/migrations/alembic-autogenerate-limits.md",
         "topic": "migrations"
       },
@@ -116,6 +117,7 @@
     {
       "evidence": {
         "domain": "infra",
+        "legacy": true,
         "path": "knowledge/infra/observability/alert-routing.md",
         "topic": "observability"
       },
@@ -131,6 +133,7 @@
     {
       "evidence": {
         "domain": "api",
+        "legacy": true,
         "path": "knowledge/api/http/api-error-format.md",
         "topic": "http"
       },
@@ -146,6 +149,7 @@
     {
       "evidence": {
         "domain": "api",
+        "legacy": true,
         "path": "knowledge/api/http/api-retries.md",
         "topic": "http"
       },
@@ -161,6 +165,7 @@
     {
       "evidence": {
         "domain": "api",
+        "legacy": true,
         "path": "knowledge/api/versioning/api-versioning.md",
         "topic": "versioning"
       },
@@ -176,6 +181,7 @@
     {
       "evidence": {
         "domain": "api",
+        "legacy": true,
         "path": "knowledge/api/auth/auth-token-storage.md",
         "topic": "auth"
       },
@@ -191,6 +197,7 @@
     {
       "evidence": {
         "domain": "testing",
+        "legacy": true,
         "path": "knowledge/testing/ci/coverage-floor.md",
         "topic": "ci"
       },
@@ -206,6 +213,7 @@
     {
       "evidence": {
         "domain": "testing",
+        "legacy": true,
         "path": "knowledge/testing/debugging/hanging-test-diagnosis.md",
         "topic": "debugging"
       },
@@ -221,6 +229,7 @@
     {
       "evidence": {
         "domain": "api",
+        "legacy": true,
         "path": "knowledge/api/http/http-timeouts.md",
         "topic": "http"
       },
@@ -236,6 +245,7 @@
     {
       "evidence": {
         "domain": "infra",
+        "legacy": true,
         "path": "knowledge/infra/deploy/image-tagging.md",
         "topic": "deploy"
       },
@@ -251,6 +261,7 @@
     {
       "evidence": {
         "domain": "api",
+        "legacy": true,
         "path": "knowledge/api/auth/jwt-clock-skew.md",
         "topic": "auth"
       },
@@ -266,6 +277,7 @@
     {
       "evidence": {
         "domain": "infra",
+        "legacy": true,
         "path": "knowledge/infra/k8s/k8s-autoscaler-draft.md",
         "topic": "k8s"
       },
@@ -281,6 +293,7 @@
     {
       "evidence": {
         "domain": "infra",
+        "legacy": true,
         "path": "knowledge/infra/k8s/k8s-glossary-pdb.md",
         "topic": "k8s"
       },
@@ -296,6 +309,7 @@
     {
       "evidence": {
         "domain": "infra",
+        "legacy": true,
         "path": "knowledge/infra/k8s/k8s-liveness-probe-timeout.md",
         "topic": "k8s"
       },
@@ -311,6 +325,7 @@
     {
       "evidence": {
         "domain": "infra",
+        "legacy": true,
         "path": "knowledge/infra/k8s/k8s-old-ingress.md",
         "topic": "k8s"
       },
@@ -326,6 +341,7 @@
     {
       "evidence": {
         "domain": "database",
+        "legacy": true,
         "path": "knowledge/database/migrations/migrations-run-before-deploy.md",
         "topic": "migrations"
       },
@@ -341,6 +357,7 @@
     {
       "evidence": {
         "domain": "api",
+        "legacy": true,
         "path": "knowledge/api/auth/oauth-scopes-glossary.md",
         "topic": "auth"
       },
@@ -356,6 +373,7 @@
     {
       "evidence": {
         "domain": "api",
+        "legacy": true,
         "path": "knowledge/api/http/pagination-cursor.md",
         "topic": "http"
       },
@@ -371,6 +389,7 @@
     {
       "evidence": {
         "domain": "database",
+        "legacy": true,
         "path": "knowledge/database/postgres/pg-connection-pool-size.md",
         "topic": "postgres"
       },
@@ -386,6 +405,7 @@
     {
       "evidence": {
         "domain": "database",
+        "legacy": true,
         "path": "knowledge/database/postgres/pg-pool-per-worker.md",
         "topic": "postgres"
       },
@@ -401,6 +421,7 @@
     {
       "evidence": {
         "domain": "database",
+        "legacy": true,
         "path": "knowledge/database/postgres/postgres-vacuum-settings.md",
         "topic": "postgres"
       },
@@ -416,6 +437,7 @@
     {
       "evidence": {
         "domain": "testing",
+        "legacy": true,
         "path": "knowledge/testing/pytest/pytest-everything.md",
         "topic": "pytest"
       },
@@ -431,6 +453,7 @@
     {
       "evidence": {
         "domain": "testing",
+        "legacy": true,
         "path": "knowledge/testing/pytest/pytest-parallel-xdist.md",
         "topic": "pytest"
       },
@@ -446,6 +469,7 @@
     {
       "evidence": {
         "domain": "api",
+        "legacy": true,
         "path": "knowledge/api/http/rate-limit-headers.md",
         "topic": "http"
       },
@@ -461,6 +485,7 @@
     {
       "evidence": {
         "domain": "api",
+        "legacy": true,
         "path": "knowledge/api/http/request-id-propagation.md",
         "topic": "http"
       },
@@ -476,6 +501,7 @@
     {
       "evidence": {
         "domain": "testing",
+        "legacy": true,
         "path": "knowledge/testing/debugging/snapshot-test-updates.md",
         "topic": "debugging"
       },
@@ -491,6 +517,7 @@
     {
       "evidence": {
         "domain": "database",
+        "legacy": true,
         "path": "knowledge/database/modeling/soft-delete-pattern.md",
         "topic": "modeling"
       },
@@ -506,6 +533,7 @@
     {
       "evidence": {
         "domain": "database",
+        "legacy": true,
         "path": "knowledge/database/modeling/uuid-primary-keys.md",
         "topic": "modeling"
       },

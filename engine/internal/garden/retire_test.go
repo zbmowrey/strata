@@ -186,7 +186,7 @@ func TestOrphanAgeGateOnlyForLegacy(t *testing.T) {
 			t.Errorf("%q: got %v want %v", tc.cfg, got, tc.want)
 		}
 		for _, tk := range p.Tasks {
-			if tk.Type == FixOrphan && tk.Targets[0] == "ops-old" && (tc.cfg != "") != (tk.Evidence["legacy"] == true) {
+			if tk.Type == FixOrphan && (tk.Targets[0] == "ops-old") != (tk.Evidence["legacy"] == true) {
 				t.Errorf("%q: legacy evidence %v", tc.cfg, tk.Evidence)
 			}
 		}
