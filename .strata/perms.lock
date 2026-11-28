@@ -9,5 +9,7 @@
   "Bash(strata lint:*)",
   "Bash(strata resume:*)",
   "Bash(strata project:*)",
-  "Bash(strata questions list:*)"
+  "Bash(strata questions list:*)",
+  "Bash(strata file:*)",
+  "Bash(strata new shard:*)"
 ]

@@ -60,6 +60,11 @@ Claude Code plugin are versioned together.
 
 ### Changed
 
+- **`strata file` and `strata new shard` are always allowed** (owner decision, 2026-11-28; spec 08
+  §7, spec 14 §10 note 23). `strata perms sync` now adds `Bash(strata file:*)` (every outcome,
+  `--drop` included) and `Bash(strata new shard:*)`, so the filing step that stop and commit
+  require no longer prompts. `strata new script` and `strata new playbook` stay unlisted.
+
 - **The protocol block and the instruction surfaces say the session finishes its own knowledge**
   (spec 14 §7). CLAUDE.md §3 is now "Capture and file" (file each capture with `strata file`
   before stopping; fill the template; link the new shard; extend a likely duplicate or pass

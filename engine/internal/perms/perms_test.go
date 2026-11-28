@@ -109,6 +109,18 @@ func TestAllowlistSync(t *testing.T) {
 			t.Errorf("missing %s in %v", want, allow)
 		}
 	}
+	// The write-time filing commands are allowed; other `new` kinds and the
+	// gardener are not (docs/spec/08 §7).
+	for _, want := range []string{"Bash(strata file:*)", "Bash(strata new shard:*)"} {
+		if !slices.Contains(allow, want) {
+			t.Errorf("missing %s in %v", want, allow)
+		}
+	}
+	for _, e := range allow {
+		if e == "Bash(strata new:*)" || strings.HasPrefix(e, "Bash(strata new script") || strings.HasPrefix(e, "Bash(strata garden") || strings.Contains(e, "baseline") {
+			t.Errorf("must not be allowlisted: %s", e)
+		}
+	}
 	// A script that disappears loses its entry; user entries stay.
 	if err := os.RemoveAll(filepath.Join(dir, "scripts", "tooling", "normalize-csv")); err != nil {
 		t.Fatal(err)

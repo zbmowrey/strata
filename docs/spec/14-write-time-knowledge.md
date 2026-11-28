@@ -264,8 +264,10 @@ was taken each time.
     letters, stop words dropped), `kind:shard`, top 3 with no score floor. The `related:` lines hold
     spaces, so post-bash never takes them for written paths. `--quiet` does not hide them (stdout).
     A failed search warns and the capture still succeeds.
-23. **Not done here.** `strata file` is not added to the permissions allowlist (`perms.Always`,
-    08 §7): that changes the security model and is the owner's call. Instruction surfaces (skills,
+23. **Resolved (owner decision, 2026-11-28).** `strata file` (every outcome, `--drop` included) and
+    `strata new shard` (all flags) are in the always-allowed permissions (`perms.Always`, 08 §7);
+    other `strata new` kinds are not. First deferred here as a security-model change; the owner
+    approved it once filing became a required step at stop and commit. Instruction surfaces (skills,
     block §3/§7, `/file`) stay W-4; this repo's inbox stays W-5.
 24. **Latency** (10k-shard synthetic corpus, Apple M4 Max): strata-lint at `stop` over 10 files
     232 ms with `dup/candidate` and `tag/new`; the create-time similarity check 0.83 s, dominated by
@@ -349,7 +351,7 @@ was taken each time.
 39. **`/file`** validates only that an item and exactly one outcome are given and passes the rest to
     `strata file`. The plugin's error rendering keeps only the first `strata:` stderr line, so a
     refused create (exit 2) gets the "extend, or `--distinct-from`" guidance appended by the plugin.
-    `strata file` is still not in the permissions allowlist (note 23).
+    `strata file` was not yet in the permissions allowlist; it is now (note 23).
 40. **Engine texts.** The stop hook's knowledge nudge names `strata file`; `strata project close`'s
     help says to distill first. The gardener's `distill-project` task is unchanged in the engine (it
     is still planned for every done, unarchived project); the skill makes it a check-and-archive

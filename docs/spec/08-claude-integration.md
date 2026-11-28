@@ -199,6 +199,7 @@ TypeScript strict profile ([06](06-gates.md) §4.3); `claude plugin validate plu
 
 Generates a managed set of `permissions.allow` entries in `.claude/settings.json` (identified by a marker list in `.strata/perms.lock` so only Strata-owned entries are rewritten):
 
-- Always: `Bash(strata search:*)`, `Bash(strata show:*)`, `Bash(strata context:*)`, `Bash(strata related:*)`, `Bash(strata map:*)`, `Bash(strata capture:*)`, `Bash(strata check:*)`, `Bash(strata lint:*)`, `Bash(strata resume:*)`, `Bash(strata project:*)`, `Bash(strata questions list:*)`.
+- Always: `Bash(strata search:*)`, `Bash(strata show:*)`, `Bash(strata context:*)`, `Bash(strata related:*)`, `Bash(strata map:*)`, `Bash(strata capture:*)`, `Bash(strata check:*)`, `Bash(strata lint:*)`, `Bash(strata resume:*)`, `Bash(strata project:*)`, `Bash(strata questions list:*)`, `Bash(strata file:*)`, `Bash(strata new shard:*)`.
+- `strata file` (every outcome: `--into`, `--new`, `--defer`, `--drop`) and `strata new shard` (all its flags) are the write-time filing step that stop and commit require ([14](14-write-time-knowledge.md) §3); they write only under `knowledge/` and are always allowed (owner decision, 2026-11-28; 14 §10 note 23). Other `strata new` kinds (`script`, `playbook`) are not.
 - Per script with `side_effect` `read-only` or `writes-local`: `Bash(strata run <id>:*)`.
 - Never: `network` or `destructive` scripts, `strata garden` (runs via `/garden` with its own flow), `strata gates baseline --accept`.
