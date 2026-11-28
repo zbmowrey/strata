@@ -1,0 +1,22 @@
+---
+id: partner-retry-cap
+title: Partner API allows three retries a minute
+summary: "<!-- fill: one-line summary shown in search results, ≤ 160 chars -->"
+type: gotcha
+tags: [api, retries]
+status: active
+trust: inferred
+created: 2026-11-07
+updated: 2026-11-07
+sources: [{ kind: url, ref: "https://partner.example/limits", at: 2026-11-07 }, { kind: file, ref: README.md, at: 2026-06-01 }]
+---
+The partner API caps retries at three per minute per client; a fourth returns 429 for ten minutes.
+
+## Symptom
+<!-- fill: what you see when you hit it -->
+
+## Cause
+<!-- fill: why it happens -->
+
+## Fix
+<!-- fill: what to do instead -->

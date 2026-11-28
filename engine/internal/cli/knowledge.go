@@ -10,6 +10,7 @@ import (
 
 	"github.com/zbmowrey/strata/engine/internal/knowledge"
 	"github.com/zbmowrey/strata/engine/internal/render"
+	"github.com/zbmowrey/strata/engine/internal/search"
 	"github.com/zbmowrey/strata/engine/internal/telemetry"
 )
 
@@ -136,8 +137,15 @@ func newCaptureCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   `capture "<text>"`,
 		Short: "Capture something non-obvious into the inbox (searchable immediately)",
-		Args:  cobra.MinimumNArgs(1),
-		RunE: func(_ *cobra.Command, args []string) error {
+		Long: `Capture something non-obvious into the inbox (searchable immediately). Prints the item's
+path, then up to three related shards (a merge target for ` + "`strata file --into`" + `) and the reminder
+to file the item before the session stops.`,
+		Args: cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			format, err := a.formatOr("line", "line", fmtJSON)
+			if err != nil {
+				return err
+			}
 			st, err := a.store()
 			if err != nil {
 				return err
@@ -148,7 +156,7 @@ func newCaptureCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return a.printPaths(rel)
+			return a.printCapture(cmd.Context(), rel, in.Text, format)
 		},
 	}
 	f := cmd.Flags()
@@ -158,6 +166,52 @@ func newCaptureCmd(a *app) *cobra.Command {
 	f.StringVar(&in.Project, "project", "", "project slug (default _adhoc)")
 	f.StringVar(&in.Shard, "shard", "", "with --type correction: the shard being corrected (increments occurrences)")
 	return cmd
+}
+
+// relatedShard is one related shard in capture's output.
+type relatedShard struct {
+	ID    string  `json:"id"`
+	Type  string  `json:"type,omitempty"`
+	Title string  `json:"title"`
+	Path  string  `json:"path"`
+	Score float64 `json:"score"`
+}
+
+// captureRelated is how many related shards capture prints.
+const captureRelated = 3
+
+// printCapture prints the item path first (the mutating-command contract,
+// which callers parse), then the related shards and the filing reminder
+// (docs/spec/14 §3). A failed search only warns: capture must stay cheap.
+func (a *app) printCapture(ctx context.Context, rel, text, format string) error {
+	related := []relatedShard{}
+	if _, ix, err := a.openIndex(ctx); err != nil {
+		a.warnf("related shards unavailable: %v", err)
+	} else {
+		hits, err := search.New(ix).Related(ctx, text, captureRelated, a.now())
+		_ = ix.Close()
+		if err != nil {
+			a.warnf("related shards unavailable: %v", err)
+		}
+		for _, h := range hits {
+			related = append(related, relatedShard{ID: h.ID, Type: h.Type, Title: h.Title, Path: h.Path, Score: h.Score})
+		}
+	}
+	next := "strata file " + rel
+	if format == fmtJSON {
+		return render.JSON(a.io.Out, map[string]any{"v": 1, "path": rel, "related": related, "file": next})
+	}
+	if err := a.printPaths(rel); err != nil {
+		return err
+	}
+	width := a.width()
+	for _, r := range related {
+		line := "related: " + r.ID + "  " + render.OneLine(r.Title)
+		if err := a.printf("%s\n", render.Truncate(line, width)); err != nil {
+			return err
+		}
+	}
+	return a.printf("file before you stop: %s --into <id> | --new <domain>/<topic>/<id> | --defer \"<reason>\"\n", next)
 }
 
 // sessionID returns the current Claude session id from the environment.

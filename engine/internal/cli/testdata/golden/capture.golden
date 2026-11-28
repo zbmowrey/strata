@@ -1,0 +1,5 @@
+knowledge/_inbox/20261107-120000-pytest-fixtures-leak-database-connections.md
+related: pytest-fixture-teardown  DB fixtures need explicit teardown
+related: postgres-connection-pool  The app uses a pool of 20 connections
+related: k8s-glossary-pdb  PodDisruptionBudget
+file before you stop: strata file knowledge/_inbox/20261107-120000-pytest-fixtures-leak-database-connections.md --into <id> | --new <domain>/<topic>/<id> | --defer "<reason>"

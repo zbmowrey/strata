@@ -70,7 +70,8 @@ func TestPostBashRecordsPrintedKnowledge(t *testing.T) {
 	root := fixture(t)
 	cases := []struct{ cmd, stdout string }{
 		{"strata new shard testing/pytest/fresh-claim --type fact", "knowledge/testing/pytest/fresh-claim.md\n"},
-		{"strata capture \"x\"", "knowledge/_inbox/20261107-120000-x.md\n"},
+		{"strata capture \"x\"", "knowledge/_inbox/20261107-120000-x.md\nrelated: jwt-clock-skew  JWT clock skew\nfile before you stop: strata file knowledge/_inbox/20261107-120000-x.md --into <id>\n"},
+		{"strata file knowledge/_inbox/y.md --into merged", "knowledge/_hubs/hub-api.md\nknowledge/api/http/merged.md\nknowledge/_inbox/y.md\n"},
 		{"strata mv a b", "knowledge/_hubs/hub-api.md\nknowledge/api/auth/b.md\nknowledge/api/http/linker.md\n"},
 		{"strata archive old", "knowledge/_archive/api/auth/old.md\n"},
 		{"strata new script tooling/x", "scripts/tooling/x/script.yaml\n"},
@@ -84,8 +85,8 @@ func TestPostBashRecordsPrintedKnowledge(t *testing.T) {
 	}
 	own, _ := OwnWork(root, "pb")
 	want := []string{
-		"knowledge/_archive/api/auth/old.md", "knowledge/_inbox/20261107-120000-x.md", "knowledge/api/auth/b.md",
-		"knowledge/api/http/linker.md", "knowledge/testing/pytest/fresh-claim.md",
+		"knowledge/_archive/api/auth/old.md", "knowledge/_inbox/20261107-120000-x.md", "knowledge/_inbox/y.md", "knowledge/api/auth/b.md",
+		"knowledge/api/http/linker.md", "knowledge/api/http/merged.md", "knowledge/testing/pytest/fresh-claim.md",
 	}
 	if !slices.Equal(own, want) {
 		t.Fatalf("own work %v, want %v", own, want)

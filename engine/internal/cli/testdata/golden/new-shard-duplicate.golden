@@ -1,0 +1,2 @@
+strata: likely duplicate: postgres-connection-pool  knowledge/database/postgres/postgres-connection-pool.md  title Dice 0.99
+strata: likely duplicate of postgres-connection-pool (hint: extend the existing shard instead (one owner per fact), or pass --distinct-from <id> after review, or --force)

@@ -1,0 +1,15 @@
+---
+id: flow-sources
+title: Flow sources
+summary: S.
+type: fact
+tags: [testing]
+status: active
+trust: inferred
+created: 2026-11-01
+updated: 2026-11-07
+sources:
+  - { kind: file, ref: README.md }
+  - { kind: url, ref: "https://partner.example/limits", at: 2026-11-07 }
+---
+Body.

@@ -17,7 +17,7 @@ var (
 	rePath   = regexp.MustCompile(`(?:~|\.{1,2})?(?:/[^\s/'"|;&<>()]+)+/?|\b[^\s/'"|;&<>()]+(?:/[^\s/'"|;&<>()]+)+/?`)
 	reSpace  = regexp.MustCompile(`\s+`)
 	reAssign = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
-	reStrata = regexp.MustCompile(`(?:^|[\s;&|(])(?:\S*/)?strata\s+(capture|search|run|project\s+(?:log|handoff)|correct|supersede|new|mv|archive)\b`)
+	reStrata = regexp.MustCompile(`(?:^|[\s;&|(])(?:\S*/)?strata\s+(capture|file|search|run|project\s+(?:log|handoff)|correct|supersede|new|mv|archive)\b`)
 )
 
 // NormalizeCommand replaces quoted strings, paths and numbers with
@@ -48,7 +48,7 @@ func FirstToken(cmd string) string {
 
 // writesKnowledge are the strata subcommands whose stdout lists the
 // knowledge files they wrote (the mutating-command contract, 09 §2).
-var writesKnowledge = []string{"new", "capture", "mv", "supersede", "archive"}
+var writesKnowledge = []string{"new", "capture", "file", "mv", "supersede", "archive"}
 
 // postBash records a `bash` telemetry event and Strata usage counts, and
 // adds the knowledge files strata commands wrote to the own-work set.
@@ -76,7 +76,7 @@ func (h *handler) postBash() (outcome, error) {
 			case "correct", "supersede":
 				s.Corrections = true
 				s.Captured = true
-			default: // capture, new, project log|handoff
+			default: // capture, file, new, project log|handoff
 				s.Captured = true
 			}
 		}
