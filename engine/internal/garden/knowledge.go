@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/zbmowrey/strata/engine/internal/index"
+	"github.com/zbmowrey/strata/engine/internal/schema"
 	"github.com/zbmowrey/strata/engine/internal/textsim"
 )
 
@@ -17,12 +18,16 @@ const (
 	kindPlaybook    = "playbook"
 )
 
-// inbox: every _inbox/ item is a filing task.
+// inbox: every _inbox/ item is a filing task: one a session deferred (with
+// its reason) or abandoned (docs/spec/14 §3; the gardener is the safety net).
 func (r *run) inbox() error {
 	for _, rec := range r.data.recs {
 		if rec.Kind == "inbox" {
-			r.add(newTask(FileInbox, Low, "file into a shard (new or merged), then delete the inbox item", []string{rec.ID},
-				map[string]any{evPath: rec.Src, "type": rec.Type, "title": rec.Title}))
+			ev := map[string]any{evPath: rec.Src, "type": rec.Type, "title": rec.Title}
+			if d, ok := rec.Meta[schema.KeyDeferred].(string); ok && strings.TrimSpace(d) != "" {
+				ev["deferred"] = d
+			}
+			r.add(newTask(FileInbox, Low, "file into a shard (new or merged), then delete the inbox item", []string{rec.ID}, ev))
 		}
 	}
 	return nil

@@ -32,8 +32,10 @@ func runHookGates(ctx context.Context, inst *config.Instance, req hooks.GateRequ
 		return hooks.GateResult{}, nil
 	}
 	rules := map[string]int{}
+	blocked := make([]hooks.Blocked, 0, len(rep.Blocking))
 	for _, f := range rep.Blocking {
 		rules[f.Gate+"/"+f.Rule]++
+		blocked = append(blocked, hooks.Blocked{Gate: f.Gate, Rule: f.Rule, File: f.File})
 	}
-	return hooks.GateResult{Report: gates.Format(rep), Hash: gates.SetHash(rep.Blocking), Rules: rules, Blocking: len(rep.Blocking)}, nil
+	return hooks.GateResult{Report: gates.Format(rep), Hash: gates.SetHash(rep.Blocking), Rules: rules, Blocked: blocked, Blocking: len(rep.Blocking)}, nil
 }

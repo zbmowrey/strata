@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/zbmowrey/strata/engine/internal/config"
+	"github.com/zbmowrey/strata/engine/internal/garden"
 	"github.com/zbmowrey/strata/engine/internal/testutil"
 )
 
@@ -268,6 +270,55 @@ func TestStopLoopGuard(t *testing.T) {
 	// Changed findings reset the guard.
 	if r := run(t, "stop", stdin, Env{Gates: fakeGates(1, "other")}); !strings.Contains(r.out, `"decision":"block"`) {
 		t.Fatalf("progress: %q", r.out)
+	}
+}
+
+func TestStopLoopGuardRecordsLapse(t *testing.T) {
+	t.Parallel()
+	root := fixture(t)
+	stdin := payload(t, "stop", root)
+	blocked := []Blocked{
+		{Gate: "strata-lint", Rule: "link/orphan", File: "knowledge/testing/ci/new-shard.md"},
+		{Gate: "strata-lint", Rule: "inbox/unfiled", File: "knowledge/_inbox/20261107-a.md"},
+		{Gate: "go-test", Rule: "TestX", File: "engine/x_test.go"},
+	}
+	env := Env{Gates: func(context.Context, *config.Instance, GateRequest) (GateResult, error) {
+		return GateResult{Blocking: 3, Hash: "same", Report: "strata gates ✗\n", Blocked: blocked}, nil
+	}}
+	for range 3 {
+		if r := run(t, "stop", stdin, env); !strings.Contains(r.out, `"decision":"block"`) {
+			t.Fatalf("expected a block: %q", r.out)
+		}
+		if l, _ := garden.ReadLapses(root); len(l) != 0 {
+			t.Fatalf("a blocked stop is not a lapse yet: %+v", l)
+		}
+	}
+	r := run(t, "stop", stdin, env)
+	if !strings.Contains(r.err, "write-time lapse recorded") {
+		t.Fatalf("abandon: err %q", r.err)
+	}
+	l, err := garden.ReadLapses(root)
+	if err != nil || len(l) != 1 {
+		t.Fatalf("lapses %+v %v", l, err)
+	}
+	want := garden.Lapse{
+		At: fixedNow().UTC().Format(time.RFC3339), Session: "e7fb1a7c-8d1d-4c52-acac-a957e213986a",
+		Rules: []string{"strata-lint/inbox/unfiled", "strata-lint/link/orphan"},
+		Paths: []string{"knowledge/_inbox/20261107-a.md", "knowledge/testing/ci/new-shard.md"},
+	}
+	if !reflect.DeepEqual(l[0], want) {
+		t.Fatalf("lapse\n got %+v\nwant %+v", l[0], want)
+	}
+	// An abandoned stop with only code findings is not a knowledge lapse.
+	code := Env{Gates: func(context.Context, *config.Instance, GateRequest) (GateResult, error) {
+		return GateResult{Blocking: 1, Hash: "code", Report: "x\n", Blocked: blocked[2:]}, nil
+	}}
+	codeIn := strings.Replace(stdin, "e7fb1a7c-8d1d-4c52-acac-a957e213986a", "code-only", 1)
+	for range 4 {
+		run(t, "stop", codeIn, code)
+	}
+	if l, _ := garden.ReadLapses(root); len(l) != 1 {
+		t.Fatalf("code-only abandon recorded a lapse: %+v", l)
 	}
 }
 

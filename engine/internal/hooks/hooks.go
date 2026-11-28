@@ -23,7 +23,13 @@ type GateResult struct {
 	Report   string // formatted findings (docs/spec/06 §3), empty when clean
 	Hash     string // stable hash of the blocking finding set
 	Rules    map[string]int
+	Blocked  []Blocked // the blocking findings, for the lapse record
 	Blocking int
+}
+
+// Blocked is one blocking finding: its gate, rule and file.
+type Blocked struct {
+	Gate, Rule, File string
 }
 
 // GateRequest is one gate-stage run a hook asks for.

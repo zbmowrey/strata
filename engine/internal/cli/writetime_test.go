@@ -1,12 +1,16 @@
 package cli
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"strings"
 	"testing"
 
+	"github.com/zbmowrey/strata/engine/internal/config"
 	"github.com/zbmowrey/strata/engine/internal/fail"
+	"github.com/zbmowrey/strata/engine/internal/hooks"
+	"github.com/zbmowrey/strata/engine/internal/lint"
 	"github.com/zbmowrey/strata/engine/internal/testutil"
 )
 
@@ -79,5 +83,29 @@ func TestCheckUsesSessionOwnWork(t *testing.T) { //nolint:paralleltest // sets S
 	testutil.WriteFile(t, dir, ".strata/session/cs.json", `{"knowledge":["`+shard+`"]}`)
 	if out, _, code := run(t, "--root", dir, "check"); code != fail.Blocking {
 		t.Fatalf("own work: %d %q", code, out)
+	}
+}
+
+// TestHookGatesReportBlocked: the stop hook's gate adapter returns the
+// blocking findings with gate, rule and file, which the lapse record needs.
+func TestHookGatesReportBlocked(t *testing.T) {
+	t.Parallel()
+	dir := lintInstance(t)
+	const rel = "knowledge/testing/ci/lonely-claim.md"
+	testutil.WriteFile(t, dir, rel, "---\nid: lonely-claim\ntitle: A lonely claim\nsummary: Nothing links here.\ntype: fact\ntags: [testing]\nstatus: active\ntrust: inferred\ncreated: 2026-11-07\nupdated: 2026-11-07\n---\nA claim nobody links to.\n")
+	inst, err := config.Open(dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gr, err := runHookGates(context.Background(), inst, hooks.GateRequest{Stage: lint.StageStop})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, b := range gr.Blocked {
+		found = found || b == hooks.Blocked{Gate: "strata-lint", Rule: lint.RuleOrphan, File: rel}
+	}
+	if gr.Blocking == 0 || !found || gr.Rules["strata-lint/"+lint.RuleOrphan] == 0 {
+		t.Fatalf("hook gate result: %+v", gr)
 	}
 }

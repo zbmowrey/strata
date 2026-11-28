@@ -66,6 +66,13 @@ var stageSeverity = map[string]map[string]severity{
 	},
 }
 
+// IsWriteTime reports whether rule is one of the write-time completeness
+// rules (docs/spec/14 §2).
+func IsWriteTime(rule string) bool {
+	_, ok := stageSeverity[rule]
+	return ok
+}
+
 // StageSeverity returns a write-time rule's severity at stage for own or
 // other work; ok is false when the rule does not run at that stage.
 func StageSeverity(rule, stage string, own bool) (string, bool) {

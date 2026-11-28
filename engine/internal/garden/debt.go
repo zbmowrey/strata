@@ -23,6 +23,8 @@ const (
 	OutcomeTidy = "tidy"
 	// OutcomeLocal: finished in a repository without a remote; the branch is kept for local review.
 	OutcomeLocal = "local"
+	// OutcomeLocalFF: finished without a remote and fast-forwarded the default branch (D-039).
+	OutcomeLocalFF = "local-ff"
 )
 
 // HistoryEntry is one attempt of one garden run.
@@ -41,8 +43,10 @@ type HistoryEntry struct {
 
 // ReadHistory returns the history in file order; a missing file is empty.
 // Malformed lines are skipped: the history is advisory, never fatal.
-func ReadHistory(inst *config.Instance) ([]HistoryEntry, error) {
-	f, err := os.Open(inst.Path(filepath.FromSlash(HistoryFile)))
+func ReadHistory(inst *config.Instance) ([]HistoryEntry, error) { return readHistory(inst.Root) }
+
+func readHistory(root string) ([]HistoryEntry, error) {
+	f, err := os.Open(filepath.Join(root, filepath.FromSlash(HistoryFile))) //nolint:gosec // G304: engine-owned history
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -69,7 +73,7 @@ func ReadHistory(inst *config.Instance) ([]HistoryEntry, error) {
 func lastFinished(h []HistoryEntry) (time.Time, bool) {
 	var last time.Time
 	for _, e := range h {
-		if e.Outcome != OutcomePR && e.Outcome != OutcomeTidy && e.Outcome != OutcomeLocal {
+		if e.Outcome != OutcomePR && e.Outcome != OutcomeTidy && e.Outcome != OutcomeLocal && e.Outcome != OutcomeLocalFF {
 			continue
 		}
 		if t, err := time.Parse(time.RFC3339, e.Ended); err == nil && t.After(last) {
@@ -79,12 +83,33 @@ func lastFinished(h []HistoryEntry) (time.Time, bool) {
 	return last, !last.IsZero()
 }
 
+// lastFinishedStart is when the latest finished run started: its plan saw
+// the tree as it stood then, so lapses recorded before it were covered.
+func lastFinishedStart(h []HistoryEntry) time.Time {
+	var start, end time.Time
+	for _, e := range h {
+		if e.Outcome != OutcomePR && e.Outcome != OutcomeTidy && e.Outcome != OutcomeLocal && e.Outcome != OutcomeLocalFF {
+			continue
+		}
+		t, err := time.Parse(time.RFC3339, e.Ended)
+		if err != nil || !t.After(end) {
+			continue
+		}
+		end = t
+		if start, err = time.Parse(time.RFC3339, e.Started); err != nil {
+			start = t
+		}
+	}
+	return start
+}
+
 // Debt is the cheap garden-debt snapshot (docs/spec/07 §9.1).
 type Debt struct {
 	Reasons         []string `json:"reasons"`
 	Inbox           int      `json:"inbox"`
 	InboxOldestDays int      `json:"inbox_oldest_days"`
 	Tasks           int      `json:"tasks"`         // actionable tasks in the last plan
+	Lapses          int      `json:"lapses"`        // abandoned stops since the last finished run (lapses.jsonl)
 	LastRunDays     int      `json:"last_run_days"` // -1: no run has finished yet
 	Due             bool     `json:"due"`
 }
@@ -109,6 +134,11 @@ func ComputeDebt(inst *config.Instance, now time.Time) (Debt, error) {
 	if d.Tasks, err = actionableTasks(inst, last); err != nil {
 		return d, err
 	}
+	lapses, err := lapsesSince(inst.Root, lastFinishedStart(hist), time.Time{})
+	if err != nil {
+		return d, err
+	}
+	d.Lapses = len(lapses)
 	if d.Inbox > 0 && d.InboxOldestDays >= cfg.DebtInboxDays {
 		d.Reasons = append(d.Reasons, fmt.Sprintf("inbox oldest %dd", d.InboxOldestDays))
 	}
@@ -117,7 +147,7 @@ func ComputeDebt(inst *config.Instance, now time.Time) (Debt, error) {
 	}
 	// A run that never finished is left to the first two signals, so a new
 	// instance is not gardened for a single fresh capture.
-	if ran && d.LastRunDays >= cfg.DebtDays && d.Inbox+d.Tasks > 0 {
+	if ran && d.LastRunDays >= cfg.DebtDays && d.Inbox+d.Tasks+d.Lapses > 0 {
 		d.Reasons = append(d.Reasons, fmt.Sprintf("last garden %dd ago", d.LastRunDays))
 	}
 	d.Due = len(d.Reasons) > 0
@@ -161,6 +191,9 @@ func firstField(name string) string {
 	}
 	return name[:stamp]
 }
+
+// Lapses count toward that third signal only: a lapse is already in the
+// tree as an orphan or an unfiled item, so the plan's tasks carry its weight.
 
 // actionableTasks counts non-escalated tasks in the last written plan,
 // ignoring a plan generated before the last finished run (it is spent).

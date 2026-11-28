@@ -27,11 +27,15 @@ func TestComputeDebt(t *testing.T) {
 	hist := func(outcome, ended string) string {
 		return `{"run":"r1","attempt":1,"started":"` + ended + `","ended":"` + ended + `","outcome":"` + outcome + `"}` + "\n"
 	}
+	lapse := func(at string) string {
+		return `{"at":"` + at + `","session":"s","rules":["strata-lint/link/orphan"],"paths":["knowledge/a/b/c.md"]}` + "\n"
+	}
 	for _, tc := range []struct {
 		files   map[string]string
 		name    string
 		reasons []string
 		lastRun int
+		lapses  int
 		due     bool
 	}{
 		{name: "empty instance", lastRun: -1},
@@ -72,6 +76,14 @@ func TestComputeDebt(t *testing.T) {
 			lastRun: 13, due: true, reasons: []string{"last garden 13d ago"},
 		},
 		{
+			name: "lapses since the last garden count as waiting work; older ones are resolved",
+			files: map[string]string{
+				HistoryFile: hist(OutcomePR, "2026-11-01T08:00:00Z"),
+				LapsesFile:  lapse("2026-10-30T08:00:00Z") + "{broken\n" + lapse("2026-11-03T08:00:00Z") + lapse("2026-11-05T08:00:00Z"),
+			},
+			lastRun: 13, lapses: 2, due: true, reasons: []string{"last garden 13d ago"},
+		},
+		{
 			name:    "last garden long ago, nothing waiting",
 			files:   map[string]string{HistoryFile: hist(OutcomePR, "2026-11-01T08:00:00Z")},
 			lastRun: 13,
@@ -92,7 +104,7 @@ func TestComputeDebt(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if d.Due != tc.due || d.LastRunDays != tc.lastRun || !slices.Equal(d.Reasons, append([]string{}, tc.reasons...)) {
+			if d.Due != tc.due || d.LastRunDays != tc.lastRun || d.Lapses != tc.lapses || !slices.Equal(d.Reasons, append([]string{}, tc.reasons...)) {
 				t.Fatalf("got %+v; want due=%v last=%d reasons=%v", d, tc.due, tc.lastRun, tc.reasons)
 			}
 		})
