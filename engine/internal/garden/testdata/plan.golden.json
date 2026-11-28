@@ -8,10 +8,10 @@
     "archive-superseded": 2,
     "bench-grow": 1,
     "deprecated-script-removal": 1,
-    "distill-project": 1,
+    "distill-project": 2,
     "file-inbox": 2,
     "fill-gap": 1,
-    "fix-broken-link": 2,
+    "fix-broken-link": 3,
     "fix-orphan": 26,
     "merge-duplicates": 1,
     "promote": 7,
@@ -22,12 +22,12 @@
     "stale-project": 1
   },
   "classes": {
-    "housekeeping": 3,
+    "housekeeping": 4,
     "lapse": 29,
     "patterns": 11,
     "reconciliation": 2,
     "retirement": 5,
-    "validation": 6
+    "validation": 7
   },
   "generated": "2026-11-07",
   "fixes": [],
@@ -681,6 +681,23 @@
     },
     {
       "evidence": {
+        "entries": 0,
+        "last_activity": "2026-06-01",
+        "unresolved_shards": [
+          "no-such-shard"
+        ]
+      },
+      "id": "distill-project:project:half-distilled",
+      "type": "distill-project",
+      "class": "housekeeping",
+      "risk": "low",
+      "suggested_action": "distill durable learnings into shards, then archive the project",
+      "targets": [
+        "project:half-distilled"
+      ]
+    },
+    {
+      "evidence": {
         "entries": 1,
         "last_activity": "2026-06-01"
       },
@@ -840,6 +857,22 @@
       "suggested_action": "point the link at the right document or remove it",
       "targets": [
         "api-retries"
+      ]
+    },
+    {
+      "evidence": {
+        "candidates": [],
+        "link_kind": "related",
+        "path": "projects/half-distilled/project.md",
+        "target": "no-such-shard"
+      },
+      "id": "fix-broken-link:half-distilled#no-such-shard",
+      "type": "fix-broken-link",
+      "class": "validation",
+      "risk": "medium",
+      "suggested_action": "point the link at the right document or remove it",
+      "targets": [
+        "half-distilled"
       ]
     },
     {

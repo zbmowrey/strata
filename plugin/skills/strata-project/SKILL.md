@@ -69,5 +69,5 @@ Distilling is the session's job, not the gardener's. Before `strata project clos
 3. List the shard ids in `project.md`'s `shards:` (that list also links them).
 4. `strata check --changed` clean, then `strata project close <slug>` (sets `done`).
 
-The gardener's `distill-project` task then only checks for missed lessons and archives
-the project: a safety net, not the plan.
+The gardener's `distill-project` task is a safety net, not the plan: it is planned only
+for a done project whose `shards:` list is empty or names a shard that does not exist.

@@ -298,3 +298,33 @@ func TestSoleShardAgreement(t *testing.T) {
 		}
 	}
 }
+
+// distill-project skips a done project whose `shards:` list resolves in
+// full, by id or alias and in either tier; an empty list or an unresolved
+// entry keeps the task.
+func TestDistillProjectSkipsDistilled(t *testing.T) {
+	t.Parallel()
+	proj := func(id, shards string) string {
+		return "---\nid: " + id + "\ntitle: " + id + "\nstatus: done\ncreated: 2026-01-01\nupdated: 2026-01-01\nshards: " + shards + "\n---\nBody.\n"
+	}
+	files := map[string]string{
+		"knowledge/ops/x/learned.md":   shard("learned", "Learned thing", "fact", "2026-01-01", "aliases: [the-lesson]\n", "x"),
+		"knowledge/_private/secret.md": shard("secret", "Secret thing", "fact", "2026-01-01", "", "x"),
+		"projects/by-id/project.md":    proj("by-id", "[learned]"),
+		"projects/by-alias/project.md": proj("by-alias", "[the-lesson, secret]"),
+		"projects/empty/project.md":    proj("empty", "[]"),
+		"projects/partial/project.md":  proj("partial", "[learned, missing]"),
+	}
+	inst := miniInstance(t, "", files)
+	var got []string
+	for _, tk := range planOf(t, inst).Tasks {
+		if tk.Type == DistillProject {
+			got = append(got, tk.Targets[0])
+		}
+	}
+	slices.Sort(got)
+	want := []string{"project:empty", "project:partial"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("distill-project %v, want %v", got, want)
+	}
+}

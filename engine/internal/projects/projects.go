@@ -50,6 +50,7 @@ type Project struct {
 	Dir      string   `json:"dir"` // instance-relative, slash-separated
 	Tags     []string `json:"tags,omitempty"`
 	Track    []string `json:"track,omitempty"`
+	Shards   []string `json:"shards,omitempty"` // shards the project rests on or was distilled into
 	Archived bool     `json:"archived,omitempty"`
 }
 
@@ -215,7 +216,8 @@ func (s *Store) parse(slug, dir string, raw []byte, archived bool) *Project {
 	p := &Project{
 		Slug: slug, Title: m.String("title"), Status: m.String("status"), Goal: m.String("goal"),
 		Created: m.String("created"), Updated: m.String("updated"), Tags: m.Strings("tags"), Track: m.Strings("track"),
-		Dir: filepath.ToSlash(rel), Archived: archived,
+		Shards: m.Strings("shards"),
+		Dir:    filepath.ToSlash(rel), Archived: archived,
 	}
 	if p.Status == "" {
 		p.Status = StatusActive

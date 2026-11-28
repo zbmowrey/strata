@@ -87,6 +87,10 @@ Claude Code plugin are versioned together.
 - **The only live public shard is exempt from `link/orphan` and `fix-orphan`**: a fresh
   instance's first shard has nothing that could link to it. The exemption ends when a second
   live public shard exists; private, archived and retired shards do not end it.
+- **`distill-project` skips a done project already distilled at close**: when its project.md
+  `shards:` list is non-empty and every entry resolves to a shard (by id or alias, either tier).
+  An empty list or an unresolved entry keeps the task, whose evidence lists the
+  `unresolved_shards`.
 - `strata capture`'s related shards must share at least two distinctive words with the capture.
 - Existing instances: upgrade the `strata` binary first (an older engine ratchets the new baseline
   entries away), then run `strata hubs`, add `baseline = ".strata/baselines/strata-lint.json"` to the

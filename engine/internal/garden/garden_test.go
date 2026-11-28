@@ -75,6 +75,10 @@ func seeded(t *testing.T) *config.Instance {
 	// distill-project (done) and stale-project (no activity for months).
 	testutil.WriteFile(t, root, "projects/old-migration/project.md", "---\nid: old-migration\ntitle: Old migration\nstatus: done\ncreated: 2026-05-01\nupdated: 2026-06-01\ntags: []\nshards: []\ntrack: []\n---\nDone.\n")
 	testutil.WriteFile(t, root, "projects/old-migration/log.md", "## 2026-06-01 10:00 · s:aaaa\n- worked: migrated\n")
+	// A done project distilled at close (its shards: resolve) gets no
+	// distill-project; one with an unresolved entry keeps it.
+	testutil.WriteFile(t, root, "projects/distilled/project.md", "---\nid: distilled\ntitle: Distilled\nstatus: done\ncreated: 2026-05-01\nupdated: 2026-06-01\ntags: []\nshards: [k8s-node-price]\ntrack: []\n---\nDone.\n")
+	testutil.WriteFile(t, root, "projects/half-distilled/project.md", "---\nid: half-distilled\ntitle: Half distilled\nstatus: done\ncreated: 2026-05-01\nupdated: 2026-06-01\ntags: []\nshards: [k8s-node-price, no-such-shard]\ntrack: []\n---\nDone.\n")
 	testutil.WriteFile(t, root, "projects/dormant/project.md", "---\nid: dormant\ntitle: Dormant work\nstatus: active\ncreated: 2026-05-01\nupdated: 2026-06-01\ntags: []\nshards: []\ntrack: []\n---\nIdle.\n")
 	testutil.WriteFile(t, root, "projects/dormant/log.md", "## 2026-06-01 10:00 · s:bbbb\n- tried: something\n")
 	// deprecated-script-removal.

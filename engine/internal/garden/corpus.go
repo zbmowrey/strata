@@ -17,6 +17,7 @@ type corpusData struct {
 	reach   map[string]int  // id → files linking to it that count for link/orphan
 	recs    []*index.Record // every public record, sorted by id
 	shards  []*index.Record // active/draft public shards, sorted by id
+	private map[string]bool // private shard ids and lowercase aliases: existence only, never planned on
 }
 
 // loadCorpus extracts every public record (never the private tier) and
@@ -26,10 +27,11 @@ func loadCorpus(inst *config.Instance) (*corpusData, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := &corpusData{byID: map[string]*index.Record{}, alias: map[string]string{}, inbound: map[string][]string{}}
+	d := &corpusData{byID: map[string]*index.Record{}, alias: map[string]string{}, inbound: map[string][]string{}, private: map[string]bool{}}
 	for i := range all {
 		rec := &all[i]
 		if rec.Private {
+			d.notePrivate(rec)
 			continue
 		}
 		d.recs = append(d.recs, rec)
@@ -57,6 +59,17 @@ func loadCorpus(inst *config.Instance) (*corpusData, error) {
 	return d, nil
 }
 
+// notePrivate records a private shard's id and aliases for existence checks.
+func (d *corpusData) notePrivate(rec *index.Record) {
+	if rec.Kind != string(corpus.Shard) {
+		return
+	}
+	d.private[rec.ID] = true
+	for _, a := range rec.Aliases {
+		d.private[strings.ToLower(a)] = true
+	}
+}
+
 // resolve maps a link target to a document id.
 func (d *corpusData) resolve(target string) (string, bool) {
 	if _, ok := d.byID[target]; ok {
@@ -64,6 +77,22 @@ func (d *corpusData) resolve(target string) (string, bool) {
 	}
 	id, ok := d.alias[strings.ToLower(target)]
 	return id, ok
+}
+
+// unresolvedShards lists the entries of a `shards:` list that name no shard
+// (by id or alias, any status, either tier), in list order.
+func (d *corpusData) unresolvedShards(refs []string) []string {
+	var out []string
+	for _, ref := range refs {
+		if id, ok := d.resolve(ref); ok && d.byID[id].Kind == string(corpus.Shard) {
+			continue
+		}
+		if d.private[ref] || d.private[strings.ToLower(ref)] {
+			continue
+		}
+		out = append(out, ref)
+	}
+	return out
 }
 
 // inboundFrom reports inbound links from documents other than hubs.

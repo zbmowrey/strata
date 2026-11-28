@@ -381,3 +381,12 @@ was taken each time.
     superseded) shards do not end the exemption; a second live public shard ends it for both, so
     the session that writes the second shard links them. Private shards are never `link/orphan`
     candidates (note 8), so the private tier needs no rule of its own.
+45. **`distill-project` trusts a close-time distillation.** Note 40 left the task planned for
+    every done, unarchived project. It is now skipped when project.md's `shards:` list is non-empty
+    and every entry resolves to a shard (id or alias, any status; private shards count, checked
+    for existence only so the plan never names them). An empty list or any unresolved entry keeps
+    it, with `unresolved_shards` in the evidence; the unresolved entry also gets its own
+    `fix-broken-link`. Archiving the distilled project is left to the session or the owner. The
+    plan golden gains a distilled project (no task) and a half-distilled one (task and broken
+    link).
+

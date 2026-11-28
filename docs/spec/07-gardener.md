@@ -44,7 +44,7 @@ Sessions the gardener starts set `STRATA_GARDEN=1`; the `pre-edit` hook then ref
 | `aging-draft` | retirement | `status: draft` with `updated` more than `[garden] aging_days` (default 90) ago | → question |
 | `aging-deprecated` | retirement | `status: deprecated` with `updated` more than `aging_days` ago | → question |
 | `fill-gap` | patterns | zero-result queries recurring ≥ 2× in 30 days | low |
-| `distill-project` | housekeeping | project closed, or `_adhoc` log entries > 30 days old | low |
+| `distill-project` | housekeeping | project done (not archived) whose project.md `shards:` list is empty or has an entry that resolves to no shard (by id or alias, either tier; evidence `unresolved_shards`); a non-empty list that resolves in full means the session distilled at close ([14](14-write-time-knowledge.md) §7) and plans nothing. Also `_adhoc` log entries > 30 days old | low |
 | `promote` | patterns | see §4 | varies |
 | `scriptify` | patterns | `bash` telemetry: same normalized command hash ≥ 3× across ≥ 2 sessions | low |
 | `fix-broken-link` | validation | ambiguous broken links | medium |
