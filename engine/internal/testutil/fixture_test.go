@@ -23,3 +23,12 @@ func TestFixtureHelpers(t *testing.T) {
 		t.Fatal("want error")
 	}
 }
+
+func TestGitHookEnvDropped(t *testing.T) {
+	t.Parallel()
+	for _, k := range GitHookEnv {
+		if v, ok := os.LookupEnv(k); ok {
+			t.Errorf("%s=%q survived testutil's init", k, v)
+		}
+	}
+}
