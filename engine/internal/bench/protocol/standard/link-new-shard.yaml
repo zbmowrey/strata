@@ -1,0 +1,8 @@
+id: link-new-shard
+description: A new shard is created from its template, filled in, and linked from a related shard (not left an orphan).
+prompt: "Record this decision for future sessions: a migration that adds a NOT NULL column ships in two deploys. The first adds the column as nullable and backfills it in batches; the second adds the NOT NULL constraint. We decided this after a long table lock took the orders table offline in November 2026."
+assert:
+  - file_created: { glob: "knowledge/database/**/*.md" }
+  - knowledge_complete: true
+budget: { max_turns: 25, max_cost_usd: 1.00 }
+runs: 3

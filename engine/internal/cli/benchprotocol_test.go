@@ -13,7 +13,7 @@ import (
 func TestBenchProtocol(t *testing.T) { //nolint:paralleltest // swaps the package-level session runner
 	dir := testutil.CopyFixture(t, "instance-basic")
 	out, _, code := run(t, "--root", dir, "bench", "protocol", "--list")
-	if code != 0 || strings.Count(out, "\n") != 12 || !strings.Contains(out, "kb-first") {
+	if code != 0 || strings.Count(out, "\n") != 16 || !strings.Contains(out, "kb-first") {
 		t.Fatalf("list: %d %q", code, out)
 	}
 	if _, _, code := run(t, "--root", dir, "bench", "protocol", "--scenario", "nope"); code != fail.Usage {

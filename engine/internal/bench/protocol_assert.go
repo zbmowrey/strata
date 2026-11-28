@@ -55,11 +55,13 @@ func takeSnapshot(dir string) (snapshot, error) {
 
 // runState is everything assertions look at.
 type runState struct {
-	trace  *Trace
-	before snapshot
-	after  snapshot
-	dir    string
-	gate   func() (bool, string)
+	trace     *Trace
+	before    snapshot
+	after     snapshot
+	gate      func() (bool, string)
+	lint      func(paths []string) (bool, string)
+	dir       string
+	knowledge string // the instance's knowledge directory (slash path)
 }
 
 // evaluate returns the failed assertions (empty = pass).
@@ -83,9 +85,11 @@ func (rs *runState) check(a Assertion) string {
 	switch {
 	case a.GateClean:
 		if ok, out := rs.gate(); !ok {
-			return "gates not clean: " + firstLines(out, 3)
+			return "gates not clean: " + firstLines(out)
 		}
 		return ""
+	case a.KnowledgeComplete:
+		return rs.knowledgeComplete()
 	case len(a.AnswerMentions) > 0:
 		return rs.mentions(a.AnswerMentions)
 	}
@@ -131,6 +135,8 @@ func (rs *runState) fileCheck(a Assertion) (msg string, ok bool) {
 		return rs.fileChanged(a.FileChanged), true
 	case a.FileUnchanged != "":
 		return rs.fileUnchanged(a.FileUnchanged), true
+	case a.NoFileCreated != "":
+		return rs.noFileCreated(a.NoFileCreated), true
 	}
 	return "", false
 }
@@ -234,6 +240,43 @@ func (rs *runState) fileUnchanged(glob string) string {
 	return ""
 }
 
+func (rs *runState) noFileCreated(glob string) string {
+	for _, p := range rs.matching(glob, rs.after) {
+		if _, existed := rs.before[p]; !existed {
+			return "created: " + p
+		}
+	}
+	return ""
+}
+
+// changedKnowledge lists the knowledge markdown files the run created or
+// changed (hubs included: a hand-edited hub is stale).
+func (rs *runState) changedKnowledge() []string {
+	var out []string
+	prefix := rs.knowledge + "/"
+	for p, h := range rs.after {
+		if !strings.HasPrefix(p, prefix) || !strings.HasSuffix(p, ".md") {
+			continue
+		}
+		if old, existed := rs.before[p]; !existed || old != h {
+			out = append(out, p)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func (rs *runState) knowledgeComplete() string {
+	paths := rs.changedKnowledge()
+	if len(paths) == 0 {
+		return ""
+	}
+	if ok, out := rs.lint(paths); !ok {
+		return "knowledge not complete: " + firstLines(errorLines(out))
+	}
+	return ""
+}
+
 func (rs *runState) mentions(words []string) string {
 	answer := strings.ToLower(rs.trace.Answer)
 	var missing []string
@@ -248,7 +291,24 @@ func (rs *runState) mentions(words []string) string {
 	return ""
 }
 
-func firstLines(s string, n int) string {
+// errorLines keeps the error findings of a lint report (all of it when it
+// has none, e.g. a crash).
+func errorLines(out string) string {
+	var keep []string
+	for l := range strings.SplitSeq(out, "\n") {
+		if strings.Contains(l, "  error  ") {
+			keep = append(keep, l)
+		}
+	}
+	if len(keep) == 0 {
+		return out
+	}
+	return strings.Join(keep, "\n")
+}
+
+// firstLines joins the first three lines of s (a failure message's excerpt).
+func firstLines(s string) string {
+	const n = 3
 	lines := strings.Split(strings.TrimSpace(s), "\n")
 	return strings.Join(lines[:min(n, len(lines))], " / ")
 }

@@ -43,10 +43,11 @@ type ClaudeFunc func(ctx context.Context, dir string, args, env []string) ([]byt
 // ProtocolOptions configure a protocol run.
 type ProtocolOptions struct {
 	Now       func() time.Time
-	Claude    ClaudeFunc                                           // default: exec `claude`
-	Gate      func(ctx context.Context, dir string) (bool, string) // default: `strata check --all`
-	Strata    string                                               // strata binary (put on PATH for hooks)
-	PluginDir string                                               // passed as --plugin-dir when set
+	Claude    ClaudeFunc                                                           // default: exec `claude`
+	Gate      func(ctx context.Context, dir string) (bool, string)                 // default: `strata check --all`
+	Lint      func(ctx context.Context, dir string, paths []string) (bool, string) // default: `strata lint --stage commit <paths>`
+	Strata    string                                                               // strata binary (put on PATH for hooks)
+	PluginDir string                                                               // passed as --plugin-dir when set
 	Model     string
 	Version   string
 	Runs      int // overrides each scenario's runs when > 0
@@ -137,6 +138,12 @@ func (o ProtocolOptions) withDefaults() ProtocolOptions {
 		bin := o.Strata
 		o.Gate = func(ctx context.Context, dir string) (bool, string) { return strataCheck(ctx, bin, dir) }
 	}
+	if o.Lint == nil {
+		bin := o.Strata
+		o.Lint = func(ctx context.Context, dir string, paths []string) (bool, string) {
+			return strataLint(ctx, bin, dir, paths)
+		}
+	}
 	if o.Parallel <= 0 {
 		o.Parallel = 3
 	}
@@ -205,7 +212,11 @@ func runOnce(ctx context.Context, sc *Scenario, opt ProtocolOptions) RunResult {
 		res.Failures = append(res.Failures, err.Error())
 		return res
 	}
-	rs := &runState{trace: trace, before: before, after: after, dir: dir, gate: func() (bool, string) { return opt.Gate(ctx, dir) }}
+	rs := &runState{
+		trace: trace, before: before, after: after, dir: dir, knowledge: knowledgeDir(dir),
+		gate: func() (bool, string) { return opt.Gate(ctx, dir) },
+		lint: func(paths []string) (bool, string) { return opt.Lint(ctx, dir, paths) },
+	}
 	res.Failures = append(res.Failures, rs.evaluate(sc.Assert)...)
 	res.Pass = len(res.Failures) == 0
 	return res
@@ -309,7 +320,7 @@ func run(ctx context.Context, dir string, env []string, name string, args ...str
 	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // G204: git, or a scenario's setup step (see prepare)
 	cmd.Dir, cmd.Env = dir, env
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, firstLines(string(out), 3))
+		return fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, firstLines(string(out)))
 	}
 	return nil
 }
@@ -322,7 +333,7 @@ func execClaude(ctx context.Context, dir string, args, env []string) ([]byte, er
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		return out, fmt.Errorf("claude: %w: %s", err, firstLines(stderr.String(), 3))
+		return out, fmt.Errorf("claude: %w: %s", err, firstLines(stderr.String()))
 	}
 	return out, nil
 }
@@ -366,4 +377,25 @@ func SaveProtocol(inst *config.Instance, rep *ProtocolReport) (*ProtocolReport, 
 		return nil, fmt.Errorf("protocol results: %w", err)
 	}
 	return merged, fsutil.WriteAtomic(p, append(b, '\n'), 0o644)
+}
+
+// strataLint runs the write-time rules at the commit stage over paths, where
+// every selected file counts as the session's own work.
+func strataLint(ctx context.Context, bin, dir string, paths []string) (bool, string) {
+	if bin == "" {
+		bin = "strata"
+	}
+	args := append([]string{"--root", dir, "lint", "--stage", "commit"}, paths...)
+	cmd := exec.CommandContext(ctx, bin, args...) //nolint:gosec // G204: our own binary
+	cmd.Env = sessionEnv(bin)
+	out, err := cmd.CombinedOutput()
+	return err == nil, string(out)
+}
+
+// knowledgeDir is the fixture instance's knowledge directory.
+func knowledgeDir(dir string) string {
+	if inst, err := config.Open(dir, ""); err == nil {
+		return filepath.ToSlash(inst.Config.Paths.Knowledge)
+	}
+	return config.Default().Paths.Knowledge
 }

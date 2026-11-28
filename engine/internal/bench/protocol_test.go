@@ -6,9 +6,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bmatcuk/doublestar/v4"
 
 	"github.com/zbmowrey/strata/engine/internal/config"
 	"github.com/zbmowrey/strata/engine/internal/fail"
@@ -40,8 +43,9 @@ func TestLoadSuiteAndSelect(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{
-		"capture-correction", "capture-gotcha", "correct-shard", "gate-response", "kb-first", "no-generated-edit",
-		"project-continuity", "respect-user-stated", "script-create", "script-new-not-mutate", "script-reuse", "show-batching",
+		"capture-correction", "capture-gotcha", "correct-shard", "defer-with-reason", "file-at-write", "gate-response",
+		"kb-first", "link-new-shard", "no-duplicate-on-create", "no-generated-edit", "project-continuity",
+		"respect-user-stated", "script-create", "script-new-not-mutate", "script-reuse", "show-batching",
 	}
 	if len(all) != len(want) {
 		t.Fatalf("got %d scenarios", len(all))
@@ -71,7 +75,17 @@ func TestLoadSuiteAndSelect(t *testing.T) {
 
 func TestParseScenarioErrors(t *testing.T) {
 	t.Parallel()
-	for _, raw := range []string{"id: [", "prompt: x\nassert: [{called: Read}]", "id: x\nassert: [{called: Read}]", "id: x\nprompt: y"} {
+	for _, raw := range []string{
+		"id: [", "prompt: x\nassert: [{called: Read}]", "id: x\nassert: [{called: Read}]", "id: x\nprompt: y",
+		"id: x\nprompt: y\nassert: [{}]",
+		"id: x\nprompt: y\nassert: [{called: Read, gate_clean: true}]",
+		"id: x\nprompt: y\nassert: [{called: Read, before: [Grep]}]",
+		"id: x\nprompt: y\nassert: [{called_with: {tool: Bash}}]",
+		"id: x\nprompt: y\nassert: [{called_with: {tool: Bash, match: \"(\"}}]",
+		"id: x\nprompt: y\nassert: [{max_calls: {max: 1}}]",
+		"id: x\nprompt: y\nassert: [{no_file_created: \"a/[\"}]",
+		"id: x\nprompt: y\nassert: [{file_created: {glob: \"a/[\"}}]",
+	} {
 		if _, err := parseScenario([]byte(raw), "f.yaml"); fail.CodeOf(err) != fail.Usage {
 			t.Errorf("%q accepted", raw)
 		}
@@ -298,6 +312,92 @@ func TestSessionEnvDropsGitHookVars(t *testing.T) { //nolint:paralleltest // set
 	for _, kv := range sessionEnv("") {
 		if strings.HasPrefix(kv, "GIT_DIR=") || strings.HasPrefix(kv, "GIT_INDEX_FILE=") {
 			t.Fatalf("fixture git would act on the hook's repository: %s", kv)
+		}
+	}
+}
+
+// The write-time assertions: no_file_created and knowledge_complete (the
+// run's created and changed knowledge files, hubs included, go to lint).
+func TestWriteTimeAssertions(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	testutil.WriteFile(t, dir, "knowledge/db/pg/pool.md", "old")
+	testutil.WriteFile(t, dir, "knowledge/db/pg/same.md", "same")
+	testutil.WriteFile(t, dir, "knowledge/_hubs/hub-db.md", "hub")
+	before, err := takeSnapshot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteFile(t, dir, "knowledge/db/pg/pool.md", "new")
+	testutil.WriteFile(t, dir, "knowledge/_hubs/hub-db.md", "hub2")
+	testutil.WriteFile(t, dir, "knowledge/_inbox/x.md", "item")
+	testutil.WriteFile(t, dir, "app/x.py", "code")
+	after, _ := takeSnapshot(dir)
+	var linted []string
+	lintOK := true
+	rs := &runState{
+		dir: dir, before: before, after: after, knowledge: "knowledge", trace: &Trace{},
+		lint: func(paths []string) (bool, string) {
+			linted = paths
+			return lintOK, "a.md:1:1  warning  tag/new  x\nb.md:1:1  error    link/orphan  nothing links to \"b\"\nstrata lint: 2 files"
+		},
+	}
+	if f := rs.evaluate([]Assertion{{NoFileCreated: "knowledge/[!_]*/**/*.md"}, {KnowledgeComplete: true}}); len(f) != 0 {
+		t.Fatalf("expected pass: %v", f)
+	}
+	want := []string{"knowledge/_hubs/hub-db.md", "knowledge/_inbox/x.md", "knowledge/db/pg/pool.md"}
+	if !slices.Equal(linted, want) {
+		t.Fatalf("linted %v, want %v", linted, want)
+	}
+	lintOK = false
+	f := rs.evaluate([]Assertion{{NoFileCreated: "knowledge/_inbox/*.md"}, {KnowledgeComplete: true}})
+	if len(f) != 2 || f[0] != "created: knowledge/_inbox/x.md" || f[1] != `knowledge not complete: b.md:1:1  error    link/orphan  nothing links to "b"` {
+		t.Fatalf("failures %q", f)
+	}
+	same := &runState{before: before, after: before, knowledge: "knowledge", lint: func([]string) (bool, string) { return false, "" }}
+	if msg := same.knowledgeComplete(); msg != "" {
+		t.Fatalf("nothing changed must pass: %s", msg)
+	}
+	if got := errorLines("crash"); got != "crash" {
+		t.Fatalf("errorLines without errors: %q", got)
+	}
+}
+
+// strataLint runs `strata lint --stage commit` on the paths; knowledgeDir
+// reads the fixture's configured knowledge directory.
+func TestStrataLintAndKnowledgeDir(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	testutil.WriteFile(t, dir, ".strata/config.toml", "[engine]\nmin_version = \"0.1.0\"\n[paths]\nknowledge = \"kb\"\n")
+	if got := knowledgeDir(dir); got != "kb" {
+		t.Fatalf("knowledgeDir = %q", got)
+	}
+	if got := knowledgeDir(t.TempDir()); got != "knowledge" {
+		t.Fatalf("knowledgeDir default = %q", got)
+	}
+	bin := filepath.Join(t.TempDir(), "strata")
+	testutil.WriteFile(t, filepath.Dir(bin), "strata", "#!/bin/sh\necho \"$@\"\n[ \"$5\" = commit ] && exit 0\nexit 2\n")
+	if err := os.Chmod(bin, 0o700); err != nil { //nolint:gosec // G302: a test stub must be executable
+		t.Fatal(err)
+	}
+	ok, out := strataLint(context.Background(), bin, dir, []string{"kb/a.md"})
+	if !ok || strings.TrimSpace(out) != "--root "+dir+" lint --stage commit kb/a.md" {
+		t.Fatalf("strataLint: %v %q", ok, out)
+	}
+}
+
+// The write-time scenarios' shard glob means "a shard", never an inbox item,
+// question or hub.
+func TestShardGlob(t *testing.T) {
+	t.Parallel()
+	for p, want := range map[string]bool{
+		"knowledge/database/postgres/pool.md": true,
+		"knowledge/_inbox/20261128-x.md":      false,
+		"knowledge/_hubs/hub-database.md":     false,
+		"knowledge/_questions/q-1.md":         false,
+	} {
+		if got, _ := doublestar.Match("knowledge/[!_]*/**/*.md", p); got != want {
+			t.Errorf("%s: %v, want %v", p, got, want)
 		}
 	}
 }
