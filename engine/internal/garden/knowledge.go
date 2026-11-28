@@ -14,6 +14,7 @@ const (
 	trustUserStated = "user-stated"
 	kindHub         = "hub"
 	kindShard       = "shard"
+	kindPlaybook    = "playbook"
 )
 
 // inbox: every _inbox/ item is a filing task.
@@ -38,8 +39,8 @@ func (r *run) oversize() error {
 		}
 		ev := map[string]any{evPath: rec.Src, "body_lines": lines, "body_bytes": size, "max_lines": k.MaxBodyLines, "max_bytes": k.MaxBodyBytes}
 		if rec.Type == "howto" {
-			ev["to"] = "playbook"
-			r.add(newTask(Promote, Low, "turn this howto into a playbook (skill) linking the relevant shards", []string{rec.ID}, ev).withID("playbook"))
+			ev["to"] = kindPlaybook
+			r.add(newTask(Promote, Low, "turn this howto into a playbook (skill) linking the relevant shards", []string{rec.ID}, ev).withID(kindPlaybook))
 			continue
 		}
 		r.add(newTask(SplitOversize, Low, "split into focused shards that link each other; keep the id on the core claim", []string{rec.ID}, ev))
@@ -47,21 +48,48 @@ func (r *run) oversize() error {
 	return nil
 }
 
-// orphans: shards nothing links to (hubs excluded — they list everything),
-// once they are older than [garden] orphan_min_age_days (D-033): a young
-// shard has had no chance to be linked yet.
+// orphans: shards nothing makes reachable, counted as link/orphan counts
+// them (docs/spec/14 §2): wikilinks from live shards, playbooks and project
+// files; never hubs, inbox items, questions, scripts or archived files.
+// D-033's age gate (orphan_min_age_days) applies only to legacy shards,
+// created before [garden] write_time_since (D-038): a newer shard was held
+// to link/orphan when it was written, so an orphan among them is a lapse
+// whatever its age. Without write_time_since every shard is legacy.
 func (r *run) orphans() error {
-	minAge := r.inst.Config.Garden.OrphanMinAgeDays
+	g := r.inst.Config.Garden
 	for _, rec := range r.data.shards {
-		if r.tooYoung(rec, minAge) {
+		legacy := r.legacy(rec, g.WriteTimeSince)
+		if legacy && r.tooYoung(rec, g.OrphanMinAgeDays) {
 			continue
 		}
-		if r.data.inboundFrom(rec.ID, kindHub) == 0 {
-			r.add(newTask(FixOrphan, Low, "link it from related shards (See also) or merge it into one", []string{rec.ID},
-				map[string]any{evPath: rec.Src, "domain": rec.Domain, "topic": rec.Topic}))
+		if r.data.reachable(rec.ID) > 0 {
+			continue
 		}
+		ev := map[string]any{evPath: rec.Src, "domain": rec.Domain, "topic": rec.Topic}
+		if legacy && g.WriteTimeSince != "" {
+			ev["legacy"] = true
+		}
+		r.add(newTask(FixOrphan, Low, "link it from related shards (See also) or merge it into one", []string{rec.ID}, ev))
 	}
 	return nil
+}
+
+// legacy reports whether rec was created (or, lacking created, updated)
+// before the write-time cutover. Undated shards and an unset cutover count
+// as legacy.
+func (r *run) legacy(rec *index.Record, cutover string) bool {
+	if cutover == "" {
+		return true
+	}
+	base := rec.Created
+	if base == "" {
+		base = rec.Updated
+	}
+	d := dateOnly(base)
+	if _, err := time.Parse(time.DateOnly, d); err != nil {
+		return true
+	}
+	return d < cutover
 }
 
 // tooYoung reports whether rec was created (or, lacking created, updated)

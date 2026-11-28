@@ -55,6 +55,19 @@ func seeded(t *testing.T) *config.Instance {
 	// resolve-conflict: same applies_to, one negated.
 	testutil.WriteFile(t, root, k+"database/postgres/pg-pool-reuse.md", shard("pg-pool-reuse", "Reuse the database connection pool in workers", "standard", "2026-06-01", "applies_to: [\"app/worker.py\"]\n", "## Rule\nShare it.\n## Rationale\nCost.\n## Enforcement\nreview"))
 	testutil.WriteFile(t, root, k+"database/postgres/pg-pool-per-worker.md", shard("pg-pool-per-worker", "Never reuse the database connection pool in workers", "gotcha", "2026-06-01", "applies_to: [\"app/worker.py\"]\n", "## Symptom\nx\n## Cause\ny\n## Fix\nz\n\n[[pg-pool-reuse]]"))
+	// Retirement: past expires (user-stated: archived all the same, D-037),
+	// superseded beyond the grace period, a draft and a deprecation aging
+	// past aging_days; and their recent twins, which raise nothing.
+	userStated := func(src string) string {
+		return strings.Replace(strings.Replace(src, "trust: observed", "trust: user-stated", 1), "kind: file, ref: \"README.md\"", "kind: user, ref: \"owner\"", 1)
+	}
+	status := func(src, st string) string { return strings.Replace(src, "status: active", "status: "+st, 1) }
+	testutil.WriteFile(t, root, k+"infra/k8s/k8s-node-price.md", userStated(shard("k8s-node-price", "A node costs 40 dollars a month", "fact", "2026-06-01", "expires: 2026-10-31\n", "Priced in June.\n\n[[k8s-node-quota]]")))
+	testutil.WriteFile(t, root, k+"infra/k8s/k8s-node-quota.md", shard("k8s-node-quota", "The cluster quota is 12 nodes", "fact", "2026-06-01", "expires: 2026-11-07\n", "Valid through today.\n\n[[k8s-node-price]]"))
+	testutil.WriteFile(t, root, k+"infra/k8s/k8s-ingress-v1.md", status(shard("k8s-ingress-v1", "Ingress v1 annotations", "reference", "2026-09-01", "superseded_by: k8s-old-ingress\n", "Old.\n\n[[k8s-node-price]]"), "superseded"))
+	testutil.WriteFile(t, root, k+"infra/k8s/k8s-ingress-v2.md", status(shard("k8s-ingress-v2", "Ingress v2 annotations", "reference", "2026-10-20", "superseded_by: k8s-old-ingress\n", "Recent.\n\n[[k8s-node-price]]"), "superseded"))
+	testutil.WriteFile(t, root, k+"infra/k8s/k8s-autoscaler-draft.md", status(shard("k8s-autoscaler-draft", "Cluster autoscaler tuning notes", "howto", "2026-06-01", "", "1. Tune it.\n\n[[k8s-node-price]]"), "draft"))
+	testutil.WriteFile(t, root, k+"infra/k8s/k8s-psp-policy.md", status(shard("k8s-psp-policy", "Pod security policies guard pods", "standard", "2026-07-01", "", "## Rule\nUse PSP.\n## Rationale\nOld.\n## Enforcement\nnone yet\n\n[[k8s-node-price]]"), "deprecated"))
 	// apply-answer.
 	q := root + "/knowledge/_questions/q-20261103-coverage-floor.md"
 	raw, _ := os.ReadFile(q)

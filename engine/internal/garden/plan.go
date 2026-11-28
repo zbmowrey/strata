@@ -26,35 +26,72 @@ const (
 
 // Task types in plan order (docs/spec/07-gardener.md §2).
 const (
-	FileInbox        = "file-inbox"
-	MergeDuplicates  = "merge-duplicates"
-	SplitOversize    = "split-oversize"
-	FixOrphan        = "fix-orphan"
-	ReverifyStale    = "reverify-stale"
-	ArchiveCold      = "archive-cold"
-	FillGap          = "fill-gap"
-	DistillProject   = "distill-project"
-	Promote          = "promote"
-	Scriptify        = "scriptify"
-	FixBrokenLink    = "fix-broken-link"
-	ResolveConflict  = "resolve-conflict"
-	ApplyAnswer      = "apply-answer"
-	StaleProject     = "stale-project"
-	DeprecatedScript = "deprecated-script-removal"
-	BenchGrow        = "bench-grow"
+	FileInbox         = "file-inbox"
+	MergeDuplicates   = "merge-duplicates"
+	SplitOversize     = "split-oversize"
+	FixOrphan         = "fix-orphan"
+	ReverifyStale     = "reverify-stale"
+	ArchiveCold       = "archive-cold"
+	ArchiveExpired    = "archive-expired"
+	ArchiveSuperseded = "archive-superseded"
+	AgingDraft        = "aging-draft"
+	AgingDeprecated   = "aging-deprecated"
+	FillGap           = "fill-gap"
+	DistillProject    = "distill-project"
+	Promote           = "promote"
+	Scriptify         = "scriptify"
+	FixBrokenLink     = "fix-broken-link"
+	ResolveConflict   = "resolve-conflict"
+	ApplyAnswer       = "apply-answer"
+	StaleProject      = "stale-project"
+	DeprecatedScript  = "deprecated-script-removal"
+	BenchGrow         = "bench-grow"
 )
 
 // TaskTypes lists every task type in plan order.
 var TaskTypes = []string{
-	FileInbox, MergeDuplicates, SplitOversize, FixOrphan, ReverifyStale, ArchiveCold, FillGap, DistillProject,
+	FileInbox, MergeDuplicates, SplitOversize, FixOrphan, ReverifyStale, ArchiveCold,
+	ArchiveExpired, ArchiveSuperseded, AgingDraft, AgingDeprecated, FillGap, DistillProject,
 	Promote, Scriptify, FixBrokenLink, ResolveConflict, ApplyAnswer, StaleProject, DeprecatedScript, BenchGrow,
 }
+
+// Task classes (docs/spec/14 §6): what kind of maintenance a task is. Lapses
+// are write-time work a session left unfinished; their target is zero.
+const (
+	ClassRetirement     = "retirement"
+	ClassValidation     = "validation"
+	ClassReconciliation = "reconciliation"
+	ClassPatterns       = "patterns"
+	ClassHousekeeping   = "housekeeping"
+	ClassLapse          = "lapse"
+)
+
+// Classes lists the classes in digest order.
+var Classes = []string{ClassRetirement, ClassValidation, ClassReconciliation, ClassPatterns, ClassHousekeeping, ClassLapse}
+
+// taskClass maps every task type to its class.
+var taskClass = map[string]string{
+	ArchiveExpired: ClassRetirement, ArchiveSuperseded: ClassRetirement, AgingDraft: ClassRetirement, AgingDeprecated: ClassRetirement,
+	ReverifyStale: ClassValidation, ResolveConflict: ClassValidation, FixBrokenLink: ClassValidation,
+	MergeDuplicates: ClassReconciliation, ApplyAnswer: ClassReconciliation,
+	Promote: ClassPatterns, Scriptify: ClassPatterns, FillGap: ClassPatterns, BenchGrow: ClassPatterns, ArchiveCold: ClassPatterns,
+	StaleProject: ClassHousekeeping, DeprecatedScript: ClassHousekeeping, DistillProject: ClassHousekeeping,
+	FileInbox: ClassLapse, FixOrphan: ClassLapse, SplitOversize: ClassLapse,
+}
+
+// ClassOf returns a task type's class ("" for an unknown type).
+func ClassOf(typ string) string { return taskClass[typ] }
+
+// alwaysEscalate lists types that are questions whatever [garden] escalate
+// says: aging drafts and deprecations need the owner's call (docs/spec/14 §6).
+var alwaysEscalate = []string{AgingDraft, AgingDeprecated}
 
 // Task is one unit of judgment work.
 type Task struct {
 	Evidence        map[string]any `json:"evidence"`
 	ID              string         `json:"id"`
 	Type            string         `json:"type"`
+	Class           string         `json:"class"`
 	Risk            string         `json:"risk"`
 	SuggestedAction string         `json:"suggested_action"`
 	Targets         []string       `json:"targets"`
@@ -71,6 +108,7 @@ type Fix struct {
 // Plan is the deterministic phase's output contract.
 type Plan struct {
 	Counts    map[string]int `json:"counts"`
+	Classes   map[string]int `json:"classes"`   // tasks per class (docs/spec/14 §6)
 	Generated string         `json:"generated"` // YYYY-MM-DD
 	Fixes     []Fix          `json:"fixes"`
 	Tasks     []Task         `json:"tasks"`
@@ -84,7 +122,7 @@ func newTask(typ, risk, action string, targets []string, evidence map[string]any
 	if evidence == nil {
 		evidence = map[string]any{}
 	}
-	return Task{ID: typ + ":" + strings.Join(targets, "+"), Type: typ, Risk: risk, SuggestedAction: action, Targets: targets, Evidence: evidence}
+	return Task{ID: typ + ":" + strings.Join(targets, "+"), Type: typ, Class: ClassOf(typ), Risk: risk, SuggestedAction: action, Targets: targets, Evidence: evidence}
 }
 
 // withID qualifies a task id (several tasks of one type on one target).
@@ -104,13 +142,16 @@ func (p *Plan) finish(escalate []string) {
 		return cmp.Or(cmp.Compare(order[a.Type], order[b.Type]), cmp.Compare(a.ID, b.ID))
 	})
 	p.Tasks = slices.CompactFunc(p.Tasks, func(a, b Task) bool { return a.ID == b.ID })
-	p.Counts = map[string]int{}
+	p.Counts, p.Classes = map[string]int{}, map[string]int{}
 	for i := range p.Tasks {
-		if slices.Contains(escalate, p.Tasks[i].Type) {
-			p.Tasks[i].Escalate = true
-			p.Tasks[i].Risk = Question
+		t := &p.Tasks[i]
+		if slices.Contains(escalate, t.Type) || slices.Contains(alwaysEscalate, t.Type) {
+			t.Escalate = true
+			t.Risk = Question
 		}
-		p.Counts[p.Tasks[i].Type]++
+		t.Class = ClassOf(t.Type)
+		p.Counts[t.Type]++
+		p.Classes[t.Class]++
 	}
 	if p.Fixes == nil {
 		p.Fixes = []Fix{}

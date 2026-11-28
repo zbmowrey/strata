@@ -52,7 +52,7 @@ type linkName struct {
 func (r *run) linkNames() []linkName {
 	out := make([]linkName, 0, len(r.data.recs))
 	for _, rec := range r.data.recs {
-		if rec.Kind == kindShard || rec.Kind == "playbook" || rec.Kind == "script" {
+		if rec.Kind == kindShard || rec.Kind == kindPlaybook || rec.Kind == "script" {
 			out = append(out, linkName{id: rec.ID, tri: textsim.Trigrams(rec.ID)})
 		}
 	}

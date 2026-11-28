@@ -73,6 +73,9 @@ func TestInitIdempotent(t *testing.T) {
 	if strings.Contains(gi, "\n/projects/\n") || !strings.Contains(gi, "# >>> strata:projects") || !strings.Contains(gi, "/.strata/index.db*") {
 		t.Fatalf(".gitignore:\n%s", gi)
 	}
+	if cfg := read(t, dir, ".strata/config.toml"); !strings.Contains(cfg, "[garden]\n") || !strings.Contains(cfg, `write_time_since = "2026-11-07"`) {
+		t.Errorf("config.toml lacks the write-time cutover:\n%s", cfg)
+	}
 	settings := read(t, dir, ".claude/settings.json")
 	for _, want := range []string{`"model": "x"`, "Bash(make:*)", "strata hook post-edit"} {
 		if !strings.Contains(settings, want) {

@@ -13,6 +13,7 @@ type corpusData struct {
 	byID    map[string]*index.Record
 	alias   map[string]string // lowercase alias → id
 	inbound map[string][]string
+	reach   map[string]int  // id → files linking to it that count for link/orphan
 	recs    []*index.Record // every public record, sorted by id
 	shards  []*index.Record // active/draft public shards, sorted by id
 }
@@ -51,6 +52,7 @@ func loadCorpus(inst *config.Instance) (*corpusData, error) {
 			}
 		}
 	}
+	d.buildReach()
 	return d, nil
 }
 
@@ -72,6 +74,42 @@ func (d *corpusData) inboundFrom(id string, skipKinds ...string) int {
 		}
 	}
 	return n
+}
+
+// reachable counts the distinct files whose wikilinks make id reachable,
+// as strata-lint's link/orphan counts them.
+func (d *corpusData) reachable(id string) int { return d.reach[id] }
+
+// buildReach counts, per target, the distinct live (unarchived) shard,
+// playbook and project files linking to it by wikilink. Hubs, inbox items,
+// questions and scripts do not count, nor do frontmatter references
+// (supersedes, a playbook's shards:): only links a reader can follow.
+func (d *corpusData) buildReach() {
+	d.reach = map[string]int{}
+	seen := map[[2]string]bool{}
+	for _, src := range d.recs {
+		if src.Status == "archived" || !reachSource(src.Kind) {
+			continue
+		}
+		for _, l := range src.Links {
+			dst, ok := d.resolve(l.Dst)
+			key := [2]string{src.Src, dst}
+			if !ok || l.Kind != "wikilink" || dst == src.ID || seen[key] {
+				continue
+			}
+			seen[key] = true
+			d.reach[dst]++
+		}
+	}
+}
+
+func reachSource(kind string) bool {
+	switch kind {
+	case kindShard, kindPlaybook, "project":
+		return true
+	default:
+		return false
+	}
 }
 
 // metaInt reads an integer frontmatter value.
