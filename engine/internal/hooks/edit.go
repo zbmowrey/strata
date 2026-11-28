@@ -172,7 +172,7 @@ func (h *handler) postEdit() (outcome, error) {
 	// With gates wired, knowledge lint runs as the strata-lint gate; the
 	// direct call keeps the structural lint when no gate runner is present.
 	if h.env.Gates == nil && h.isKnowledge(rel) && strings.HasSuffix(rel, ".md") {
-		r, err := lint.Run(h.inst, lint.Options{Paths: []string{rel}})
+		r, err := lint.Run(h.inst, lint.Options{Paths: []string{rel}, Stage: lint.StageEdit})
 		if err != nil {
 			return outcome{}, err
 		}
@@ -186,7 +186,7 @@ func (h *handler) postEdit() (outcome, error) {
 	var gr GateResult
 	if h.env.Gates != nil {
 		var err error
-		if gr, err = h.env.Gates(h.ctx, h.inst, "edit", []string{rel}); err != nil {
+		if gr, err = h.env.Gates(h.ctx, h.inst, GateRequest{Stage: lint.StageEdit, Paths: []string{rel}}); err != nil {
 			return outcome{}, err
 		}
 		if gr.Blocking > 0 {
@@ -224,6 +224,12 @@ func errorsOnly(r *lint.Report) []finding.Finding {
 	return out
 }
 
+// ownPath reports whether a knowledge path can be own work: a markdown file
+// outside the generated hubs.
+func (h *handler) ownPath(rel string) bool {
+	return h.isKnowledge(rel) && strings.HasSuffix(rel, ".md") && !strings.HasPrefix(rel, h.inst.Config.Paths.Knowledge+"/_hubs/")
+}
+
 // isKnowledge reports whether rel is under the knowledge tree.
 func (h *handler) isKnowledge(rel string) bool {
 	return strings.HasPrefix(rel, h.inst.Config.Paths.Knowledge+"/")
@@ -231,11 +237,15 @@ func (h *handler) isKnowledge(rel string) bool {
 
 // noteEdit classifies an edit for the stop nudge: knowledge and project
 // log/handoff edits count as capture; anything else is a code change.
+// Knowledge paths (except generated hubs) join the session's own work.
 func (h *handler) noteEdit(s *State, rel string) {
 	layout := corpus.LayoutOf(h.inst.Config.Paths)
 	switch {
 	case h.isKnowledge(rel):
 		s.Captured = true
+		if h.ownPath(rel) {
+			s.markKnowledge(rel)
+		}
 	case strings.HasPrefix(rel, layout.Projects+"/"):
 		if b := path.Base(rel); b == "log.md" || b == "handoff.md" {
 			s.Captured = true

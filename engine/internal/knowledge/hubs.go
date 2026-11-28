@@ -71,6 +71,25 @@ func (s *Store) Hubs(ctx context.Context) ([]string, error) {
 	return written, nil
 }
 
+// RefreshHubs regenerates the hubs when any of the changed paths can affect
+// them: a markdown file in the knowledge tree outside the hub, inbox and
+// question directories (docs/spec/14 §5). It returns the hubs it wrote.
+func (s *Store) RefreshHubs(ctx context.Context, changed []string) ([]string, error) {
+	k := s.layout.Knowledge + "/"
+	for _, c := range changed {
+		rel, ok := strings.CutPrefix(c, k)
+		if !ok || !strings.HasSuffix(rel, ".md") {
+			continue
+		}
+		top, _, _ := strings.Cut(rel, "/")
+		if top == hubs.Dir || top == "_inbox" || top == "_questions" || top == "_private" {
+			continue
+		}
+		return s.Hubs(ctx)
+	}
+	return nil, nil
+}
+
 // collectShards groups active public shards by domain. It reads the index
 // (refreshing it first), not the files: hubs are regenerated on every
 // garden run, including the incremental SessionStart pass.

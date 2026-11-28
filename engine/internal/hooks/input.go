@@ -92,6 +92,15 @@ func (in *Input) Edit() EditInput {
 	return e
 }
 
+// BashStdout returns the Bash tool's captured stdout ("" if none).
+func (in *Input) BashStdout() string {
+	var r struct {
+		Stdout string `json:"stdout"`
+	}
+	_ = json.Unmarshal(in.ToolResponse, &r)
+	return r.Stdout
+}
+
 // BashCommand returns the Bash command ("" if none).
 func (in *Input) BashCommand() string {
 	var b BashInput

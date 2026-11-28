@@ -41,12 +41,12 @@ Binary: `strata`. All commands run from anywhere inside an instance (repo root d
 ### Knowledge
 | Command | Synopsis |
 |---|---|
-| `new shard` | `strata new shard <domain>/<topic>/<id> --type T [--title …] [--summary …]` → scaffolded file path |
+| `new shard` | `strata new shard <domain>/<topic>/<id> --type T [--title …] [--summary …]` → scaffolded file path (hubs regenerated in the same call) |
 | `capture` | `strata capture "<text>" [--type T] [--tags a,b] [--source kind:ref] [--project slug] [--shard id]` |
-| `mv` | `strata mv <old-id> <new-id>` (rewrites links, adds alias) |
-| `supersede` | `strata supersede <old-id> <new-id>` |
-| `archive` | `strata archive <id>…` |
-| `lint` | `strata lint [paths…] [--fix] [--kind K]` |
+| `mv` | `strata mv <old-id> <new-id>` (rewrites links, adds alias, regenerates hubs; prints every changed path) |
+| `supersede` | `strata supersede <old-id> <new-id>` (regenerates hubs) |
+| `archive` | `strata archive <id>…` (regenerates hubs) |
+| `lint` | `strata lint [paths…] [--fix] [--kind K] [--stage edit\|stop\|commit\|ci]` (the write-time rules' severity, default `ci`; [06](06-gates.md) §2.2) |
 | `hubs` | `strata hubs` (regenerate) |
 | `questions` | `strata questions list\|show <id>\|ask "<q>" [--blocking id…]\|answer <id>` |
 

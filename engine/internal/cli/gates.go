@@ -12,6 +12,8 @@ import (
 	"github.com/zbmowrey/strata/engine/internal/fail"
 	"github.com/zbmowrey/strata/engine/internal/garden"
 	"github.com/zbmowrey/strata/engine/internal/gates"
+	"github.com/zbmowrey/strata/engine/internal/hooks"
+	"github.com/zbmowrey/strata/engine/internal/lint"
 	"github.com/zbmowrey/strata/engine/internal/render"
 	"github.com/zbmowrey/strata/engine/internal/search"
 )
@@ -107,11 +109,32 @@ func (a *app) runCheck(ctx context.Context, f checkFlags, args []string) error {
 	if err != nil {
 		return err
 	}
-	rep, err := gates.RunStage(ctx, inst, stage, files, gates.StageOptions{Now: a.now, Gates: f.only, Fix: f.fix, Ratchet: !f.noRatchet, NoCache: f.noCache})
+	scope, err := checkScope(ctx, inst.Root, sel)
+	if err != nil {
+		return err
+	}
+	rep, err := gates.RunStage(ctx, inst, stage, files, gates.StageOptions{Now: a.now, Gates: f.only, Scope: scope, Fix: f.fix, Ratchet: !f.noRatchet, NoCache: f.noCache})
 	if err != nil {
 		return err
 	}
 	return a.printCheck(rep, len(files), format)
+}
+
+// checkScope tells strata-lint's write-time rules whose work this check
+// covers: the session's own work from its hook state (else every selected
+// file), and for --staged the files the commit adds (docs/spec/14 §2).
+func checkScope(ctx context.Context, root string, sel gates.Selection) (lint.Scope, error) {
+	session := sessionID()
+	own, known := hooks.OwnWork(root, session)
+	scope := lint.Scope{Session: session, Own: own, OwnKnown: known}
+	if sel == gates.SelectStaged {
+		added, err := gates.StagedAdded(ctx, root)
+		if err != nil {
+			return scope, err
+		}
+		scope.Added, scope.AddedKnown = added, true
+	}
+	return scope, nil
 }
 
 func (a *app) printCheck(rep *gates.Report, nfiles int, format string) error {

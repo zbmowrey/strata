@@ -188,11 +188,11 @@ func TestPreEditAdvisoryDisabled(t *testing.T) {
 }
 
 func fakeGates(blocking int, hash string) Gates {
-	return func(_ context.Context, _ *config.Instance, stage string, _ []string) (GateResult, error) {
+	return func(_ context.Context, _ *config.Instance, req GateRequest) (GateResult, error) {
 		if blocking == 0 {
 			return GateResult{}, nil
 		}
-		return GateResult{Blocking: blocking, Hash: hash, Report: "strata gates ✗ " + stage + " findings\nFix these, then continue.\n"}, nil
+		return GateResult{Blocking: blocking, Hash: hash, Report: "strata gates ✗ " + req.Stage + " findings\nFix these, then continue.\n"}, nil
 	}
 }
 
@@ -319,10 +319,10 @@ func TestFailOpen(t *testing.T) {
 		{"outside instance", "stop", `{"cwd":"` + t.TempDir() + `"}`, Env{}, ""},
 		{"no cwd", "stop", `{}`, Env{}, ""},
 		{"unknown event", "nope", `{"cwd":"` + root + `"}`, Env{}, "unknown hook event"},
-		{"gate error", "stop", `{"cwd":"` + root + `"}`, Env{Gates: func(context.Context, *config.Instance, string, []string) (GateResult, error) {
+		{"gate error", "stop", `{"cwd":"` + root + `"}`, Env{Gates: func(context.Context, *config.Instance, GateRequest) (GateResult, error) {
 			return GateResult{}, errors.New("tool missing")
 		}}, "tool missing (fail-open)"},
-		{"panic", "stop", `{"cwd":"` + root + `"}`, Env{Gates: func(context.Context, *config.Instance, string, []string) (GateResult, error) {
+		{"panic", "stop", `{"cwd":"` + root + `"}`, Env{Gates: func(context.Context, *config.Instance, GateRequest) (GateResult, error) {
 			panic("kaboom")
 		}}, "internal error: kaboom"},
 		{"root override", "stop", `{}`, Env{Root: root}, ""},
@@ -436,9 +436,9 @@ func TestRecordedPayloadsGolden(t *testing.T) {
 		t.Run(c.file, func(t *testing.T) {
 			t.Parallel()
 			root := fixture(t)
-			gates := func(_ context.Context, _ *config.Instance, stage string, paths []string) (GateResult, error) {
-				if stage == "edit" && len(paths) == 1 && strings.HasSuffix(paths[0], ".go") {
-					return GateResult{Blocking: 1, Hash: "h", Report: "strata gates ✗ 1 blocking finding (edit stage)\n" + paths[0] + "\n  1:1   go-lint/x   example\nFix these, then continue.\n"}, nil
+			gates := func(_ context.Context, _ *config.Instance, req GateRequest) (GateResult, error) {
+				if req.Stage == "edit" && len(req.Paths) == 1 && strings.HasSuffix(req.Paths[0], ".go") {
+					return GateResult{Blocking: 1, Hash: "h", Report: "strata gates ✗ 1 blocking finding (edit stage)\n" + req.Paths[0] + "\n  1:1   go-lint/x   example\nFix these, then continue.\n"}, nil
 				}
 				return GateResult{}, nil
 			}

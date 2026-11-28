@@ -48,9 +48,10 @@ type Runner struct {
 // Request selects what to run.
 type Request struct {
 	Stage string
-	Files []string // repo-relative slash paths
-	Gates []string // optional gate-id filter
-	Fix   bool     // run fix-mode gates' cmd (else their check_cmd, if any)
+	Files []string   // repo-relative slash paths
+	Gates []string   // optional gate-id filter
+	Scope lint.Scope // whose work strata-lint's write-time rules cover
+	Fix   bool       // run fix-mode gates' cmd (else their check_cmd, if any)
 }
 
 // GateResult is one gate's outcome.
@@ -180,7 +181,7 @@ func (r *Runner) runGate(ctx context.Context, g *Gate, req Request) GateResult {
 			fs[i].Docs = g.Docs
 		}
 	}
-	fs, res.Baselined = r.baseline(g, files, fs)
+	fs, res.Baselined = r.baseline(g, req.Stage, files, fs)
 	res.Findings = fs
 	for _, f := range fs {
 		if g.blocks(f) {
@@ -195,12 +196,13 @@ func (r *Runner) runGate(ctx context.Context, g *Gate, req Request) GateResult {
 	return res
 }
 
-// builtin runs a built-in gate.
-func (r *Runner) builtin(g *Gate, files []string) (string, []finding.Finding) {
+// builtin runs a built-in gate. strata-lint runs its write-time rules at
+// the request's stage over the request's scope (docs/spec/14 §2).
+func (r *Runner) builtin(g *Gate, req Request, files []string) (string, []finding.Finding) {
 	if g.Builtin == BuiltinSuppressions {
 		return StatusPass, CheckSuppressions(r.Inst.Root, files)
 	}
-	rep, err := lint.Run(r.Inst, lint.Options{Paths: files})
+	rep, err := lint.Run(r.Inst, lint.Options{Paths: files, Stage: req.Stage, Scope: req.Scope})
 	if err != nil {
 		return StatusError, []finding.Finding{{Rule: ruleCrashed, Severity: finding.Error, Message: err.Error()}}
 	}
@@ -225,7 +227,7 @@ func (g *Gate) command(req Request) []string {
 // execute dispatches builtins, fix commands, cache lookups and tool runs.
 func (r *Runner) execute(ctx context.Context, g *Gate, req Request, files []string) (string, []finding.Finding) {
 	if g.Builtin != "" {
-		return r.builtin(g, files)
+		return r.builtin(g, req, files)
 	}
 	cmd := g.command(req)
 	if cmd == nil {
@@ -347,7 +349,10 @@ func realPath(p string) string {
 }
 
 // baseline separates baselined findings and ratchets the baseline down.
-func (r *Runner) baseline(g *Gate, files []string, fs []finding.Finding) ([]finding.Finding, int) {
+// The edit stage never shrinks a baseline: it runs cheaper variants
+// (edit_cmd, strata-lint without its stop-stage rules) that report a
+// subset of the findings, so a missing finding there is not a fixed one.
+func (r *Runner) baseline(g *Gate, stage string, files []string, fs []finding.Finding) ([]finding.Finding, int) {
 	if g.Baseline == "" {
 		return fs, 0
 	}
@@ -361,7 +366,7 @@ func (r *Runner) baseline(g *Gate, files []string, fs []finding.Finding) ([]find
 	// Shrink only on an otherwise clean run. Baselined findings that vanish while new
 	// ones appear usually mean the tool's environment degraded (a missing virtualenv
 	// turns pyright's type errors into import errors), not that the debt was paid.
-	if r.Ratchet && len(fresh) == 0 && b.shrink(stale) {
+	if r.Ratchet && stage != StageEdit && len(fresh) == 0 && b.shrink(stale) {
 		if err := b.Save(bpath); err != nil {
 			fresh = append(fresh, finding.Finding{Gate: g.ID, Rule: "baseline", Severity: finding.Warning, File: g.Baseline, Message: err.Error()})
 		}

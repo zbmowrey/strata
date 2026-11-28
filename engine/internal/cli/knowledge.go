@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -41,13 +43,25 @@ func (a *app) printPaths(paths ...string) error {
 	return nil
 }
 
+// printWithHubs regenerates the hubs the changed paths affect (docs/spec/14
+// §5) and prints every changed path, hubs included, sorted.
+func (a *app) printWithHubs(ctx context.Context, st *knowledge.Store, changed []string) error {
+	written, err := st.RefreshHubs(ctx, changed)
+	if err != nil {
+		return err
+	}
+	all := append(slices.Clone(changed), written...)
+	slices.Sort(all)
+	return a.printPaths(slices.Compact(all)...)
+}
+
 func newShardCmd(a *app) *cobra.Command {
 	var in knowledge.NewShardInput
 	cmd := &cobra.Command{
 		Use:   "shard <domain>/<topic>/<id>",
 		Short: "Scaffold a shard (one idea per shard)",
 		Args:  cobra.ExactArgs(1),
-		RunE: func(_ *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			st, err := a.store()
 			if err != nil {
 				return err
@@ -55,6 +69,11 @@ func newShardCmd(a *app) *cobra.Command {
 			in.Path = args[0]
 			rel, err := st.NewShard(in)
 			if err != nil {
+				return err
+			}
+			// The hubs follow in the same call (docs/spec/14 §5); stdout stays
+			// the scaffolded path alone (09 §3).
+			if _, err := st.RefreshHubs(cmd.Context(), []string{rel}); err != nil {
 				return err
 			}
 			return a.printPaths(rel)
@@ -130,7 +149,7 @@ func newMvCmd(a *app) *cobra.Command {
 		Use:   "mv <old-id> <new-id>",
 		Short: "Rename a shard id, rewriting every inbound link (old id becomes an alias)",
 		Args:  cobra.ExactArgs(2),
-		RunE: func(_ *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			st, err := a.store()
 			if err != nil {
 				return err
@@ -139,7 +158,7 @@ func newMvCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return a.printPaths(changed...)
+			return a.printWithHubs(cmd.Context(), st, changed)
 		},
 	}
 }
@@ -149,7 +168,7 @@ func newSupersedeCmd(a *app) *cobra.Command {
 		Use:   "supersede <old-id> <new-id>",
 		Short: "Mark old as superseded by new (linked both ways)",
 		Args:  cobra.ExactArgs(2),
-		RunE: func(_ *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			st, err := a.store()
 			if err != nil {
 				return err
@@ -158,7 +177,7 @@ func newSupersedeCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return a.printPaths(changed...)
+			return a.printWithHubs(cmd.Context(), st, changed)
 		},
 	}
 }
@@ -168,7 +187,7 @@ func newArchiveCmd(a *app) *cobra.Command {
 		Use:   "archive <id>…",
 		Short: "Move shards to knowledge/_archive/ (ids and links keep working)",
 		Args:  cobra.MinimumNArgs(1),
-		RunE: func(_ *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			st, err := a.store()
 			if err != nil {
 				return err
@@ -177,7 +196,7 @@ func newArchiveCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return a.printPaths(moved...)
+			return a.printWithHubs(cmd.Context(), st, moved)
 		},
 	}
 }

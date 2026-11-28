@@ -95,10 +95,10 @@ No `UserPromptSubmit` hook is installed (no auto-injection; D-006).
 
 ## 4. Hook behaviors
 
-All hook adapters: read JSON from stdin (fields such as `session_id`, `cwd`, `hook_event_name`, `tool_name`, `tool_input`, `tool_response`, `stop_hook_active` — verify current names); never crash (any internal error → exit 0 with a one-line stderr warning, except where blocking is the intended outcome); write a `hook` telemetry event with duration; keep per-session state in `.strata/session/<session_id>.json`.
+All hook adapters: read JSON from stdin (fields such as `session_id`, `cwd`, `hook_event_name`, `tool_name`, `tool_input`, `tool_response`, `stop_hook_active` — verify current names); never crash (any internal error → exit 0 with a one-line stderr warning, except where blocking is the intended outcome); write a `hook` telemetry event with duration; keep per-session state in `.strata/session/<session_id>.json`. That state holds the session's **own-work set** (`knowledge`: the knowledge markdown paths it wrote, generated hubs excluded), which scopes the write-time rules at `stop` ([06](06-gates.md) §2.2, [14](14-write-time-knowledge.md) §2).
 
 ### 4.1 `session-start`
-Refresh the index; run `garden --auto` if enabled; take the garden decision ([07](07-gardener.md) §9.5: report a live run, resume a lost one, or launch on due debt when `[garden] auto_launch = "on"`; launching forks and never waits); then print (stdout → added to context), ≤ 25 lines:
+Create the session's state (`started`), so that from here on the state is the authoritative own-work record (an empty set means the session wrote no knowledge); refresh the index; run `garden --auto` if enabled; take the garden decision ([07](07-gardener.md) §9.5: report a live run, resume a lost one, or launch on due debt when `[garden] auto_launch = "on"`; launching forks and never waits); then print (stdout → added to context), ≤ 25 lines:
 ```
 strata ▸ 1,204 shards · 37 scripts · 9 playbooks · index fresh (12 ms)
 Active projects:
@@ -113,14 +113,15 @@ garden ▸ launched (opus, inbox oldest 6d) — strata garden status
 2. **Advisory (non-blocking, configurable `[hooks] pre_edit_context = true`):** the first time in a session a given path is edited, if `strata context <path>` has hits, emit ≤ 3 lines (`ℹ strata: 2 shards apply to this file: pytest-fixture-teardown — …`). Never repeated for the same path in a session. This is the only automatic retrieval Strata performs, and it is cheap, narrow, and switchable (D-006).
 
 ### 4.3 `post-edit`
-Run `edit`-stage gates on the touched file(s) ([06](06-gates.md) §2): fix-mode gates first, then checks. Blocking findings → exit 2 with the formatted findings on stderr (Claude receives them and must fix). Clean → exit 0 silently. Markdown in `knowledge/` → `strata lint` on that file (schema, size, links) is part of this stage.
+Run `edit`-stage gates on the touched file(s) ([06](06-gates.md) §2): fix-mode gates first, then checks. Blocking findings → exit 2 with the formatted findings on stderr (Claude receives them and must fix). Clean → exit 0 silently. Markdown in `knowledge/` → `strata lint` on that file (schema, size, links) is part of this stage; completeness never blocks an edit (`shard/placeholder` is a warning here, D-034). A knowledge markdown path outside `_hubs/` joins the own-work set.
 
 ### 4.4 `post-bash`
-Record a `bash` telemetry event (program name + normalized hash only; [01](01-architecture.md) §8). Also records `strata run`/`strata search` usage counts for protocol evals. Silent.
+Record a `bash` telemetry event (program name + normalized hash only; [01](01-architecture.md) §8). Also records `strata run`/`strata search` usage counts for protocol evals. After `strata new|capture|mv|supersede|archive`, the knowledge markdown paths the command printed on stdout (one per line, the mutating-command contract; hubs excluded) join the own-work set. Silent.
 
 ### 4.5 `stop`
-1. Run `stop`-stage gates on changed files (cached results reused). Blocking findings → block with findings (bounded by the loop guard).
-2. **Knowledge nudge** (`[hooks] stop_nudge = "once"|"off"`, default `once`): if gates are clean and this session made code changes or had gate failures or a `correction`-like event, *and* no `capture`/`project log` occurred this session, block **once** with: "Knowledge checkpoint: capture anything non-obvious you learned (strata capture …) and update the project handoff if this is multi-session work — or reply that there is nothing to capture." Never fires twice per session. This is the soft side of D-008: one nudge, trivially satisfiable.
+1. If the own-work set holds a path that can change a hub (knowledge markdown outside `_hubs/`, `_inbox/`, `_questions/`, `_private/`), regenerate the hubs ([14](14-write-time-knowledge.md) §5; a failure is reported on stderr and the gates still run).
+2. Run `stop`-stage gates on changed files (cached results reused), with the own-work set as `strata-lint`'s scope ([06](06-gates.md) §2.2). Blocking findings → block with findings (bounded by the loop guard).
+3. **Knowledge nudge** (`[hooks] stop_nudge = "once"|"off"`, default `once`): if gates are clean and this session made code changes or had gate failures or a `correction`-like event, *and* no `capture`/`project log` occurred this session, block **once** with: "Knowledge checkpoint: capture anything non-obvious you learned (strata capture …) and update the project handoff if this is multi-session work — or reply that there is nothing to capture." Never fires twice per session. This is the soft side of D-008: one nudge, trivially satisfiable.
 
 ### 4.6 `pre-compact`
 Print a reminder (advisory) to update `handoff.md` for active projects; include the last 5 `log.md` entry headlines so the post-compaction context retains the thread.

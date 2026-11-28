@@ -13,8 +13,8 @@ func init() { hookGates = runHookGates }
 
 // runHookGates adapts gates.RunStage to the hook contract: edit runs on the
 // touched files, stop on the changed files; fix-mode gates apply first.
-func runHookGates(ctx context.Context, inst *config.Instance, stage string, paths []string) (hooks.GateResult, error) {
-	files := paths
+func runHookGates(ctx context.Context, inst *config.Instance, req hooks.GateRequest) (hooks.GateResult, error) {
+	stage, files := req.Stage, req.Paths
 	if files == nil {
 		var err error
 		if files, err = gates.Files(ctx, inst.Root, gates.SelectChanged, nil); err != nil {
@@ -24,7 +24,7 @@ func runHookGates(ctx context.Context, inst *config.Instance, stage string, path
 	if len(files) == 0 {
 		return hooks.GateResult{}, nil
 	}
-	rep, err := gates.RunStage(ctx, inst, stage, files, gates.StageOptions{Now: time.Now, Fix: true})
+	rep, err := gates.RunStage(ctx, inst, stage, files, gates.StageOptions{Now: time.Now, Fix: true, Scope: req.Scope})
 	if err != nil {
 		return hooks.GateResult{}, err
 	}

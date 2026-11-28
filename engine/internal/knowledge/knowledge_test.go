@@ -323,3 +323,46 @@ func TestSlugifyCutsAtWordBreak(t *testing.T) {
 		}
 	}
 }
+
+func TestRefreshHubsOnlyForShardChanges(t *testing.T) {
+	t.Parallel()
+	s, dir := newStore(t)
+	ctx := context.Background()
+	for _, paths := range [][]string{nil, {"knowledge/_inbox/x.md", "knowledge/_questions/q.md", "knowledge/_hubs/hub-api.md", "knowledge/_private/a/b/c.md"}, {"scripts/x/y/script.yaml", "knowledge/a/b/pic.png"}} {
+		written, err := s.RefreshHubs(ctx, paths)
+		if err != nil || written != nil {
+			t.Fatalf("%v: wrote %v (%v)", paths, written, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "knowledge", "_hubs")); !os.IsNotExist(err) {
+		t.Fatal("hubs written for non-shard paths")
+	}
+	rel, err := s.NewShard(NewShardInput{Path: "api/auth/fresh-claim", Type: "fact", Title: "Fresh", Summary: "A fresh claim."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	written, err := s.RefreshHubs(ctx, []string{rel})
+	if err != nil || !slices.Contains(written, "knowledge/_hubs/hub-api.md") || !slices.Contains(written, "knowledge/_hubs/index.md") {
+		t.Fatalf("wrote %v (%v)", written, err)
+	}
+	if !strings.Contains(read(t, dir, "knowledge/_hubs/hub-api.md"), "[[fresh-claim]] — A fresh claim.") {
+		t.Fatal("new shard missing from its hub")
+	}
+	// The archive tier changes the hubs too (an archived shard leaves them).
+	if _, err := s.Archive([]string{"fresh-claim"}); err != nil {
+		t.Fatal(err)
+	}
+	if written, err = s.RefreshHubs(ctx, []string{"knowledge/_archive/api/auth/fresh-claim.md"}); err != nil || !slices.Contains(written, "knowledge/_hubs/hub-api.md") {
+		t.Fatalf("archive: wrote %v (%v)", written, err)
+	}
+	// The regenerated hubs satisfy hubs/stale.
+	rep, err := lint.Run(s.inst, lint.Options{Stage: lint.StageCI, Paths: []string{"knowledge/_hubs"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range rep.Findings {
+		if f.Rule == lint.RuleHubsStale {
+			t.Errorf("stale after regeneration: %+v", f)
+		}
+	}
+}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/zbmowrey/strata/engine/internal/config"
 	"github.com/zbmowrey/strata/engine/internal/fail"
+	"github.com/zbmowrey/strata/engine/internal/lint"
 	"github.com/zbmowrey/strata/engine/internal/telemetry"
 )
 
@@ -25,9 +26,15 @@ type GateResult struct {
 	Blocking int
 }
 
-// Gates runs a gate stage over paths (nil = the stage's default targets,
-// e.g. changed files for stop). Wired by the CLI to internal/gates.
-type Gates func(ctx context.Context, inst *config.Instance, stage string, paths []string) (GateResult, error)
+// GateRequest is one gate-stage run a hook asks for.
+type GateRequest struct {
+	Stage string
+	Paths []string   // nil = the stage's default targets (changed files for stop)
+	Scope lint.Scope // own work for strata-lint's write-time rules (docs/spec/14 §2)
+}
+
+// Gates runs a gate stage. Wired by the CLI to internal/gates.
+type Gates func(ctx context.Context, inst *config.Instance, req GateRequest) (GateResult, error)
 
 // GardenAuto runs the deterministic gardener's safe subset at session start
 // for the paths the index refresh found changed.
