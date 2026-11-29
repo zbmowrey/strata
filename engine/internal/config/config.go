@@ -70,6 +70,27 @@ type Search struct {
 	KindBoost    map[string]float64 `toml:"kind_boost"`
 	Synonyms     string             `toml:"synonyms"`
 	DefaultLimit int                `toml:"default_limit"`
+	// PhraseSynonyms matches multi-word synonym phrases (up to 4 consecutive
+	// query tokens) against synonym groups, not single tokens only.
+	PhraseSynonyms bool `toml:"phrase_synonyms"`
+	// RelaxGateDF limits the any-term fallback to documents holding at least
+	// one rare term (df ≤ this fraction of documents) while still scoring
+	// every term. 0 = off. Cuts the fallback's cost on large corpora.
+	RelaxGateDF float64 `toml:"relax_gate_df"`
+	// TagDrive plans searches with a small tag filter (≤ 100 documents) from
+	// the tag index, probing FTS per tagged document instead of matching the
+	// whole corpus. Results unchanged.
+	TagDrive bool `toml:"tag_drive"`
+	// SkipCounts avoids count queries whose answer is already known: the
+	// relaxed fallback's total (never used) and any total the scored query
+	// already enumerated (fewer rows than the candidate pool). Results unchanged.
+	SkipCounts bool `toml:"skip_counts"`
+	// FuzzyRanked, when a query word has no index hit, picks typo candidates
+	// by trigram bm25 over the missing words instead of the first rows in
+	// rowid order, which a common suffix fills at scale, and scores their
+	// similarity on the missing words only. The typo stage then runs only
+	// for a missing word, so results do not depend on index build history.
+	FuzzyRanked bool `toml:"fuzzy_ranked"`
 }
 
 // Scripts holds scriptorium settings.

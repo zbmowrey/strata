@@ -74,15 +74,25 @@ func (d *doctor) gitHook() []Check {
 	return []Check{{Name: checkGitHook, Status: OK, Message: "pre-commit runs strata check --staged"}}
 }
 
+// indexFix is the remedy for a damaged index: the index is disposable and
+// doctor --fix rebuilds it from the markdown.
+const indexFix = "strata doctor --fix (rebuilds the index from the markdown)"
+
 func (d *doctor) indexHealth() []Check {
 	ix, st, err := index.Open(d.ctx, d.inst, index.Options{})
 	if err != nil {
-		return []Check{{Name: "index", Status: Fail, Message: err.Error(), Fix: "strata reindex"}}
+		return []Check{{Name: "index", Status: Fail, Message: err.Error(), Fix: indexFix}}
 	}
 	defer func() { _ = ix.Close() }()
 	var res string
 	if err := ix.DB().QueryRowContext(d.ctx, "PRAGMA quick_check").Scan(&res); err != nil || res != "ok" {
-		return []Check{{Name: "index", Status: Fail, Message: fmt.Sprintf("quick_check: %s %v", res, err), Fix: "strata reindex"}}
+		c := Check{Name: "index", Status: Fail, Message: fmt.Sprintf("quick_check: %s %v", res, err), Fix: indexFix}
+		if d.opt.Fix {
+			if rst, rerr := ix.Rebuild(d.ctx); rerr == nil {
+				c.Fixed, c.Message = true, c.Message+" — rebuilt "+plural(rst.Files, "file")
+			}
+		}
+		return []Check{c}
 	}
 	return []Check{{Name: "index", Status: OK, Message: plural(st.Files, "file") + " indexed"}}
 }

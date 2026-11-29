@@ -118,6 +118,9 @@ func (s *Searcher) Search(ctx context.Context, req Request) (*Result, error) {
 		// Exclusions apply to every candidate source (lexical, exact, fuzzy).
 		w.add("d.rowid NOT IN (SELECT rowid FROM docs_fts WHERE docs_fts MATCH ?)", neg)
 	}
+	if err := s.planDrive(ctx, w); err != nil {
+		return nil, err
+	}
 	cands, total, err := s.collect(ctx, req, w)
 	if err != nil {
 		return nil, err
@@ -156,7 +159,7 @@ type candidate struct {
 // collect gathers exact, lexical and fuzzy candidates keyed by rowid.
 func (s *Searcher) collect(ctx context.Context, req Request, w *where) (map[int64]*candidate, int, error) {
 	cands := map[int64]*candidate{}
-	expr, orig, _ := ftsExpr(req.Query, req.Synonyms)
+	expr, orig := s.expressions(&req)
 	total, err := s.lexical(ctx, expr, w, cands)
 	if err != nil {
 		return nil, 0, err
@@ -174,7 +177,7 @@ func (s *Searcher) collect(ctx context.Context, req Request, w *where) (map[int6
 	if err := s.exact(ctx, req.Query, w, cands); err != nil {
 		return nil, 0, err
 	}
-	if expr != "" && (len(cands) < req.Limit || s.anyTokenMissing(ctx, req.Query)) {
+	if expr != "" && s.wantFuzzy(ctx, req, len(cands)) {
 		if err := s.fuzzy(ctx, req.Query, w, cands); err != nil {
 			return nil, 0, err
 		}
@@ -182,24 +185,68 @@ func (s *Searcher) collect(ctx context.Context, req Request, w *where) (map[int6
 	return cands, total, nil
 }
 
+// wantFuzzy decides whether the typo stage runs. By default it runs when the
+// strict and relaxed stages found fewer than the limit, or a word has no
+// index hit. With FuzzyRanked it runs only for a missing word: the
+// short-result case then fills from bm25-ordered lexical hits instead of
+// near-name matches read in rowid order, so results no longer depend on how
+// the index was built (know R-16 S-4).
+func (s *Searcher) wantFuzzy(ctx context.Context, req Request, n int) bool {
+	if s.cfg.FuzzyRanked {
+		return s.anyTokenMissing(ctx, req.Query)
+	}
+	return n < req.Limit || s.anyTokenMissing(ctx, req.Query)
+}
+
+// expressions applies the query rewrites (phrase synonyms) to req and
+// returns the expanded and original FTS expressions (with tag constraints).
+func (s *Searcher) expressions(req *Request) (expr, orig string) {
+	if s.cfg.PhraseSynonyms && len(req.Synonyms) > 0 {
+		req.Query = mergePhrases(req.Query, req.Synonyms)
+	}
+	expr, orig, _ = ftsExpr(req.Query, req.Synonyms)
+	return expr, orig
+}
+
 // lexical runs the BM25 query (or, with no positive terms, a filter-only
 // listing) and returns the total match count.
 func (s *Searcher) lexical(ctx context.Context, expr string, w *where, cands map[int64]*candidate) (int, error) {
-	weights := s.weights()
-	args := append([]any{}, w.args...)
-	var q, count string
-	switch {
-	case expr != "":
-		q = "SELECT d.rowid, bm25(docs_fts, " + weights + ") AS s FROM docs_fts JOIN docs d ON d.rowid = docs_fts.rowid WHERE docs_fts MATCH ? AND " + w.SQL() + " ORDER BY s, d.id LIMIT " + strconv.Itoa(CandidatePool)
-		count = "SELECT count(*) FROM docs_fts JOIN docs d ON d.rowid = docs_fts.rowid WHERE docs_fts MATCH ? AND " + w.SQL()
-		args = append([]any{expr}, args...)
-	default:
-		q = "SELECT d.rowid, 0 FROM docs d WHERE " + w.SQL() + " ORDER BY d.updated DESC, d.id LIMIT " + strconv.Itoa(CandidatePool)
-		count = "SELECT count(*) FROM docs d WHERE " + w.SQL()
+	q, count, args := lexicalSQL(expr, w, s.weights())
+	before := len(cands)
+	if err := s.scoreInto(ctx, q, args, cands); err != nil {
+		return 0, err
 	}
+	if n := len(cands) - before; s.cfg.SkipCounts && n < CandidatePool {
+		// The scored query is the count query with a LIMIT it did not reach.
+		return n, nil
+	}
+	var total int
+	if err := s.db().QueryRowContext(ctx, count, args...).Scan(&total); err != nil {
+		return 0, fmt.Errorf("search count: %w", err)
+	}
+	return total, nil
+}
+
+// lexicalSQL builds the scored candidate query, the count query and their
+// shared arguments.
+func lexicalSQL(expr string, w *where, weights string) (q, count string, args []any) {
+	args = append([]any{}, w.args...)
+	if expr == "" {
+		q = "SELECT d.rowid, 0 FROM docs d WHERE " + w.SQL() + " ORDER BY d.updated DESC, d.id LIMIT " + strconv.Itoa(CandidatePool)
+		return q, "SELECT count(*) FROM docs d WHERE " + w.SQL(), args
+	}
+	from, join, fargs := w.from("docs_fts")
+	q = "SELECT d.rowid, bm25(docs_fts, " + weights + ") AS s FROM " + from + " WHERE " + join + "docs_fts MATCH ? AND " + w.SQL() + " ORDER BY s, d.id LIMIT " + strconv.Itoa(CandidatePool)
+	count = "SELECT count(*) FROM " + from + " WHERE " + join + "docs_fts MATCH ? AND " + w.SQL()
+	return q, count, append(append(fargs, expr), args...)
+}
+
+// scoreInto runs a scored candidate query into cands, normalizing each bm25
+// by the best one.
+func (s *Searcher) scoreInto(ctx context.Context, q string, args []any, cands map[int64]*candidate) error {
 	rows, err := s.db().QueryContext(ctx, q, args...)
 	if err != nil {
-		return 0, fmt.Errorf("search: %w", err)
+		return fmt.Errorf("search: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 	best := 0.0
@@ -208,25 +255,21 @@ func (s *Searcher) lexical(ctx context.Context, expr string, w *where, cands map
 		var id int64
 		var score float64
 		if err := rows.Scan(&id, &score); err != nil {
-			return 0, fmt.Errorf("search: %w", err)
+			return fmt.Errorf("search: %w", err)
 		}
 		cands[id] = &candidate{bm25: score, norm: 1}
 		order = append(order, id)
 		best = math.Min(best, score)
 	}
 	if err := rows.Err(); err != nil {
-		return 0, fmt.Errorf("search: %w", err)
+		return fmt.Errorf("search: %w", err)
 	}
 	if best < 0 {
 		for _, id := range order {
 			cands[id].norm = cands[id].bm25 / best
 		}
 	}
-	var total int
-	if err := s.db().QueryRowContext(ctx, count, args...).Scan(&total); err != nil {
-		return 0, fmt.Errorf("search count: %w", err)
-	}
-	return total, nil
+	return nil
 }
 
 func (s *Searcher) weights() string {

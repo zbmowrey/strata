@@ -120,6 +120,11 @@ default_limit = 10
 weights = { title = 10, aliases = 8, summary = 5, tags = 4, headings = 3, body = 1 }
 kind_boost = { shard = 1.0, playbook = 1.0, script = 1.0, hub = 0.6, project = 0.9, inbox = 0.8, question = 0.7 }
 synonyms = ".strata/synonyms.txt"
+phrase_synonyms = false   # match multi-word synonym phrases (≤4 query tokens), not single tokens only
+relax_gate_df = 0         # >0: the any-term fallback only scores docs holding a term with df ≤ this fraction (all terms still scored); 0.01 cut p95 at 100k from 129 to 20 ms
+tag_drive = false         # true: a tag filter with ≤ 100 docs drives the plan (FTS probed per tagged doc); results identical; tag-filtered p95 at 100k 208 → 42 ms
+skip_counts = false       # true: skip count queries whose answer is known (relaxed total; totals below the candidate pool); results identical; 100k p95 35 → 31 ms
+fuzzy_ranked = false      # true: when a query word has no index hit, pick typo candidates by trigram bm25 over the missing words (not the first rows in rowid order) and score similarity on those words only; the typo stage then runs only for a missing word, so results do not depend on index build history; at 100k typo-id recall@1 0 → 0.79, typo-name 0.01 → 0.78
 
 [scripts]
 default_runtime = "go"

@@ -155,7 +155,11 @@ func (a *app) execSearch(ctx context.Context, raw string, q search.Query, f sear
 		res, err := search.Fleet(ctx, inst, ix, req)
 		return res, inst, err
 	}
-	res, err := search.New(ix).Search(ctx, req)
+	var res *search.Result
+	healed, err := ix.Healed(ctx, func() (e error) { res, e = search.New(ix).Search(ctx, req); return e })
+	if healed {
+		a.warnf("index was corrupt; rebuilt it from the markdown")
+	}
 	return res, inst, err
 }
 
