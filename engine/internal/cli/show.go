@@ -89,7 +89,11 @@ func (a *app) runShow(ctx context.Context, req search.ShowRequest, format string
 	if req.Today.IsZero() {
 		req.Today = a.now()
 	}
-	res, err := search.New(ix).Show(ctx, inst.Root, req)
+	var res *search.ShowResult
+	healed, err := ix.Healed(ctx, func() (e error) { res, e = search.New(ix).Show(ctx, inst.Root, req); return e })
+	if healed {
+		a.warnf("index was corrupt; rebuilt it from the markdown")
+	}
 	if err != nil {
 		return err
 	}
