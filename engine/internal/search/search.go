@@ -177,12 +177,25 @@ func (s *Searcher) collect(ctx context.Context, req Request, w *where) (map[int6
 	if err := s.exact(ctx, req.Query, w, cands); err != nil {
 		return nil, 0, err
 	}
-	if expr != "" && (len(cands) < req.Limit || s.anyTokenMissing(ctx, req.Query)) {
+	if expr != "" && s.wantFuzzy(ctx, req, len(cands)) {
 		if err := s.fuzzy(ctx, req.Query, w, cands); err != nil {
 			return nil, 0, err
 		}
 	}
 	return cands, total, nil
+}
+
+// wantFuzzy decides whether the typo stage runs. By default it runs when the
+// strict and relaxed stages found fewer than the limit, or a word has no
+// index hit. With FuzzyRanked it runs only for a missing word: the
+// short-result case then fills from bm25-ordered lexical hits instead of
+// near-name matches read in rowid order, so results no longer depend on how
+// the index was built (know R-16 S-4).
+func (s *Searcher) wantFuzzy(ctx context.Context, req Request, n int) bool {
+	if s.cfg.FuzzyRanked {
+		return s.anyTokenMissing(ctx, req.Query)
+	}
+	return n < req.Limit || s.anyTokenMissing(ctx, req.Query)
 }
 
 // expressions applies the query rewrites (phrase synonyms) to req and

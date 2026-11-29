@@ -92,8 +92,8 @@ type Search struct {
 	// FuzzyRanked, when a query word has no index hit, picks typo candidates
 	// by trigram bm25 over the missing words instead of the first rows in
 	// rowid order, which a common suffix fills at scale, and scores their
-	// similarity on the missing words only. Queries without a missing word
-	// are unchanged.
+	// similarity on the missing words only. The typo stage then runs only
+	// for a missing word, so results do not depend on index build history.
 	FuzzyRanked bool `toml:"fuzzy_ranked"`
 }
 

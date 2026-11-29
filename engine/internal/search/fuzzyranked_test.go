@@ -56,3 +56,16 @@ func TestFuzzyRankedScoresMissingWordOnly(t *testing.T) {
 		t.Fatalf("hits %v, want flaky-test-quarantine first", ids(res.Hits))
 	}
 }
+
+// TestFuzzyRankedSkipsTypoStageWithoutMissingWord checks that a short result
+// set is not padded with near-name matches when every word is spelled right.
+func TestFuzzyRankedSkipsTypoStageWithoutMissingWord(t *testing.T) {
+	t.Parallel()
+	_, ix := openFixture(t)
+	s := New(ix)
+	s.cfg.FuzzyRanked = true
+	req := Request{Limit: 10}
+	if s.wantFuzzy(context.Background(), req, 0) {
+		t.Fatal("no query words: the typo stage must not run")
+	}
+}

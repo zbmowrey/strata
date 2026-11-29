@@ -124,7 +124,7 @@ phrase_synonyms = false   # match multi-word synonym phrases (≤4 query tokens)
 relax_gate_df = 0         # >0: the any-term fallback only scores docs holding a term with df ≤ this fraction (all terms still scored); 0.01 cut p95 at 100k from 129 to 20 ms
 tag_drive = false         # true: a tag filter with ≤ 100 docs drives the plan (FTS probed per tagged doc); results identical; tag-filtered p95 at 100k 208 → 42 ms
 skip_counts = false       # true: skip count queries whose answer is known (relaxed total; totals below the candidate pool); results identical; 100k p95 35 → 31 ms
-fuzzy_ranked = false      # true: when a query word has no index hit, pick typo candidates by trigram bm25 over the missing words (not the first rows in rowid order) and score similarity on those words only; at 100k typo-id recall@1 0 → 0.79, typo-name 0.01 → 0.78
+fuzzy_ranked = false      # true: when a query word has no index hit, pick typo candidates by trigram bm25 over the missing words (not the first rows in rowid order) and score similarity on those words only; the typo stage then runs only for a missing word, so results do not depend on index build history; at 100k typo-id recall@1 0 → 0.79, typo-name 0.01 → 0.78
 
 [scripts]
 default_runtime = "go"
