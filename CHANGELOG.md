@@ -6,6 +6,15 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.1.14] - 2026-11-29
+
+### Fixed
+
+- **`strata embed status` and `doctor` reported 0 vectors after 0.1.13.** They counted vectors
+  under the bare model id instead of the recipe id that 0.1.13 stores (`bge-small-en-v1.5/doc256`).
+  Search was unaffected. `embed.VectorModelID` now names the stored id, and the tests now use
+  it instead of the bare id that hid the bug.
+
 ## [0.1.13] - 2026-11-29
 
 ### Changed

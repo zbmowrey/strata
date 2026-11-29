@@ -117,7 +117,7 @@ func vectorCounts(ctx context.Context, inst *config.Instance) (have, eligible in
 		return 0, 0, err
 	}
 	defer func() { _ = ix.Close() }()
-	return ix.VectorCounts(ctx, embed.ModelID)
+	return ix.VectorCounts(ctx, embed.VectorModelID)
 }
 
 func (a *app) printEmbedStatus(st embedStatus) error {

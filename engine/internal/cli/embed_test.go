@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/zbmowrey/strata/engine/internal/embed"
 	"github.com/zbmowrey/strata/engine/internal/fail"
 	"github.com/zbmowrey/strata/engine/internal/testutil"
 )
@@ -84,7 +85,7 @@ func TestSearchDenseAutoWithoutModel(t *testing.T) {
 // withFakeModel swaps the model loader for a deterministic embedder.
 func withFakeModel(t *testing.T) *testutil.FakeEmbedder {
 	t.Helper()
-	fake := &testutil.FakeEmbedder{Model: "bge-small-en-v1.5"}
+	fake := &testutil.FakeEmbedder{Model: embed.VectorModelID} // what a loaded model stores
 	prev := openDenseModel
 	openDenseModel = func() (denseModel, error) { return fake, nil }
 	t.Cleanup(func() { openDenseModel = prev })

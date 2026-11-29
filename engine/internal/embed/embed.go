@@ -24,6 +24,9 @@ const (
 	// DocRecipe is appended to the model id stored with vectors, so vectors
 	// built with a different document recipe are re-embedded, never mixed.
 	DocRecipe = "/doc256"
+	// VectorModelID is the model id stored with vectors in the index: the
+	// pinned model plus the document recipe (what Load(dir, ModelID) reports).
+	VectorModelID = ModelID + DocRecipe
 )
 
 // Embedder turns text into unit-length vectors.
