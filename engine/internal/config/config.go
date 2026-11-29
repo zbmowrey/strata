@@ -70,6 +70,10 @@ type Search struct {
 	KindBoost    map[string]float64 `toml:"kind_boost"`
 	Synonyms     string             `toml:"synonyms"`
 	DefaultLimit int                `toml:"default_limit"`
+	// RelaxGateDF limits the any-term fallback to documents holding at least
+	// one rare term (df ≤ this fraction of documents) while still scoring
+	// every term. 0 = off. Cuts the fallback's cost on large corpora.
+	RelaxGateDF float64 `toml:"relax_gate_df"`
 }
 
 // Scripts holds scriptorium settings.
