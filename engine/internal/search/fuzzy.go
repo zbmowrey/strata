@@ -25,6 +25,25 @@ func fuzzyTokens(q Query) []string {
 	return out
 }
 
+// missingWords returns the words of tokens (split like names) that have no
+// FTS hit: the likely misspellings.
+func (s *Searcher) missingWords(ctx context.Context, tokens []string) []string {
+	var out []string
+	for _, tok := range tokens {
+		for _, word := range strings.FieldsFunc(tok, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+			ft := ftsTerm(Term{Text: word})
+			if len([]rune(word)) < 3 || ft == "" || slices.Contains(out, word) {
+				continue
+			}
+			var one int
+			if err := s.db().QueryRowContext(ctx, "SELECT 1 FROM docs_fts WHERE docs_fts MATCH ? LIMIT 1", ft).Scan(&one); err != nil {
+				out = append(out, word)
+			}
+		}
+	}
+	return out
+}
+
 // anyTokenMissing reports whether some positive token has no FTS hit.
 func (s *Searcher) anyTokenMissing(ctx context.Context, q Query) bool {
 	for _, g := range q.Positive() {
@@ -78,9 +97,14 @@ func similarity(tokens, names []string) float64 {
 // fuzzyCandidates returns docs whose names share trigrams with the tokens,
 // scored by similarity (≥ threshold), honoring the where clause.
 func (s *Searcher) fuzzyCandidates(ctx context.Context, tokens []string, w *where, threshold float64) (map[int64]float64, map[int64]string, error) {
+	return s.fuzzyQuery(ctx, tokens, tokens, w, threshold, false)
+}
+
+// trigramMatch ORs the distinct trigrams of words into an FTS5 expression.
+func trigramMatch(words []string) string {
 	var tris []string
 	seen := map[string]bool{}
-	for _, tok := range tokens {
+	for _, tok := range words {
 		for t := range trigrams(tok) {
 			if !seen[t] {
 				seen[t] = true
@@ -88,14 +112,34 @@ func (s *Searcher) fuzzyCandidates(ctx context.Context, tokens []string, w *wher
 			}
 		}
 	}
-	if len(tris) == 0 {
+	slices.Sort(tris)
+	return strings.Join(tris, " OR ")
+}
+
+// fuzzySQL selects candidate names. Unranked, it reads the first
+// fuzzyRowLimit trigram matches in rowid order. Ranked, it reads the
+// fuzzyRowLimit best by bm25 over trigrams, so rare trigrams (a misspelled
+// name's) outweigh common ones (a shared "-datastore" suffix); the where
+// clause then applies to those (know R-26 O9).
+func fuzzySQL(w *where, ranked bool) (string, []any) {
+	cols := `SELECT d.rowid, d.id, d.title, coalesce((SELECT group_concat(alias, ' ') FROM aliases a WHERE a.doc = d.rowid), '')`
+	lim := strconv.Itoa(fuzzyRowLimit)
+	if ranked {
+		return cols + ` FROM (SELECT rowid AS r FROM names_tri WHERE names_tri MATCH ? ORDER BY rank LIMIT ` + lim + `) x
+		JOIN docs d ON d.rowid = x.r WHERE ` + w.SQL(), nil
+	}
+	from, join, fargs := w.from("names_tri")
+	return cols + ` FROM ` + from + ` WHERE ` + join + `names_tri MATCH ? AND ` + w.SQL() + ` LIMIT ` + lim, fargs
+}
+
+// fuzzyQuery scores names sharing trigrams with sel against tokens.
+func (s *Searcher) fuzzyQuery(ctx context.Context, tokens, sel []string, w *where, threshold float64, ranked bool) (map[int64]float64, map[int64]string, error) {
+	match := trigramMatch(sel)
+	if match == "" {
 		return nil, nil, nil
 	}
-	slices.Sort(tris)
-	from, join, fargs := w.from("names_tri")
-	q := `SELECT d.rowid, d.id, d.title, coalesce((SELECT group_concat(alias, ' ') FROM aliases a WHERE a.doc = d.rowid), '')
-		FROM ` + from + ` WHERE ` + join + `names_tri MATCH ? AND ` + w.SQL() + ` LIMIT ` + strconv.Itoa(fuzzyRowLimit)
-	rows, err := s.db().QueryContext(ctx, q, append(append(fargs, strings.Join(tris, " OR ")), w.args...)...)
+	q, fargs := fuzzySQL(w, ranked)
+	rows, err := s.db().QueryContext(ctx, q, append(append(fargs, match), w.args...)...)
 	if err != nil {
 		return nil, nil, fmt.Errorf("search fuzzy: %w", err)
 	}
@@ -119,7 +163,17 @@ func (s *Searcher) fuzzyCandidates(ctx context.Context, tokens []string, w *wher
 
 // fuzzy merges trigram matches into the candidate set.
 func (s *Searcher) fuzzy(ctx context.Context, q Query, w *where, cands map[int64]*candidate) error {
-	sims, _, err := s.fuzzyCandidates(ctx, fuzzyTokens(q), w, fuzzyMinSim)
+	tokens := fuzzyTokens(q)
+	sel, ranked := tokens, false
+	if s.cfg.FuzzyRanked {
+		if miss := s.missingWords(ctx, tokens); len(miss) > 0 {
+			sel, ranked = miss, true
+		}
+	}
+	// Known limit: a short word with two letters swapped can share no trigram
+	// with its target. An all-token fallback cost p95 31 -> 107 ms at 100k
+	// for no measured recall gain, so there is none (know R-26 O9).
+	sims, _, err := s.fuzzyQuery(ctx, tokens, sel, w, fuzzyMinSim, ranked)
 	if err != nil {
 		return err
 	}

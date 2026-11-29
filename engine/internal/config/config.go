@@ -89,6 +89,11 @@ type Search struct {
 	// relaxed fallback's total (never used) and any total the scored query
 	// already enumerated (fewer rows than the candidate pool). Results unchanged.
 	SkipCounts bool `toml:"skip_counts"`
+	// FuzzyRanked, when a query word has no index hit, picks typo candidates
+	// by trigram bm25 over the missing words instead of the first rows in
+	// rowid order, which a common suffix fills at scale. Queries without a
+	// missing word are unchanged.
+	FuzzyRanked bool `toml:"fuzzy_ranked"`
 }
 
 // Scripts holds scriptorium settings.
