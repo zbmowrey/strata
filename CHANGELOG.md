@@ -6,6 +6,16 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.1.11] - 2026-11-29
+
+### Fixed
+
+- **`relax_gate_df` no longer breaks small corpora.** On a small corpus, the fraction gave a df limit
+  of one or two documents. That kept only relaxed candidates holding a near-unique term: on a
+  ~100-document knowledge base, answer success fell from 0.97 to 0.45. The gate now engages only
+  when its limit is at least 50 documents. Large-corpus behaviour is unchanged: 0.01 gives a
+  limit of 100 at 10k documents.
+
 ## [0.1.10] - 2026-11-29
 
 ### Added

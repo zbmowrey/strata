@@ -75,7 +75,8 @@ type Search struct {
 	PhraseSynonyms bool `toml:"phrase_synonyms"`
 	// RelaxGateDF limits the any-term fallback to documents holding at least
 	// one rare term (df ≤ this fraction of documents) while still scoring
-	// every term. 0 = off. Cuts the fallback's cost on large corpora.
+	// every term. 0 = off. Cuts the fallback's cost on large corpora; it engages
+	// only when the fraction gives a df limit of at least 50 documents.
 	RelaxGateDF float64 `toml:"relax_gate_df"`
 	// TagDrive plans searches with a small tag filter (≤ 100 documents) from
 	// the tag index, probing FTS per tagged document instead of matching the

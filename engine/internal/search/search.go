@@ -88,6 +88,8 @@ type Result struct {
 type Searcher struct {
 	ix  *index.Index
 	cfg config.Search
+	// gateMinDF overrides relaxGateMinDF when > 0 (tests on small fixtures).
+	gateMinDF int
 }
 
 // New returns a Searcher over ix.
