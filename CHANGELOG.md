@@ -30,6 +30,10 @@ Claude Code plugin are versioned together.
 
 - Index schema version 2 (the `vectors` table). The first run after upgrading rebuilds the index.
 
+### Security
+
+- Go toolchain 1.27.3 → 1.27.4 for GO-2026-6859 (net/http, standard library), flagged by govulncheck.
+
 ## [0.1.11] - 2026-11-29
 
 ### Fixed
