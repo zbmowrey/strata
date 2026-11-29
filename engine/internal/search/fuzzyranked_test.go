@@ -43,3 +43,16 @@ func TestFuzzySQLRanked(t *testing.T) {
 		t.Fatalf("unranked fuzzy SQL changed: %s %v", q, args)
 	}
 }
+
+// TestFuzzyRankedScoresMissingWordOnly checks that a correctly spelled word
+// in a typo query does not pull a wrong name above the misspelled target.
+func TestFuzzyRankedScoresMissingWordOnly(t *testing.T) {
+	t.Parallel()
+	_, ix := openFixture(t)
+	s := New(ix)
+	s.cfg.FuzzyRanked = true
+	res := query(t, s, "quarnatine flaky", 5)
+	if len(res.Hits) == 0 || res.Hits[0].ID != "flaky-test-quarantine" {
+		t.Fatalf("hits %v, want flaky-test-quarantine first", ids(res.Hits))
+	}
+}

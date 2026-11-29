@@ -91,8 +91,9 @@ type Search struct {
 	SkipCounts bool `toml:"skip_counts"`
 	// FuzzyRanked, when a query word has no index hit, picks typo candidates
 	// by trigram bm25 over the missing words instead of the first rows in
-	// rowid order, which a common suffix fills at scale. Queries without a
-	// missing word are unchanged.
+	// rowid order, which a common suffix fills at scale, and scores their
+	// similarity on the missing words only. Queries without a missing word
+	// are unchanged.
 	FuzzyRanked bool `toml:"fuzzy_ranked"`
 }
 
