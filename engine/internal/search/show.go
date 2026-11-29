@@ -115,13 +115,13 @@ func (s *Searcher) Show(ctx context.Context, root string, req ShowRequest) (*Sho
 			return nil, err
 		}
 	}
-	finish(res, req, s.cfg.ShowSummary)
+	finish(res, req)
 	return res, nil
 }
 
 // finish marks expiry, applies the output mode (brief for linked documents
 // when LinkedBrief) and enforces the token budget.
-func finish(res *ShowResult, req ShowRequest, showSummary bool) {
+func finish(res *ShowResult, req ShowRequest) {
 	if req.Today.IsZero() {
 		req.Today = time.Now()
 	}
@@ -134,9 +134,6 @@ func finish(res *ShowResult, req ShowRequest, showSummary bool) {
 			applyMode(d, ShowBrief)
 		} else {
 			applyMode(d, req.Mode)
-			if req.Mode == ShowFull && showSummary {
-				withSummary(d)
-			}
 		}
 	}
 	applyBudget(res, req.Budget)
@@ -270,15 +267,6 @@ func (d *ShownDoc) slice(section string) error {
 		}
 	}
 	return ErrNoSection
-}
-
-// withSummary puts the summary above a full body that does not already
-// contain it. The summary is often the densest statement of the claim; a full
-// show used to omit it (know R-26 real-corpus check).
-func withSummary(d *ShownDoc) {
-	if sum := strings.TrimSpace(d.Summary); sum != "" && !strings.Contains(d.Content, sum) {
-		d.Content = sum + "\n\n" + d.Content
-	}
 }
 
 func applyMode(d *ShownDoc, mode ShowMode) {

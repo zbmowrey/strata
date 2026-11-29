@@ -95,9 +95,6 @@ type Search struct {
 	// similarity on the missing words only. The typo stage then runs only
 	// for a missing word, so results do not depend on index build history.
 	FuzzyRanked bool `toml:"fuzzy_ranked"`
-	// ShowSummary prints a document's summary above its body in a full show
-	// (it used to appear only in brief and listings).
-	ShowSummary bool `toml:"show_summary"`
 }
 
 // Scripts holds scriptorium settings.
