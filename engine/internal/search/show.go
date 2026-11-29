@@ -33,7 +33,11 @@ type ShowRequest struct {
 	Links  int // BFS depth 0-2
 	Budget int // tokens (bytes/4); 0 = unlimited
 	Mode   ShowMode
-	Today  time.Time // for the expired marker; zero = now
+	// LinkedBrief renders appended linked documents as brief (summary and
+	// first paragraph) while requested documents keep Mode: the 1-hop answer
+	// without paying for every neighbor's full body.
+	LinkedBrief bool
+	Today       time.Time // for the expired marker; zero = now
 }
 
 // ShownDoc is one document in a show response.
@@ -111,6 +115,13 @@ func (s *Searcher) Show(ctx context.Context, root string, req ShowRequest) (*Sho
 			return nil, err
 		}
 	}
+	finish(res, req)
+	return res, nil
+}
+
+// finish marks expiry, applies the output mode (brief for linked documents
+// when LinkedBrief) and enforces the token budget.
+func finish(res *ShowResult, req ShowRequest) {
 	if req.Today.IsZero() {
 		req.Today = time.Now()
 	}
@@ -119,10 +130,13 @@ func (s *Searcher) Show(ctx context.Context, root string, req ShowRequest) (*Sho
 		if v, ok := d.Meta["expires"].(string); ok {
 			d.Expires, d.Expired = v, Expired(v, req.Today)
 		}
-		applyMode(d, req.Mode)
+		if d.Linked && req.LinkedBrief {
+			applyMode(d, ShowBrief)
+		} else {
+			applyMode(d, req.Mode)
+		}
 	}
 	applyBudget(res, req.Budget)
-	return res, nil
 }
 
 func (s *Searcher) appendLinked(ctx context.Context, root string, depth int, printed []string, res *ShowResult) error {

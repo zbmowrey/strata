@@ -17,9 +17,9 @@ func init() { register(newShowCmd) }
 
 func newShowCmd(a *app) *cobra.Command {
 	var (
-		stdin             bool
-		links, budget     int
-		meta, body, brief bool
+		stdin                          bool
+		links, budget                  int
+		meta, body, brief, linkedBrief bool
 	)
 	cmd := &cobra.Command{
 		Use:   "show <id[#section]>…",
@@ -48,7 +48,7 @@ func newShowCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return a.runShow(cmd.Context(), search.ShowRequest{IDs: ids, Links: links, Budget: budget, Mode: mode}, format)
+			return a.runShow(cmd.Context(), search.ShowRequest{IDs: ids, Links: links, Budget: budget, Mode: mode, LinkedBrief: linkedBrief}, format)
 		},
 	}
 	f := cmd.Flags()
@@ -58,6 +58,7 @@ func newShowCmd(a *app) *cobra.Command {
 	f.BoolVar(&meta, "meta", false, "frontmatter only")
 	f.BoolVar(&body, "body", false, "body only")
 	f.BoolVar(&brief, "brief", false, "title, summary and first paragraph")
+	f.BoolVar(&linkedBrief, "linked-brief", false, "with --links: render linked documents brief, requested ones in full")
 	return cmd
 }
 
