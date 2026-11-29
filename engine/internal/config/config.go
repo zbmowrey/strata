@@ -70,6 +70,9 @@ type Search struct {
 	KindBoost    map[string]float64 `toml:"kind_boost"`
 	Synonyms     string             `toml:"synonyms"`
 	DefaultLimit int                `toml:"default_limit"`
+	// PhraseSynonyms matches multi-word synonym phrases (up to 4 consecutive
+	// query tokens) against synonym groups, not single tokens only.
+	PhraseSynonyms bool `toml:"phrase_synonyms"`
 }
 
 // Scripts holds scriptorium settings.

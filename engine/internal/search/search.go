@@ -156,6 +156,9 @@ type candidate struct {
 // collect gathers exact, lexical and fuzzy candidates keyed by rowid.
 func (s *Searcher) collect(ctx context.Context, req Request, w *where) (map[int64]*candidate, int, error) {
 	cands := map[int64]*candidate{}
+	if s.cfg.PhraseSynonyms && len(req.Synonyms) > 0 {
+		req.Query = mergePhrases(req.Query, req.Synonyms)
+	}
 	expr, orig, _ := ftsExpr(req.Query, req.Synonyms)
 	total, err := s.lexical(ctx, expr, w, cands)
 	if err != nil {
