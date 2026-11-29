@@ -121,6 +121,7 @@ weights = { title = 10, aliases = 8, summary = 5, tags = 4, headings = 3, body =
 kind_boost = { shard = 1.0, playbook = 1.0, script = 1.0, hub = 0.6, project = 0.9, inbox = 0.8, question = 0.7 }
 synonyms = ".strata/synonyms.txt"
 phrase_synonyms = false   # match multi-word synonym phrases (≤4 query tokens), not single tokens only
+relax_gate_df = 0         # >0: the any-term fallback only scores docs holding a term with df ≤ this fraction (all terms still scored); 0.01 cut p95 at 100k from 129 to 20 ms
 
 [scripts]
 default_runtime = "go"

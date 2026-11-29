@@ -2,6 +2,7 @@ package search
 
 import (
 	"context"
+	"fmt"
 	"strings"
 )
 
@@ -69,6 +70,13 @@ func relaxedAlts(g Group, syn Synonyms) []string {
 // more terms; relaxed candidates are discounted below strict ones.
 func (s *Searcher) relax(ctx context.Context, req Request, w *where, cands map[int64]*candidate) error {
 	expr := relaxedExpr(req.Query, req.Synonyms)
+	if s.cfg.RelaxGateDF > 0 && expr != "" {
+		gated, err := s.gateRare(ctx, req.Query, req.Synonyms, expr)
+		if err != nil {
+			return err
+		}
+		expr = gated
+	}
 	if expr == "" {
 		return nil
 	}
@@ -83,4 +91,38 @@ func (s *Searcher) relax(ctx context.Context, req Request, w *where, cands map[i
 		}
 	}
 	return nil
+}
+
+// gateRare restricts the any-term query to documents containing at least one
+// rare term (df ≤ RelaxGateDF of all documents) while keeping every term in
+// the expression, so bm25 still scores the common ones: (rare…) AND (all…).
+// With no rare term the expression is unchanged (R-16 O4).
+func (s *Searcher) gateRare(ctx context.Context, q Query, syn Synonyms, full string) (string, error) {
+	var n int
+	if err := s.db().QueryRowContext(ctx, "SELECT count(*) FROM docs").Scan(&n); err != nil {
+		return full, fmt.Errorf("search relax: %w", err)
+	}
+	limit := int(s.cfg.RelaxGateDF * float64(n))
+	if limit < 1 {
+		return full, nil
+	}
+	var rare []string
+	for _, g := range q.Groups {
+		if g.Neg {
+			continue
+		}
+		for _, alt := range relaxedAlts(g, syn) {
+			var c int
+			if err := s.db().QueryRowContext(ctx, "SELECT count(*) FROM (SELECT 1 FROM docs_fts WHERE docs_fts MATCH ? LIMIT ?)", alt, limit+1).Scan(&c); err != nil {
+				return full, fmt.Errorf("search relax df: %w", err)
+			}
+			if c <= limit {
+				rare = append(rare, alt)
+			}
+		}
+	}
+	if len(rare) == 0 {
+		return full, nil
+	}
+	return "(" + strings.Join(rare, " OR ") + ") AND (" + full + ")", nil
 }

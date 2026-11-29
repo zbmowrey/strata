@@ -73,6 +73,10 @@ type Search struct {
 	// PhraseSynonyms matches multi-word synonym phrases (up to 4 consecutive
 	// query tokens) against synonym groups, not single tokens only.
 	PhraseSynonyms bool `toml:"phrase_synonyms"`
+	// RelaxGateDF limits the any-term fallback to documents holding at least
+	// one rare term (df ≤ this fraction of documents) while still scoring
+	// every term. 0 = off. Cuts the fallback's cost on large corpora.
+	RelaxGateDF float64 `toml:"relax_gate_df"`
 }
 
 // Scripts holds scriptorium settings.
