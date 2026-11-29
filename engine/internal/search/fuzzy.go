@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -91,9 +92,10 @@ func (s *Searcher) fuzzyCandidates(ctx context.Context, tokens []string, w *wher
 		return nil, nil, nil
 	}
 	slices.Sort(tris)
+	from, join, fargs := w.from("names_tri")
 	q := `SELECT d.rowid, d.id, d.title, coalesce((SELECT group_concat(alias, ' ') FROM aliases a WHERE a.doc = d.rowid), '')
-		FROM names_tri JOIN docs d ON d.rowid = names_tri.rowid WHERE names_tri MATCH ? AND ` + w.SQL() + ` LIMIT 400`
-	rows, err := s.db().QueryContext(ctx, q, append([]any{strings.Join(tris, " OR ")}, w.args...)...)
+		FROM ` + from + ` WHERE ` + join + `names_tri MATCH ? AND ` + w.SQL() + ` LIMIT ` + strconv.Itoa(tagDriveMax)
+	rows, err := s.db().QueryContext(ctx, q, append(append(fargs, strings.Join(tris, " OR ")), w.args...)...)
 	if err != nil {
 		return nil, nil, fmt.Errorf("search fuzzy: %w", err)
 	}

@@ -28,6 +28,9 @@ type where struct {
 	// statusSet reports whether a status filter was given (disables the
 	// default archived exclusion).
 	statusSet bool
+	// driveTag is the first positive tag filter; planDrive keeps it only when
+	// the tag is small enough to drive the search plan (R-16 O6).
+	driveTag string
 }
 
 func (w *where) add(sql string, args ...any) {
@@ -140,6 +143,8 @@ func (w *where) tag(f Filter) {
 	q := "EXISTS (SELECT 1 FROM tags t WHERE t.doc = d.rowid AND t.tag = ?)"
 	if f.Neg {
 		q = "NOT " + q
+	} else if w.driveTag == "" {
+		w.driveTag = strings.ToLower(f.Value)
 	}
 	w.add(q, strings.ToLower(f.Value))
 }

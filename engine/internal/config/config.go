@@ -78,8 +78,13 @@ type Search struct {
 	// every term. 0 = off. Cuts the fallback's cost on large corpora.
 	RelaxGateDF float64 `toml:"relax_gate_df"`
 	// TagInFTS also matches tag filters inside the FTS query (tags column),
-	// shrinking the scored set for tag-filtered searches. Results unchanged.
+	// shrinking the scored set for tag-filtered searches. The tags phrase also
+	// scores, so ranking can change. Prefer TagDrive.
 	TagInFTS bool `toml:"tag_in_fts"`
+	// TagDrive plans searches with a small tag filter (≤ 400 documents) from
+	// the tag index, probing FTS per tagged document instead of matching the
+	// whole corpus. Results unchanged.
+	TagDrive bool `toml:"tag_drive"`
 }
 
 // Scripts holds scriptorium settings.

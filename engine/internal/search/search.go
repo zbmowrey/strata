@@ -118,6 +118,9 @@ func (s *Searcher) Search(ctx context.Context, req Request) (*Result, error) {
 		// Exclusions apply to every candidate source (lexical, exact, fuzzy).
 		w.add("d.rowid NOT IN (SELECT rowid FROM docs_fts WHERE docs_fts MATCH ?)", neg)
 	}
+	if err := s.planDrive(ctx, w); err != nil {
+		return nil, err
+	}
 	cands, total, err := s.collect(ctx, req, w)
 	if err != nil {
 		return nil, err
@@ -198,7 +201,8 @@ func (s *Searcher) expressions(req *Request) (expr, orig string) {
 // withTagFTS ANDs a tags-column constraint for each positive tag filter onto
 // an FTS expression, so FTS5 intersects posting lists instead of scoring every
 // match and filtering by tag afterwards. The SQL tag filter still applies, so
-// results are unchanged; only the work shrinks (know R-16 O5).
+// the result set is unchanged, but the tags phrase also adds to bm25, so
+// ranking can change (know R-16 O5 measured nDCG +0.04). Prefer TagDrive.
 func withTagFTS(expr string, q Query) string {
 	for _, f := range q.Filters {
 		if f.Key != fTag || f.Neg || f.Value == "" {
@@ -221,9 +225,10 @@ func (s *Searcher) lexical(ctx context.Context, expr string, w *where, cands map
 	var q, count string
 	switch {
 	case expr != "":
-		q = "SELECT d.rowid, bm25(docs_fts, " + weights + ") AS s FROM docs_fts JOIN docs d ON d.rowid = docs_fts.rowid WHERE docs_fts MATCH ? AND " + w.SQL() + " ORDER BY s, d.id LIMIT " + strconv.Itoa(CandidatePool)
-		count = "SELECT count(*) FROM docs_fts JOIN docs d ON d.rowid = docs_fts.rowid WHERE docs_fts MATCH ? AND " + w.SQL()
-		args = append([]any{expr}, args...)
+		from, join, fargs := w.from("docs_fts")
+		q = "SELECT d.rowid, bm25(docs_fts, " + weights + ") AS s FROM " + from + " WHERE " + join + "docs_fts MATCH ? AND " + w.SQL() + " ORDER BY s, d.id LIMIT " + strconv.Itoa(CandidatePool)
+		count = "SELECT count(*) FROM " + from + " WHERE " + join + "docs_fts MATCH ? AND " + w.SQL()
+		args = append(append(fargs, expr), args...)
 	default:
 		q = "SELECT d.rowid, 0 FROM docs d WHERE " + w.SQL() + " ORDER BY d.updated DESC, d.id LIMIT " + strconv.Itoa(CandidatePool)
 		count = "SELECT count(*) FROM docs d WHERE " + w.SQL()
