@@ -75,6 +75,9 @@ Binary: `strata`. All commands run from anywhere inside an instance (repo root d
 ### Claude integration
 `strata hook <session-start\|pre-edit\|post-edit\|post-bash\|stop\|pre-compact> [--subagent]` (reads stdin JSON) · `strata perms sync`.
 
+### Embeddings
+`strata embed install [--from DIR]` (download the pinned model, ~134 MB, sha256-verified, atomic per file, idempotent; the only networked command; `--from` copies a local directory instead) · `embed status` (installed?, path, size, model id, `search.dense`, documents with vectors; `--format json`) · `embed index` (refresh, then embed every shard and inbox item that lacks a vector; search does this on demand) · `embed remove` (delete the model directory). See [embeddings](../embeddings.md).
+
 ### Bench, telemetry
 `strata bench retrieval [--update-baseline]` · `strata bench protocol [--scenario id]… [--model …]` · `strata bench perf` (engine repo) · `strata telemetry stats [--since 30d]` · `strata telemetry prune`.
 
@@ -87,7 +90,7 @@ Binary: `strata`. All commands run from anywhere inside an instance (repo root d
 
 ## 4. `strata doctor` checks
 
-Engine version ≥ `min_version`; plugin installed and version-matched (from Claude Code's `plugins/installed_plugins.json`; a warning, since the hooks enforce without the plugin); hooks present in `.claude/settings.json`; `CLAUDE.md` managed block present and current; required tools present at pinned versions (`tools.toml`); index healthy; git pre-commit hook installed; `.gitignore` managed blocks current; no disabled gates without reasons; shard template overrides (`.strata/templates/shard/<type>.md`: a known type, body only, the type's required sections, at least one `<!-- fill: … -->` marker; reported only when overrides exist); lint summary (counts by severity); open questions; garden lease: live, resumable (expired with commits or salvageable changes → "resumable: strata garden resume"), or debris (expired, nothing to salvage → offer to clear); a `stuck` run is reported with `.strata/garden/last-failure`. `--fix` applies safe fixes (regenerate managed blocks, install missing git hook, clear stale lock) and prints install commands for missing tools (it never installs system tools itself).
+Engine version ≥ `min_version`; plugin installed and version-matched (from Claude Code's `plugins/installed_plugins.json`; a warning, since the hooks enforce without the plugin); hooks present in `.claude/settings.json`; `CLAUDE.md` managed block present and current; required tools present at pinned versions (`tools.toml`); index healthy; git pre-commit hook installed; `.gitignore` managed blocks current; no disabled gates without reasons; shard template overrides (`.strata/templates/shard/<type>.md`: a known type, body only, the type's required sections, at least one `<!-- fill: … -->` marker; reported only when overrides exist); embeddings (`search.dense` off; or with `"auto"`: model missing → `strata embed install`, installed but some documents lack vectors → `strata embed index` (`--fix` embeds them), installed and indexed); lint summary (counts by severity); open questions; garden lease: live, resumable (expired with commits or salvageable changes → "resumable: strata garden resume"), or debris (expired, nothing to salvage → offer to clear); a `stuck` run is reported with `.strata/garden/last-failure`. `--fix` applies safe fixes (regenerate managed blocks, install missing git hook, clear stale lock) and prints install commands for missing tools (it never installs system tools itself).
 
 ## 5. Output conventions
 
@@ -124,6 +127,7 @@ phrase_synonyms = false   # match multi-word synonym phrases (≤4 query tokens)
 relax_gate_df = 0         # >0: the any-term fallback only scores docs holding a term with df ≤ this fraction (all terms still scored); engages only when that limit is ≥ 50 docs; 0.01 cut p95 at 100k from 129 to 20 ms
 tag_drive = false         # true: a tag filter with ≤ 100 docs drives the plan (FTS probed per tagged doc); results identical; tag-filtered p95 at 100k 208 → 42 ms
 skip_counts = false       # true: skip count queries whose answer is known (relaxed total; totals below the candidate pool); results identical; 100k p95 35 → 31 ms
+dense = "off"             # "auto": fuse local embedding similarity with the lexical ranking (rule G5, 03 §4 step 7) when the model is installed (`strata embed install`); "off": lexical only. See docs/embeddings.md
 fuzzy_ranked = false      # true: when a query word has no index hit, pick typo candidates by trigram bm25 over the missing words (not the first rows in rowid order) and score similarity on those words only; the typo stage then runs only for a missing word, so results do not depend on index build history; at 100k typo-id recall@1 0 → 0.79, typo-name 0.01 → 0.78
 
 [scripts]

@@ -6,6 +6,34 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.1.12] - 2026-11-29
+
+### Added
+
+- **Local dense retrieval (opt-in, `[search] dense = "auto"`).** A pure-Go BERT embedder
+  (BAAI/bge-small-en-v1.5; NEON assembly on arm64, no cgo) embeds knowledge shards and inbox items
+  into the index. Search fuses the vector ranking with the lexical one by rule G5: RRF with k = 5,
+  dense weighted 5× when no lexical hit matched every query term. In the know testbed (R-11),
+  no-overlap paraphrase success@5 rose from 0.21 to 0.48 (pre-registered validation set) and from
+  0.08 to 0.52, with no loss on 98 ordinary queries. Filters apply to dense candidates too.
+  `--explain` shows the gate decision, dense rank and cosine. The cost is about 9 ms per search
+  (p50 16 vs 7 ms on the know corpus). When the model is missing, search stays lexical and prints
+  one advisory line. The default stays `"off"` until a measured PR changes it. See
+  `docs/embeddings.md`.
+- **`strata embed install | status | index | remove`.** `install` downloads the pinned model
+  (~134 MB, sha256-verified, atomic, idempotent) into `${XDG_CACHE_HOME:-~/.cache}/strata/models/`.
+  It is strata's only networked command; `--from DIR` installs offline.
+- **`strata doctor` embeddings check:** off, model missing, installed but not indexed (`--fix`
+  embeds the missing documents), or installed and indexed.
+
+### Changed
+
+- Index schema version 2 (the `vectors` table). The first run after upgrading rebuilds the index.
+
+### Security
+
+- Go toolchain 1.27.3 → 1.27.4 for GO-2026-6859 (net/http, standard library), flagged by govulncheck.
+
 ## [0.1.11] - 2026-11-29
 
 ### Fixed

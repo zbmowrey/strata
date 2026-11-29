@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/zbmowrey/strata/engine/internal/embed"
 	"github.com/zbmowrey/strata/engine/internal/fail"
 	"github.com/zbmowrey/strata/engine/internal/testutil"
 )
@@ -24,6 +25,7 @@ func TestMain(m *testing.M) {
 	}
 	fixtureRoot = dir
 	_ = os.Setenv(NowEnv, "2026-11-07")
+	_ = os.Setenv(embed.DirEnv, dir+"-no-model") // never the developer's installed model
 	_ = os.Setenv("COLUMNS", "120")
 	code := m.Run()
 	_ = os.RemoveAll(dir)

@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -155,8 +156,13 @@ func (a *app) execSearch(ctx context.Context, raw string, q search.Query, f sear
 		res, err := search.Fleet(ctx, inst, ix, req)
 		return res, inst, err
 	}
+	s := search.New(ix)
+	if m := a.denseEmbedder(ctx, inst, ix); m != nil {
+		defer func() { _ = m.Close() }()
+		s.WithEmbedder(m)
+	}
 	var res *search.Result
-	healed, err := ix.Healed(ctx, func() (e error) { res, e = search.New(ix).Search(ctx, req); return e })
+	healed, err := ix.Healed(ctx, func() (e error) { res, e = s.Search(ctx, req); return e })
 	if healed {
 		a.warnf("index was corrupt; rebuilt it from the markdown")
 	}
@@ -220,8 +226,41 @@ func hitText(h search.Hit) string {
 	return render.OneLine(text)
 }
 
+func (a *app) printHitExplain(e *search.Explain, dense bool) error {
+	if err := a.printf("    bm25=%.4f norm=%.4f syn=%.2f fuzzy=%.2f × status %.2f × trust %.2f × stale %.2f × kind %.2f exact=%v\n",
+		e.BM25, e.Norm, e.Synonym, e.Fuzzy, e.Status, e.Trust, e.Stale, e.KindMult, e.Exact); err != nil {
+		return err
+	}
+	if !dense {
+		return nil
+	}
+	return a.printf("    lexical rank %s · dense rank %s cosine=%.4f · fused=%.4f\n", rankText(e.LexRank), rankText(e.DenseRank), e.Cosine, e.Fused)
+}
+
+func rankText(r int) string {
+	if r == 0 {
+		return "—"
+	}
+	return strconv.Itoa(r)
+}
+
+// denseExplain describes the G5 gate decision.
+func denseExplain(d *search.Dense) string {
+	why := "a lexical hit matched every query term"
+	if d.Gate == search.GateRelaxed {
+		why = "no lexical hit matched every query term"
+	}
+	return fmt.Sprintf("dense: gate=%s (%s) → RRF k=%d, lexical %g : dense %g · %d lexical + %d dense candidates · %s query %.1f ms",
+		d.Gate, why, d.K, d.LexWeight, d.DenseWeight, d.Lexical, d.Candidates, d.Model, d.EmbedMS)
+}
+
 func (a *app) searchLines(res *search.Result, table, explain bool) error {
 	width := a.width()
+	if explain && res.Dense != nil {
+		if err := a.printf("%s\n", denseExplain(res.Dense)); err != nil {
+			return err
+		}
+	}
 	idW, kindW := 8, 8
 	for _, h := range res.Hits {
 		idW, kindW = max(idW, render.Runes(h.ID)), max(kindW, render.Runes(kindLabel(h)))
@@ -239,9 +278,7 @@ func (a *app) searchLines(res *search.Result, table, explain bool) error {
 			return err
 		}
 		if explain && h.Explain != nil {
-			e := h.Explain
-			if err := a.printf("    bm25=%.4f norm=%.4f syn=%.2f fuzzy=%.2f × status %.2f × trust %.2f × stale %.2f × kind %.2f exact=%v\n",
-				e.BM25, e.Norm, e.Synonym, e.Fuzzy, e.Status, e.Trust, e.Stale, e.KindMult, e.Exact); err != nil {
+			if err := a.printHitExplain(h.Explain, res.Dense != nil); err != nil {
 				return err
 			}
 		}

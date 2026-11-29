@@ -227,6 +227,8 @@ Keep the dependency graph small and audited. Proposed (verify current versions a
 | Hashing | `github.com/zeebo/xxh3` | change detection |
 | Glob | `github.com/bmatcuk/doublestar/v4` | `**` globs for applies_to, gates |
 | Fuzzy | in-house (trigram + Damerau-Levenshtein on ids) | no dependency |
+| Unicode normalization | `golang.org/x/text` | NFD for the embedding tokenizer's accent stripping (D-040) |
+| mmap, sysctl, file locks | `golang.org/x/sys` | memory-maps the embedding weights; P-core count on darwin |
 | Markdown | in-house scanner (frontmatter, headings, wikilinks, code fences) | fuzz-tested; no full CommonMark parser needed |
 | Testing | stdlib `testing`, `github.com/google/go-cmp` | golden files under `testdata/` |
 

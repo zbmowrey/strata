@@ -4,7 +4,8 @@
 package index
 
 // SchemaVersion is stored in PRAGMA user_version; a mismatch rebuilds.
-const SchemaVersion = 1
+// 2: the vectors table (dense retrieval, docs/embeddings.md).
+const SchemaVersion = 2
 
 // FTSColumns is the FTS column order; bm25 weights are passed in this order.
 var FTSColumns = []string{"title", "aliases", "summary", "tags", "headings", "body"}
@@ -39,4 +40,7 @@ var schemaSQL = []string{
 	`CREATE TABLE applies_to (doc INT, glob TEXT)`,
 	`CREATE INDEX applies_doc ON applies_to(doc)`,
 	`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT) WITHOUT ROWID`,
+	// One embedding per document (little-endian float32 × dim), tagged with
+	// the model that produced it; filled only when dense search is enabled.
+	`CREATE TABLE vectors (doc INTEGER PRIMARY KEY, model TEXT NOT NULL, dim INT NOT NULL, vec BLOB NOT NULL)`,
 }

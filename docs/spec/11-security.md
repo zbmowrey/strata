@@ -11,6 +11,7 @@ Strata gives an agent a memory it acts on and scripts it runs. Both are attack a
 | Secret leakage | API keys captured into a shard, committed, or quoted in a garden PR | Never capture secrets (protocol); gitleaks on `knowledge/` at edit/commit/CI; private tier never enters PRs or federation |
 | Over-privileged scripts | A "read-only" script that actually writes or calls the network | Side-effect classes, post-run write check, semgrep heuristics, permissions never allowlist network/destructive |
 | Destructive automation | The gardener deleting knowledge or merging its own PR | Autonomy matrix; archive-not-delete; never merges; worktree isolation |
+| Model supply chain | A tampered or swapped embedding model download | Pinned revision and per-file sha256 in the binary; verify-then-rename; the weights are data (safetensors, no pickle, no code), parsed with bounds and shape checks ([embeddings](../embeddings.md)) |
 | Supply chain | Compromised tool or dependency | Pinned tool versions + checksums; `govulncheck`, `osv-scanner`, `cargo-deny`; minimal engine deps; no `curl \| sh` |
 | Hook abuse / DoS | A slow or failing hook wedging sessions | Hook timeouts; fail-open on internal errors (except intended blocks); loop guard on Stop |
 
@@ -47,7 +48,7 @@ Rules:
 
 ## 5. Engine hygiene
 
-- No network access in the engine except: invoking `gh`/`tea` (forge), `git` (push), and `claude` (protocol evals). No telemetry upload, no update pings.
+- No network access in the engine except: invoking `gh`/`tea` (forge), `git` (push), and `claude` (protocol evals), and `strata embed install`, which the user runs explicitly. That command downloads four pinned files of one model revision from huggingface.co, verifies each against a sha256 compiled into the binary, and renames it into place only on a match (`--from DIR` installs offline). Search and indexing never touch the network. No telemetry upload, no update pings.
 - All file writes atomic; path joins validated to stay inside the instance root (symlink-resolved); no following symlinks out of the root during corpus walks.
 - Hook stdin parsing is strict and size-limited (reject > 10 MB); unknown fields ignored.
 - Releases: reproducible builds (`-trimpath`), checksums, and (when available) build provenance attestation on GitHub releases.

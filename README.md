@@ -9,14 +9,14 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/zbmowrey/strata/badge)](https://scorecard.dev/viewer/?uri=github.com/zbmowrey/strata)
 [![CI](https://github.com/zbmowrey/strata/actions/workflows/ci.yml/badge.svg)](https://github.com/zbmowrey/strata/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.1.11-blue)
+![Version](https://img.shields.io/badge/version-0.1.12-blue)
 ![Go](https://img.shields.io/badge/engine-Go-00ADD8?logo=go&logoColor=white)
 ![Claude Code](https://img.shields.io/badge/Claude%20Code-plugin-D97757)
 
 </div>
 
 > [!NOTE]
-> **Strata 0.1.11** implements the full v1 design in [`docs/spec/`](docs/spec/). The output below is real,
+> **Strata 0.1.12** implements the full v1 design in [`docs/spec/`](docs/spec/). The output below is real,
 > captured from the release build; numbers are from the release benchmarks.
 
 ---
@@ -142,9 +142,9 @@ ci-flake — Eliminate CI flakiness in the integration suite (active, last activ
 
 ```bash
 # 1. Install the engine (Go 1.26+; the module pins its toolchain)
-go install github.com/zbmowrey/strata/engine/cmd/strata@v0.1.11
+go install github.com/zbmowrey/strata/engine/cmd/strata@v0.1.12
 #    …or download a binary for macOS / Linux / Windows from the GitHub release
-#    (gh release download v0.1.11 -R zbmowrey/strata -p 'strata_*_darwin_arm64.tar.gz').
+#    (gh release download v0.1.12 -R zbmowrey/strata -p 'strata_*_darwin_arm64.tar.gz').
 #    The binaries are not notarized: if you download one with a browser on macOS, clear the
 #    quarantine flag before running it: xattr -d com.apple.quarantine ./strata
 #    Releases from v0.1.7 on are signed and carry build provenance. To verify a download:
@@ -256,6 +256,7 @@ works in a separate worktree and opens a pull request for you to review — it n
 | [Claude integration](docs/spec/08-claude-integration.md) · [CLI](docs/spec/09-cli.md) | Protocol, hooks, plugin · command reference |
 | [Evals](docs/spec/10-evals.md) · [Security](docs/spec/11-security.md) | Bench and protocol evals · trust and safety |
 | [Build plan](docs/spec/12-build-plan.md) · [Decisions](docs/spec/13-decisions.md) | Phases · decision log |
+| [Embeddings](docs/embeddings.md) | Opt-in local dense search: what, why, download, removal |
 
 ## Measured (v0.1.0)
 

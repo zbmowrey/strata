@@ -29,6 +29,7 @@ review_after = { fact = "30d" }
 bogus = 1
 [search]
 weights = { title = 20 }
+dense = "auto"
 [hooks]
 stop_nudge = "off"
 [federation]
@@ -47,6 +48,9 @@ x = 1
 	}
 	if cfg.Knowledge.ReviewAfter["fact"].DaysCount() != 30 || cfg.Hooks.StopNudge != "off" || cfg.Federation.Members[0].Name != "api" {
 		t.Errorf("parsed %+v", cfg)
+	}
+	if cfg.Search.Dense != DenseAuto || Default().Search.Dense != DenseOff {
+		t.Errorf("search.dense = %q (default %q)", cfg.Search.Dense, Default().Search.Dense)
 	}
 	if g := cfg.Garden; g.LocalMerge != "ff" || g.WriteTimeSince != "2026-11-28" || g.SupersededGraceDays != 30 || g.AgingDays != 90 {
 		t.Errorf("garden retirement/merge keys: %+v", g)
@@ -68,6 +72,7 @@ func TestParseErrors(t *testing.T) {
 		"[knowledge]\ncold_after = \"soon\"\n",
 		"[search]\ndefault_limit = \"ten\"\n",
 		"[garden]\nlocal_merge = \"rebase\"\n",
+		"[search]\ndense = \"on\"\n",
 		"[garden]\naging_days = 0\n",
 		"[garden]\nsuperseded_grace_days = -1\n",
 		"[garden]\nwrite_time_since = \"last week\"\n",
