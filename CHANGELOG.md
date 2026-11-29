@@ -6,6 +6,8 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-11-28
+
 ### Added
 
 - **Write-time knowledge rules in `strata-lint`** (spec 14, D-034). The session that writes
@@ -304,7 +306,8 @@ First release: the full v1 design in `docs/spec/` (Phases 0–12 of the build pl
 - Retrieval bench (engine repo, 34 queries): MRR 0.944, recall@5 0.956, nDCG@10 0.947.
 - Protocol suite (claude-opus-5-5, 3 runs each): 12/12 scenarios pass (11 at 3/3).
 
-[Unreleased]: https://github.com/zbmowrey/strata/compare/v0.1.7...HEAD
+[Unreleased]: https://github.com/zbmowrey/strata/compare/v0.1.8...HEAD
+[0.1.8]: https://github.com/zbmowrey/strata/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/zbmowrey/strata/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/zbmowrey/strata/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/zbmowrey/strata/compare/v0.1.4...v0.1.5
