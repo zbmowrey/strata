@@ -6,6 +6,17 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.1.9] - 2026-11-28
+
+### Changed
+
+- **Write-time knowledge, dogfooded in this repository** (spec 14, W-5). The 15 pending inbox
+  items were filed with `strata file`: 9 new shards (secrets gate scope, garden worktree
+  environment, resolve-conflict false positives, Python scaffold gaps, baseline pruning, coverage
+  flake, subagent permissions, OpenSSF Scorecard, cosign-installer) and 1 dropped. The legacy
+  `strata-lint` baseline shrinks from 38 to 28 findings. `[garden] write_time_since` is set and
+  `.strata/vocabulary.txt` is seeded (#31).
+
 ## [0.1.8] - 2026-11-28
 
 ### Added
@@ -306,7 +317,8 @@ First release: the full v1 design in `docs/spec/` (Phases 0–12 of the build pl
 - Retrieval bench (engine repo, 34 queries): MRR 0.944, recall@5 0.956, nDCG@10 0.947.
 - Protocol suite (claude-opus-5-5, 3 runs each): 12/12 scenarios pass (11 at 3/3).
 
-[Unreleased]: https://github.com/zbmowrey/strata/compare/v0.1.8...HEAD
+[Unreleased]: https://github.com/zbmowrey/strata/compare/v0.1.9...HEAD
+[0.1.9]: https://github.com/zbmowrey/strata/compare/v0.1.8...v0.1.9
 [0.1.8]: https://github.com/zbmowrey/strata/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/zbmowrey/strata/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/zbmowrey/strata/compare/v0.1.5...v0.1.6
