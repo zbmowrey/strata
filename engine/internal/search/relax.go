@@ -65,6 +65,9 @@ func relaxedAlts(g Group, syn Synonyms) []string {
 	return alts
 }
 
+// relaxGateMinDF is the smallest df limit at which the rare-term gate engages.
+const relaxGateMinDF = 50
+
 // relax adds documents matching any meaningful query term when the strict
 // (all-terms) query found fewer than the limit. BM25 still rewards matching
 // more terms; relaxed candidates are discounted below strict ones.
@@ -102,14 +105,22 @@ func (s *Searcher) relax(ctx context.Context, req Request, w *where, cands map[i
 // gateRare restricts the any-term query to documents containing at least one
 // rare term (df ≤ RelaxGateDF of all documents) while keeping every term in
 // the expression, so bm25 still scores the common ones: (rare…) AND (all…).
-// With no rare term the expression is unchanged (R-16 O4).
+// With no rare term the expression is unchanged (R-16 O4). The gate engages
+// only when its df limit reaches relaxGateMinDF documents: on a small corpus
+// a fractional limit of one or two documents would drop nearly every relaxed
+// candidate (know measured answer success 0.97 -> 0.45 at ~100 docs), and the
+// fallback is cheap there anyway.
 func (s *Searcher) gateRare(ctx context.Context, q Query, syn Synonyms, full string) (string, error) {
 	var n int
 	if err := s.db().QueryRowContext(ctx, "SELECT count(*) FROM docs").Scan(&n); err != nil {
 		return full, fmt.Errorf("search relax: %w", err)
 	}
 	limit := int(s.cfg.RelaxGateDF * float64(n))
-	if limit < 1 {
+	minDF := relaxGateMinDF
+	if s.gateMinDF > 0 {
+		minDF = s.gateMinDF
+	}
+	if limit < minDF {
 		return full, nil
 	}
 	var rare []string
