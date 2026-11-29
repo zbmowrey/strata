@@ -13,6 +13,7 @@ import (
 
 	"github.com/zbmowrey/strata/engine/internal/config"
 	"github.com/zbmowrey/strata/engine/internal/fail"
+	"github.com/zbmowrey/strata/engine/internal/gitenv"
 	"github.com/zbmowrey/strata/engine/internal/knowledge"
 )
 
@@ -255,7 +256,7 @@ func resetInterrupted(ctx context.Context, inst, wt *config.Instance, p *Progres
 func gitRaw(ctx context.Context, dir string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "git", args...) //nolint:gosec // G204: fixed program, engine-built arguments
 	cmd.Dir = dir
-	cmd.Env = cleanGitEnv(os.Environ())
+	cmd.Env = gitenv.Clean(os.Environ())
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()

@@ -14,7 +14,8 @@ tags: [strata, search]
    `--budget 1500` (cap tokens) · `--meta` (frontmatter only).
 3. `strata show <id> --links 1` or `strata related <id>` — the neighborhood.
 4. `strata context <path>…` — knowledge and scripts whose `applies_to` matches files.
-5. Code and the web — then capture what you learned.
+5. Code and the web — then capture what you learned, and file it before you stop
+   (strata-capture skill).
 
 `strata map [domain] --depth 3` shows the shape of the knowledge base.
 
@@ -46,5 +47,6 @@ strata context tests/conftest.py app/db.py
 ```
 
 No results → loosen (drop filters, synonyms, `term*`), then fall back to code. If the
-answer came from outside the knowledge base, `strata capture` it. Prefer scripts over
-improvising: `strata run <id> -- <args>`.
+answer came from outside the knowledge base, `strata capture` it and file it
+(`strata file <item> --into <id>` when a hit above should hold it, else `--new`). Prefer
+scripts over improvising: `strata run <id> -- <args>`.

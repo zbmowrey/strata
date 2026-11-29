@@ -34,12 +34,16 @@ If an operation is repeatable and can be deterministic, find a script first:
   script that reuses scripts/lib/. Nothing fits and it will recur → `strata new script`.
 - Default runtime is Go; any other runtime needs a written justification in script.yaml.
 
-### 3. Capture as you go
+### 3. Capture and file
 When you learn something non-obvious and reusable — a gotcha, a decision and its reason,
 how a thing really works, a correction from the user — capture it immediately:
   strata capture "<what, why, evidence>" [--type gotcha|fact|decision|correction] [--project <slug>]
 Don't capture what the code or git history already says. Never capture secrets.
 When the user corrects you, capture it with --type correction.
+Before you stop, file each capture: `strata file <item> --into <id>` (merged into that
+shard) | `--new <domain>/<topic>/<id>` | `--defer "<why>"` | `--drop "<why>"`. A new shard is a
+template: fill every `<!-- fill: … -->` marker and link it from a related shard. Likely
+duplicates are refused: extend that shard, or pass `--distinct-from <id>` after checking.
 
 ### 4. Correct the record
 If a shard is wrong, fix it in place now: correct the claim, add the evidence to `sources`,
@@ -60,6 +64,8 @@ tried/failed/learned/decided steps (`strata project log <slug> --tried "…"`); 
 shows where active work stands.
 
 ### 7. Leave it better
-Don't hand-edit generated files (hubs, catalogs, managed blocks). `/garden` runs the
-gardener, which consolidates knowledge and opens a PR for review.
+Don't hand-edit generated files (hubs, catalogs, managed blocks). Finishing your own
+knowledge is your job: stop and commit block until it is filed, linked and filled in.
+`/garden` is maintenance (retire expired/superseded shards, re-verify stale ones, reconcile
+duplicates and conflicts across sessions, promote patterns) and opens a PR for review.
 <!-- strata:end -->

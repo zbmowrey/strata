@@ -8,7 +8,10 @@ import (
 
 	"github.com/zbmowrey/strata/engine/internal/config"
 	"github.com/zbmowrey/strata/engine/internal/index"
+	"github.com/zbmowrey/strata/engine/internal/knowledge"
+	"github.com/zbmowrey/strata/engine/internal/lint"
 	"github.com/zbmowrey/strata/engine/internal/search"
+	"github.com/zbmowrey/strata/engine/internal/textsim"
 )
 
 // corpusDir returns a generated 10k corpus, cached across runs under
@@ -99,6 +102,64 @@ func BenchmarkRefresh10(b *testing.B) {
 			}
 		}
 		if _, err := ix.Refresh(context.Background(), false); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// BenchmarkStopHubs is the stop hook's hub regeneration after one own-work
+// shard changed (docs/spec/14 §5: ≤ 300 ms at 10k shards).
+func BenchmarkStopHubs(b *testing.B) {
+	inst, _ := openBench(b)
+	files, err := sampleFiles(inst.Root, 1)
+	if err != nil {
+		b.Fatal(err)
+	}
+	rel, _ := filepath.Rel(inst.Root, files[0])
+	st := knowledge.New(inst, nil, nil)
+	b.ResetTimer()
+	i := 0
+	for b.Loop() {
+		i++
+		if err := appendLine(files[0], "\nbench "+string(rune('a'+i%26))+"\n"); err != nil {
+			b.Fatal(err)
+		}
+		if _, err := st.RefreshHubs(context.Background(), []string{filepath.ToSlash(rel)}); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// BenchmarkStopLint10 is strata-lint's stop stage over ten changed files,
+// write-time rules included (docs/spec/14 §9: stop ≤ 2 s).
+func BenchmarkStopLint10(b *testing.B) {
+	inst, _ := openBench(b)
+	files, err := sampleFiles(inst.Root, 10)
+	if err != nil {
+		b.Fatal(err)
+	}
+	rels := make([]string, len(files))
+	for i, f := range files {
+		r, _ := filepath.Rel(inst.Root, f)
+		rels[i] = filepath.ToSlash(r)
+	}
+	b.ResetTimer()
+	for b.Loop() {
+		if _, err := lint.Run(inst, lint.Options{Paths: rels, Stage: lint.StageStop, Scope: lint.Scope{OwnKnown: true, Own: rels}}); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// BenchmarkNewShardSimilar is `strata new shard`'s similarity check (and
+// `strata file --new`'s) against the whole corpus (docs/spec/14 §4).
+func BenchmarkNewShardSimilar(b *testing.B) {
+	inst, _ := openBench(b)
+	st := knowledge.New(inst, nil, nil)
+	q := textsim.Doc{ID: "bench-new-shard", Title: "Connection pool size for the worker fleet", Body: "Every worker opens a connection pool whose size follows the number of threads it runs."}
+	b.ResetTimer()
+	for b.Loop() {
+		if _, err := st.Similar(q); err != nil {
 			b.Fatal(err)
 		}
 	}

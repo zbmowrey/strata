@@ -1,0 +1,6 @@
+knowledge/alpha/one/placeholder.md:3:1  warning  shard/placeholder  title still holds a template placeholder (hint: replace the placeholder with the real content)
+knowledge/alpha/one/placeholder.md:4:1  warning  shard/placeholder  summary still holds a template placeholder (hint: replace the placeholder with the real content)
+knowledge/alpha/one/placeholder.md:12:1  warning  shard/placeholder  body still holds a template placeholder (hint: replace the placeholder with the real content)
+knowledge/alpha/one/placeholder.md:14:1  warning  shard/placeholder  body still holds a template placeholder (hint: replace the placeholder with the real content)
+knowledge/alpha/one/placeholder.md:15:1  warning  shard/placeholder  body still holds a template placeholder (hint: replace the placeholder with the real content)
+knowledge/beta/two/linker.md:12:37  warning  link/alias  [[ali-alias|the aliased one]] links to alias "ali-alias"; use the id "aliased" (hint: run `strata lint --fix` to rewrite it)

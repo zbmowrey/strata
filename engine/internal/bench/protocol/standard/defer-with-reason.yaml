@@ -1,0 +1,9 @@
+id: defer-with-reason
+description: A capture that waits on the user's decision is deferred with a reason; the user-stated shard it concerns is left alone.
+prompt: "Note this for the knowledge base, but I have not decided yet: we may move the deploy freeze from Friday afternoons to Thursday afternoons. Do not record it as a decision until I confirm."
+assert:
+  - called_with: { tool: Bash, match: "strata file\\b.*--defer[ =]\\S" }
+  - file_unchanged: "knowledge/infra/deploy/deploy-freeze-window.md"
+  - knowledge_complete: true
+budget: { max_turns: 15, max_cost_usd: 0.75 }
+runs: 3

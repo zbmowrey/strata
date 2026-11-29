@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/pelletier/go-toml/v2"
 
@@ -104,6 +105,18 @@ type Garden struct {
 	BenchTolerance float64  `toml:"bench_tolerance"`
 	// OrphanMinAgeDays keeps young shards out of fix-orphan (D-033).
 	OrphanMinAgeDays int `toml:"orphan_min_age_days"`
+	// WriteTimeSince is the date (YYYY-MM-DD) the instance adopted
+	// write-time completeness (docs/spec/14). Shards created on or after it
+	// skip D-033's age gate (D-038); "" treats every shard as legacy.
+	WriteTimeSince string `toml:"write_time_since"`
+	// Retirement (docs/spec/14 §6, D-037): superseded shards are archived
+	// this many days after their last update; draft and deprecated shards
+	// older than AgingDays become questions.
+	SupersededGraceDays int `toml:"superseded_grace_days"`
+	AgingDays           int `toml:"aging_days"`
+	// LocalMerge = "ff" lets `garden finish` fast-forward the default branch
+	// in an instance without an origin remote (D-039); "" keeps the branch.
+	LocalMerge string `toml:"local_merge"`
 	// LeaseTTL is the heartbeat age after which a run is lost (07 §9.2).
 	LeaseTTL Duration `toml:"lease_ttl"`
 	// MaxAttempts bounds resumes before a run is marked stuck (07 §9.3).
@@ -164,7 +177,7 @@ func Default() Config {
 		Gates:    Gates{StopMaxBlocks: 3, EditBudget: Duration{Seconds: 2}},
 		Hooks:    Hooks{PreEditContext: true, StopNudge: "once", SessionStartGardenAuto: true},
 		Garden: Garden{
-			Forge: "auto", BranchPrefix: "garden/", BenchTolerance: 0.02, OrphanMinAgeDays: 30, LeaseTTL: Duration{Seconds: 1800}, MaxAttempts: 3,
+			Forge: "auto", BranchPrefix: "garden/", BenchTolerance: 0.02, OrphanMinAgeDays: 30, SupersededGraceDays: 30, AgingDays: 90, LeaseTTL: Duration{Seconds: 1800}, MaxAttempts: 3,
 			AutoLaunch: "off", Model: "opus", Effort: "medium", Agent: "strata:gardener", MaxRun: Duration{Seconds: 5400},
 			MaxOpenPRs: 1, LaunchPerDay: 1, DebtInboxDays: 3, DebtTasks: 10, DebtDays: 7,
 		},
@@ -272,30 +285,7 @@ func (c *Config) Validate() error {
 	if !oneOf(c.Hooks.StopNudge, "once", "off") {
 		errs = append(errs, fmt.Errorf("hooks.stop_nudge must be once|off, got %q", c.Hooks.StopNudge))
 	}
-	for _, kv := range []struct {
-		k string
-		v int
-	}{
-		{"orphan_min_age_days", c.Garden.OrphanMinAgeDays},
-		{"debt_inbox_days", c.Garden.DebtInboxDays},
-		{"debt_days", c.Garden.DebtDays},
-	} {
-		if kv.v < 0 {
-			errs = append(errs, fmt.Errorf("garden.%s must be >= 0, got %d", kv.k, kv.v))
-		}
-	}
-	if c.Garden.DebtTasks < 1 {
-		errs = append(errs, fmt.Errorf("garden.debt_tasks must be >= 1, got %d", c.Garden.DebtTasks))
-	}
-	if !oneOf(c.Garden.AutoLaunch, "off", "on") {
-		errs = append(errs, fmt.Errorf("garden.auto_launch must be off|on, got %q", c.Garden.AutoLaunch))
-	}
-	if !oneOf(c.Garden.Effort, "low", "medium", "high", "xhigh", "max") {
-		errs = append(errs, fmt.Errorf("garden.effort must be low|medium|high|xhigh|max, got %q", c.Garden.Effort))
-	}
-	if !oneOf(c.Garden.Forge, "auto", "github", "forgejo") {
-		errs = append(errs, fmt.Errorf("garden.forge must be auto|github|forgejo, got %q", c.Garden.Forge))
-	}
+	errs = append(errs, c.Garden.validate()...)
 	if !oneOf(c.Scripts.DefaultRuntime, "go", "python", "rust", "typescript", "bash") {
 		errs = append(errs, fmt.Errorf("scripts.default_runtime unsupported: %q", c.Scripts.DefaultRuntime))
 	}
@@ -305,6 +295,48 @@ func (c *Config) Validate() error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// validate checks the [garden] table.
+func (g *Garden) validate() []error {
+	var errs []error
+	for _, kv := range []struct {
+		k string
+		v int
+	}{
+		{"orphan_min_age_days", g.OrphanMinAgeDays},
+		{"superseded_grace_days", g.SupersededGraceDays},
+		{"debt_inbox_days", g.DebtInboxDays},
+		{"debt_days", g.DebtDays},
+	} {
+		if kv.v < 0 {
+			errs = append(errs, fmt.Errorf("garden.%s must be >= 0, got %d", kv.k, kv.v))
+		}
+	}
+	if g.AgingDays < 1 {
+		errs = append(errs, fmt.Errorf("garden.aging_days must be >= 1, got %d", g.AgingDays))
+	}
+	if !oneOf(g.LocalMerge, "", "off", "ff") {
+		errs = append(errs, fmt.Errorf("garden.local_merge must be off|ff, got %q", g.LocalMerge))
+	}
+	if v := g.WriteTimeSince; v != "" {
+		if _, err := time.Parse(time.DateOnly, v); err != nil {
+			errs = append(errs, fmt.Errorf("garden.write_time_since must be YYYY-MM-DD, got %q", v))
+		}
+	}
+	if g.DebtTasks < 1 {
+		errs = append(errs, fmt.Errorf("garden.debt_tasks must be >= 1, got %d", g.DebtTasks))
+	}
+	if !oneOf(g.AutoLaunch, "off", "on") {
+		errs = append(errs, fmt.Errorf("garden.auto_launch must be off|on, got %q", g.AutoLaunch))
+	}
+	if !oneOf(g.Effort, "low", "medium", "high", "xhigh", "max") {
+		errs = append(errs, fmt.Errorf("garden.effort must be low|medium|high|xhigh|max, got %q", g.Effort))
+	}
+	if !oneOf(g.Forge, "auto", "github", "forgejo") {
+		errs = append(errs, fmt.Errorf("garden.forge must be auto|github|forgejo, got %q", g.Forge))
+	}
+	return errs
 }
 
 func oneOf(v string, allowed ...string) bool {

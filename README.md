@@ -38,8 +38,8 @@ Strata is a drop-in, per-repository operating layer for [Claude Code](https://cl
 | 📜 **Scriptorium** | A catalogued library of deterministic, tested scripts, each with a manifest declaring usage and **side-effect class** (read-only → destructive). Claude runs these before it starts improvising. |
 | 📓 **Projects** | Local-only working memory for multi-session work: plan, an append-only chronicle of what was *tried and failed*, and a handoff note that survives context compaction. |
 | 🛡️ **Gates** | Formatters, strict linters, type checkers, complexity limits, SAST, secret scanning, and tests, run **as Claude edits**. Failures block, and ratcheting baselines let you adopt Strata in a messy repo without being buried in errors. |
-| 🌱 **Gardener** | Autonomous upkeep: files the inbox, merges duplicates, re-verifies stale facts, distills finished projects, and promotes knowledge into scripts and gates. It delivers everything as a PR for you to review. |
-| 🔌 **Plugin** | `/garden`, `/capture`, `/bench`, `/strata resume`, a status line, a side pane, and specialist subagents (gardener, scout, scribe, scriptsmith, verifier). |
+| 🌱 **Gardener** | Autonomous maintenance: retires expired and superseded knowledge, re-verifies stale facts, reconciles duplicates and conflicts across sessions, and promotes knowledge into scripts and gates. Sessions finish their own knowledge; whatever they leave is reported as a *write-time lapse* (target: zero). It delivers everything as a PR for you to review. |
+| 🔌 **Plugin** | `/garden`, `/capture`, `/file`, `/bench`, `/strata resume`, a status line, a side pane, and specialist subagents (gardener, scout, scribe, scriptsmith, verifier). |
 
 ## Why "Strata": knowledge settles in layers
 
@@ -75,7 +75,7 @@ Further down the ladder, four things change at once:
 
 - **Determinism rises.** A hunch becomes a check that gives the same answer every time.
 - **Cost per use falls.** Reading a note spends context and judgment on every use. A gate spends neither.
-- **Enforcement shifts from pull to push.** The upper layers help only when someone looks them up. The lower layers act whether or not anyone remembers them. This is why Strata blocks on code but only nudges on knowledge.
+- **Enforcement shifts from pull to push.** The upper layers help only when someone looks them up. The lower layers act whether or not anyone remembers them. This is why Strata blocks on code, and on knowledge a session wrote but left unfinished, while *what* to capture stays a nudge.
 - **Cost of writing rises, on purpose.** Capturing a note is free. Writing a gate takes real work, so only proven knowledge gets that far.
 
 **The layers stay separate on purpose.** Not everything should harden. A judgment call belongs in a
@@ -88,7 +88,7 @@ every edit, and the check still carries the reason it exists.
 ### The same idea, on other axes
 
 - **Trust strata:** `user-stated > verified > observed > inferred`. Trust shapes ranking and decides what is binding: only user-stated or verified decisions and standards are rules.
-- **Kinds of memory:** projects are *episodic* (what happened on this piece of work), shards are *semantic* (what's true here), and playbooks and scripts are *procedural* (how to do it). When a project finishes, the gardener distills its chronicle into shards, so episodes settle into facts.
+- **Kinds of memory:** projects are *episodic* (what happened on this piece of work), shards are *semantic* (what's true here), and playbooks and scripts are *procedural* (how to do it). When a project finishes, the session that closes it distills its chronicle into shards, so episodes settle into facts.
 - **Truth vs. derived:** markdown in git is the bedrock. The search index, hubs, and catalogs sit on top of it as views that can be rebuilt at any time.
 
 ## The loop
@@ -102,8 +102,8 @@ every edit, and the check still carries the reason it exists.
 - **Retrieve:** search before acting.
 - **Act:** run a script when one exists.
 - **Verify:** gates on every edit.
-- **Capture:** record what was learned, at near-zero friction.
-- **Consolidate and harden:** the gardener's job.
+- **Capture:** record what was learned, at near-zero friction, then file it before the session ends: merged into the shard that owns it, or a new shard filled in from its template and linked from a related one.
+- **Consolidate and harden:** the gardener's maintenance pass: retire, re-verify, reconcile across sessions, promote.
 
 ## A taste
 
@@ -188,11 +188,25 @@ $ strata doctor
 ✓ lint               1 file checked: 0 errors, 0 warnings
 
 $ strata capture --type gotcha "The staging DB rejects connections without sslmode=require; local defaults to disable"
-knowledge/_inbox/20261108-010459-the-staging-db-rejects-connections-witho.md
+knowledge/_inbox/20261108-010459-the-staging-db-rejects-connections-without.md
+file before you stop: strata file knowledge/_inbox/20261108-010459-the-staging-db-rejects-connections-without.md --into <id> | --new <domain>/<topic>/<id> | --defer "<reason>"
 
 $ strata search 'staging database ssl'
 20261108-010459-the-staging-db-rejects-…  inbox/gotcha  0.48  The staging DB rejects connections without sslm…
+
+$ strata file knowledge/_inbox/20261108-010459-the-staging-db-rejects-connections-without.md \
+    --new database/staging/staging-db-requires-ssl --title "Staging DB requires sslmode=require"
+knowledge/_hubs/hub-database.md
+knowledge/_hubs/index.md
+knowledge/database/staging/staging-db-requires-ssl.md
+knowledge/_inbox/20261108-010459-the-staging-db-rejects-connections-without.md
 ```
+
+The capture is the cheap note; `strata file` finishes it. Here it becomes a gotcha shard from its
+template: fill the Symptom / Cause / Fix markers and link it from a related shard. Until then,
+`strata check` and the session's stop hook block on it (in an existing knowledge base, an edit to
+the closest shard and `strata file … --into <id>` is often all it takes). `--defer "<reason>"` hands
+an item to the gardener when it waits on a decision; `--drop "<reason>"` discards it.
 
 `init` detects your languages and writes gates for them (Go, Python, TypeScript, Rust, shell, docs,
 security); `doctor` prints the install command for any missing tool.
@@ -208,9 +222,10 @@ Until you do, Claude Code ignores the permission allowlist in `.claude/settings.
 `strata search` asks for permission. `strata doctor` then also reports the plugin as installed.
 
 Start a session. The hooks `strata init` wrote into `.claude/settings.json` make Claude search
-before it acts, block it on failing gates as it edits, and ask once per session for a knowledge
-checkpoint. Run `/garden` whenever you like: it works in a separate worktree and opens a pull
-request for you to review — it never merges.
+before it acts, block it on failing gates as it edits, keep it from stopping until the knowledge it
+wrote is finished (captures filed, new shards filled in, linked and not duplicates), and ask once
+per session for a knowledge checkpoint. Run `/garden` whenever you like: a maintenance pass that
+works in a separate worktree and opens a pull request for you to review — it never merges.
 
 ## Design principles
 
@@ -248,7 +263,7 @@ request for you to review — it never merges.
 |---|---|
 | Performance, 10k-document corpus (p95) | search 19 ms · show ×10 17 ms · freshness check 11 ms · refresh after 10 edits 35 ms · full rebuild 1.6 s · post-edit hook 8 ms · session-start hook 25 ms · `garden --plan` 2.2 s — all within the [budgets](docs/spec/01-architecture.md) |
 | Retrieval bench (this repository, 34 queries) | MRR 0.944 · recall@5 0.956 · nDCG@10 0.947 |
-| Protocol evals (claude-opus-5-5, 3 headless runs each) | 12 / 12 scenarios pass — searches before reading code, batches `show`, reuses scripts, captures gotchas and corrections, fixes gate failures instead of suppressing them, resumes projects from the handoff, respects user-stated knowledge |
+| Protocol evals (claude-opus-5-5, 3 headless runs each) | 16 / 16 scenarios pass — searches before reading code, batches `show`, reuses scripts, captures gotchas and corrections and files them before stopping, links new shards, defers what waits on a decision, extends instead of duplicating, fixes gate failures instead of suppressing them, resumes projects from the handoff, respects user-stated knowledge (capture and write-time scenarios run 2026-11-28, the rest 2026-11-08) |
 
 Strata is built inside a Strata instance: this repository's own `CLAUDE.md`, hooks, gates and
 knowledge base are the dogfood.

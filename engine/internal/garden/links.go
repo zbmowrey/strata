@@ -7,6 +7,7 @@ import (
 
 	"github.com/zbmowrey/strata/engine/internal/doc"
 	"github.com/zbmowrey/strata/engine/internal/fsutil"
+	"github.com/zbmowrey/strata/engine/internal/index"
 	"github.com/zbmowrey/strata/engine/internal/lint"
 	"github.com/zbmowrey/strata/engine/internal/textsim"
 )
@@ -28,7 +29,7 @@ func (r *run) brokenLinks() error {
 				continue
 			}
 			cands := candidates(l.Dst, names)
-			if len(cands) == 1 && r.opt.Apply && l.Kind == "wikilink" {
+			if len(cands) == 1 && r.opt.Apply && l.Kind == index.LinkWiki {
 				repl[l.Dst] = cands[0]
 				continue
 			}
@@ -52,7 +53,7 @@ type linkName struct {
 func (r *run) linkNames() []linkName {
 	out := make([]linkName, 0, len(r.data.recs))
 	for _, rec := range r.data.recs {
-		if rec.Kind == kindShard || rec.Kind == "playbook" || rec.Kind == "script" {
+		if rec.Kind == kindShard || rec.Kind == kindPlaybook || rec.Kind == "script" {
 			out = append(out, linkName{id: rec.ID, tri: textsim.Trigrams(rec.ID)})
 		}
 	}

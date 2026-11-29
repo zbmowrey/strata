@@ -49,6 +49,7 @@ type Vars struct {
 	MinVersion string
 	Version    string
 	Runtime    string // [scripts] default_runtime, shown in the protocol block
+	Today      string // YYYY-MM-DD: init's [garden] write_time_since
 }
 
 // VarsFor derives template values from a configuration.

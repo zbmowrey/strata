@@ -79,12 +79,17 @@ func TestShardRules(t *testing.T) {
 		"bad verify":           {"verify: { script: check-it, args: [] }", "verify: check-it", RuleType},
 		"bad occurrences":      {"occurrences: 2", "occurrences: -1", RuleType},
 		"short id":             {"id: good-shard", "id: ab", RuleIDFormat},
+		"expires not a date":   {"occurrences: 2", "expires: soon", RuleDate},
+		"expires timestamp":    {"occurrences: 2", "expires: 2027-01-01T10:00:00Z", RuleDate},
 	}
 	for name, tc := range cases {
 		src := strings.Replace(good, tc.from, tc.to, 1)
 		if got := shard(t, src, "d/t/good-shard.md", k, false); !slices.Contains(got, tc.rule) {
 			t.Errorf("%s: want %s, got %v", name, tc.rule, got)
 		}
+	}
+	if got := shard(t, strings.Replace(good, "occurrences: 2", "expires: 2027-03-31", 1), "d/t/good-shard.md", k, false); len(got) != 0 {
+		t.Errorf("expires date: %v", got)
 	}
 	if got := shard(t, strings.Replace(good, "occurrences: 2", "sensitive: true", 1), "_private/d/t/good-shard.md", k, true); len(got) != 0 {
 		t.Errorf("private sensitive: %v", got)
@@ -103,6 +108,16 @@ func TestOtherKinds(t *testing.T) {
 	d, err := parse("---\ntype: fact\ncaptured: 2026-01-01\n---\ntext\n")
 	if got := rules(Inbox("i.md", d, err)); len(got) != 0 {
 		t.Errorf("inbox: %v", got)
+	}
+	for src, want := range map[string][]string{
+		"deferred: waits for the owner\n": nil,
+		"deferred: \"\"\n":                {RuleRequired},
+		"deferred: [a, b]\n":              {RuleRequired, RuleType},
+	} {
+		d, err := parse("---\ntype: fact\ncaptured: 2026-01-01\n" + src + "---\ntext\n")
+		if got := rules(Inbox("i.md", d, err)); !slices.Equal(got, want) {
+			t.Errorf("inbox %q: %v, want %v", src, got, want)
+		}
 	}
 	d, err = parse("---\nid: q-1\nstatus: open\nraised_by: claude\nraised: 2026-01-01\nblocking: [x]\n---\n## Question\nWhy?\n")
 	if got := rules(Question("knowledge/_questions/q-1.md", d, err)); len(got) != 0 {
@@ -205,5 +220,16 @@ func TestSources(t *testing.T) {
 	m, _ := doc.ParseYAML([]byte("sources:\n  - { kind: url, ref: u, at: 2026-01-01 }\n  - text\n"))
 	if s := Sources(m); len(s) != 1 || s[0].Kind != "url" || s[0].At != "2026-01-01" {
 		t.Fatalf("%+v", s)
+	}
+}
+
+func TestDupDocStripsPlaceholders(t *testing.T) {
+	t.Parallel()
+	d := DupDoc("x", "<!-- fill: title -->", "TODO summary", "<!-- fill: the claim,\nover two lines -->\n\n## Fix\nReal text.", nil, []string{"y"})
+	if d.Title != "" || d.Summary != "" || strings.Contains(d.Body, "fill") || !strings.Contains(d.Body, "Real text.") || d.Distinct[0] != "y" {
+		t.Fatalf("%+v", d)
+	}
+	if IsPlaceholder("A real title") {
+		t.Fatal("real title is not a placeholder")
 	}
 }

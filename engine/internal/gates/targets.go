@@ -77,6 +77,16 @@ func Files(ctx context.Context, root string, sel Selection, explicit []string) (
 	return existing(root, paths), nil
 }
 
+// StagedAdded lists the files the index adds (git status A), sorted: the
+// commit stage's newly added files (strata-lint's inbox/unfiled).
+func StagedAdded(ctx context.Context, root string) ([]string, error) {
+	paths, err := git(ctx, root, "diff", "--cached", "--name-only", "-z", "--diff-filter=A")
+	if err != nil {
+		return nil, fail.Wrap(fail.Runtime, "run inside a git repository", err)
+	}
+	return existing(root, paths), nil
+}
+
 func changed(ctx context.Context, root string) ([]string, error) {
 	untracked, err := git(ctx, root, "ls-files", "-z", "--others", "--exclude-standard")
 	if err != nil {

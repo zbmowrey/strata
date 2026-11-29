@@ -2,6 +2,7 @@ package doc
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -254,5 +255,24 @@ func TestLineColClamp(t *testing.T) {
 	d, _ := Parse("x", []byte("a\nbc"))
 	if l, c := d.LineCol(100); l != 2 || c != 3 {
 		t.Errorf("%d:%d", l, c)
+	}
+}
+
+func TestProseLines(t *testing.T) {
+	t.Parallel()
+	d, err := Parse("x.md", []byte("---\nid: x\n---\nfirst `code` line\n```\nfenced\n```\n~~~~\nalso fenced\n~~~~\nlast `unterminated\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	d.ProseLines(func(line int, s string) { got = append(got, fmt.Sprintf("%d:%s", line, s)) })
+	want := []string{"4:first  line", "11:last `unterminated"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("got %q", got)
+	}
+	for in, out := range map[string]string{"a ``b ` c`` d": "a  d", "plain": "plain", "``": "``", "x `y` z `w`": "x  z "} {
+		if got := StripCodeSpans(in); got != out {
+			t.Errorf("StripCodeSpans(%q) = %q, want %q", in, got, out)
+		}
 	}
 }

@@ -24,6 +24,11 @@ func FuzzParse(f *testing.F) {
 				t.Fatalf("bad link %+v", l)
 			}
 		}
+		d.ProseLines(func(line int, _ string) {
+			if line < d.BodyLine {
+				t.Fatalf("prose line %d before the body (%d)", line, d.BodyLine)
+			}
+		})
 		_ = d.FirstParagraph()
 		_, _ = d.Section("x")
 	})

@@ -1,14 +1,18 @@
 {
   "counts": {
+    "aging-deprecated": 1,
+    "aging-draft": 1,
     "apply-answer": 1,
     "archive-cold": 1,
+    "archive-expired": 1,
+    "archive-superseded": 2,
     "bench-grow": 1,
     "deprecated-script-removal": 1,
-    "distill-project": 1,
+    "distill-project": 2,
     "file-inbox": 2,
     "fill-gap": 1,
-    "fix-broken-link": 2,
-    "fix-orphan": 24,
+    "fix-broken-link": 3,
+    "fix-orphan": 26,
     "merge-duplicates": 1,
     "promote": 7,
     "resolve-conflict": 1,
@@ -16,6 +20,14 @@
     "scriptify": 1,
     "split-oversize": 1,
     "stale-project": 1
+  },
+  "classes": {
+    "housekeeping": 4,
+    "lapse": 29,
+    "patterns": 11,
+    "reconciliation": 2,
+    "retirement": 5,
+    "validation": 7
   },
   "generated": "2026-11-07",
   "fixes": [],
@@ -28,6 +40,7 @@
       },
       "id": "file-inbox:20261101-120000-retry-budget",
       "type": "file-inbox",
+      "class": "lapse",
       "risk": "low",
       "suggested_action": "file into a shard (new or merged), then delete the inbox item",
       "targets": [
@@ -42,6 +55,7 @@
       },
       "id": "file-inbox:20261102-093000-helm-diff",
       "type": "file-inbox",
+      "class": "lapse",
       "risk": "low",
       "suggested_action": "file into a shard (new or merged), then delete the inbox item",
       "targets": [
@@ -59,6 +73,7 @@
       },
       "id": "merge-duplicates:pg-connection-pool-size+postgres-connection-pool",
       "type": "merge-duplicates",
+      "class": "reconciliation",
       "risk": "low",
       "suggested_action": "merge into the better-sourced shard; keep the other id as an alias",
       "targets": [
@@ -76,6 +91,7 @@
       },
       "id": "split-oversize:pytest-everything",
       "type": "split-oversize",
+      "class": "lapse",
       "risk": "low",
       "suggested_action": "split into focused shards that link each other; keep the id on the core claim",
       "targets": [
@@ -85,11 +101,13 @@
     {
       "evidence": {
         "domain": "database",
+        "legacy": true,
         "path": "knowledge/database/migrations/alembic-autogenerate-limits.md",
         "topic": "migrations"
       },
       "id": "fix-orphan:alembic-autogenerate-limits",
       "type": "fix-orphan",
+      "class": "lapse",
       "risk": "low",
       "suggested_action": "link it from related shards (See also) or merge it into one",
       "targets": [
@@ -99,11 +117,13 @@
     {
       "evidence": {
         "domain": "infra",
+        "legacy": true,
         "path": "knowledge/infra/observability/alert-routing.md",
         "topic": "observability"
       },
       "id": "fix-orphan:alert-routing",
       "type": "fix-orphan",
+      "class": "lapse",
       "risk": "low",
       "suggested_action": "link it from related shards (See also) or merge it into one",
       "targets": [
@@ -113,11 +133,13 @@
     {
       "evidence": {
         "domain": "api",
+        "legacy": true,
         "path": "knowledge/api/http/api-error-format.md",
         "topic": "http"
       },
       "id": "fix-orphan:api-error-format",
       "type": "fix-orphan",
+      "class": "lapse",
       "risk": "low",
       "suggested_action": "link it from related shards (See also) or merge it into one",
       "targets": [
@@ -127,11 +149,13 @@
     {
       "evidence": {
         "domain": "api",
+        "legacy": true,
         "path": "knowledge/api/http/api-retries.md",
         "topic": "http"
       },
       "id": "fix-orphan:api-retries",
       "type": "fix-orphan",
+      "class": "lapse",
       "risk": "low",
       "suggested_action": "link it from related shards (See also) or merge it into one",
       "targets": [
@@ -141,11 +165,13 @@
     {
       "evidence": {
         "domain": "api",
+        "legacy": true,
         "path": "knowledge/api/versioning/api-versioning.md",
         "topic": "versioning"
       },
       "id": "fix-orphan:api-versioning",
       "type": "fix-orphan",
+      "class": "lapse",
       "risk": "low",
       "suggested_action": "link it from related shards (See also) or merge it into one",
       "targets": [
@@ -155,11 +181,13 @@
     {
       "evidence": {
         "domain": "api",
+        "legacy": true,
         "path": "knowledge/api/auth/auth-token-storage.md",
         "topic": "auth"
       },
       "id": "fix-orphan:auth-token-storage",
       "type": "fix-orphan",
+      "class": "lapse",
       "risk": "low",
       "suggested_action": "link it from related shards (See also) or merge it into one",
       "targets": [
@@ -168,12 +196,30 @@
     },
     {
       "evidence": {
+        "domain": "testing",
+        "legacy": true,
+        "path": "knowledge/testing/ci/coverage-floor.md",
+        "topic": "ci"
+      },
+      "id": "fix-orphan:coverage-floor",
+      "type": "fix-orphan",
+      "class": "lapse",
+      "risk": "low",
+      "suggested_action": "link it from related shards (See also) or merge it into one",
+      "targets": [
+        "coverage-floor"
+      ]
+    },
+    {
+      "evidence": {
         "domain": "api",
+        "legacy": true,
         "path": "knowledge/api/http/http-timeouts.md",
         "topic": "http"
       },
       "id": "fix-orphan:http-timeouts",
       "type": "fix-orphan",
+      "class": "lapse",
       "risk": "low",
       "suggested_action": "link it from related shards (See also) or merge it into one",
       "targets": [
@@ -183,11 +229,13 @@
     {
       "evidence": {
         "domain": "api",
+        "legacy": true,
         "path": "knowledge/api/auth/jwt-clock-skew.md",
         "topic": "auth"
       },
       "id": "fix-orphan:jwt-clock-skew",
       "type": "fix-orphan",
+      "class": "lapse",
       "risk": "low",
       "suggested_action": "link it from related shards (See also) or merge it into one",
       "targets": [
@@ -197,11 +245,29 @@
     {
       "evidence": {
         "domain": "infra",
+        "legacy": true,
+        "path": "knowledge/infra/k8s/k8s-autoscaler-draft.md",
+        "topic": "k8s"
+      },
+      "id": "fix-orphan:k8s-autoscaler-draft",
+      "type": "fix-orphan",
+      "class": "lapse",
+      "risk": "low",
+      "suggested_action": "link it from related shards (See also) or merge it into one",
+      "targets": [
+        "k8s-autoscaler-draft"
+      ]
+    },
+    {
+      "evidence": {
+        "domain": "infra",
+        "legacy": true,
         "path": "knowledge/infra/k8s/k8s-glossary-pdb.md",
         "topic": "k8s"
       },
       "id": "fix-orphan:k8s-glossary-pdb",
       "type": "fix-orphan",
+      "class": "lapse",
       "risk": "low",
       "suggested_action": "link it from related shards (See also) or merge it into one",
       "targets": [
@@ -211,11 +277,13 @@
     {
       "evidence": {
         "domain": "infra",
+        "legacy": true,
         "path": "knowledge/infra/k8s/k8s-liveness-probe-timeout.md",
         "topic": "k8s"
       },
       "id": "fix-orphan:k8s-liveness-probe-timeout",
       "type": "fix-orphan",
+      "class": "lapse",
       "risk": "low",
       "suggested_action": "link it from related shards (See also) or merge it into one",
       "targets": [
@@ -225,11 +293,13 @@
     {
       "evidence": {
         "domain": "infra",
+        "legacy": true,
         "path": "knowledge/infra/k8s/k8s-old-ingress.md",
         "topic": "k8s"
       },
       "id": "fix-orphan:k8s-old-ingress",
       "type": "fix-orphan",
+      "class": "lapse",
       "risk": "low",
       "suggested_action": "link it from related shards (See also) or merge it into one",
       "targets": [
@@ -239,11 +309,13 @@
     {
       "evidence": {
         "domain": "database",
+        "legacy": true,
         "path": "knowledge/database/migrations/migrations-run-before-deploy.md",
         "topic": "migrations"
       },
       "id": "fix-orphan:migrations-run-before-deploy",
       "type": "fix-orphan",
+      "class": "lapse",
       "risk": "low",
       "suggested_action": "link it from related shards (See also) or merge it into one",
       "targets": [
@@ -253,11 +325,13 @@
     {
       "evidence": {
         "domain": "api",
+        "legacy": true,
         "path": "knowledge/api/auth/oauth-scopes-glossary.md",
         "topic": "auth"
       },
       "id": "fix-orphan:oauth-scopes-glossary",
       "type": "fix-orphan",
+      "class": "lapse",
       "risk": "low",
       "suggested_action": "link it from related shards (See also) or merge it into one",
       "targets": [
@@ -267,11 +341,13 @@
     {
       "evidence": {
         "domain": "api",
+        "legacy": true,
         "path": "knowledge/api/http/pagination-cursor.md",
         "topic": "http"
       },
       "id": "fix-orphan:pagination-cursor",
       "type": "fix-orphan",
+      "class": "lapse",
       "risk": "low",
       "suggested_action": "link it from related shards (See also) or merge it into one",
       "targets": [
@@ -281,11 +357,13 @@
     {
       "evidence": {
         "domain": "database",
+        "legacy": true,
         "path": "knowledge/database/postgres/pg-connection-pool-size.md",
         "topic": "postgres"
       },
       "id": "fix-orphan:pg-connection-pool-size",
       "type": "fix-orphan",
+      "class": "lapse",
       "risk": "low",
       "suggested_action": "link it from related shards (See also) or merge it into one",
       "targets": [
@@ -295,11 +373,13 @@
     {
       "evidence": {
         "domain": "database",
+        "legacy": true,
         "path": "knowledge/database/postgres/pg-pool-per-worker.md",
         "topic": "postgres"
       },
       "id": "fix-orphan:pg-pool-per-worker",
       "type": "fix-orphan",
+      "class": "lapse",
       "risk": "low",
       "suggested_action": "link it from related shards (See also) or merge it into one",
       "targets": [
@@ -309,11 +389,13 @@
     {
       "evidence": {
         "domain": "database",
+        "legacy": true,
         "path": "knowledge/database/postgres/postgres-vacuum-settings.md",
         "topic": "postgres"
       },
       "id": "fix-orphan:postgres-vacuum-settings",
       "type": "fix-orphan",
+      "class": "lapse",
       "risk": "low",
       "suggested_action": "link it from related shards (See also) or merge it into one",
       "targets": [
@@ -323,11 +405,13 @@
     {
       "evidence": {
         "domain": "testing",
+        "legacy": true,
         "path": "knowledge/testing/pytest/pytest-everything.md",
         "topic": "pytest"
       },
       "id": "fix-orphan:pytest-everything",
       "type": "fix-orphan",
+      "class": "lapse",
       "risk": "low",
       "suggested_action": "link it from related shards (See also) or merge it into one",
       "targets": [
@@ -337,11 +421,13 @@
     {
       "evidence": {
         "domain": "testing",
+        "legacy": true,
         "path": "knowledge/testing/pytest/pytest-parallel-xdist.md",
         "topic": "pytest"
       },
       "id": "fix-orphan:pytest-parallel-xdist",
       "type": "fix-orphan",
+      "class": "lapse",
       "risk": "low",
       "suggested_action": "link it from related shards (See also) or merge it into one",
       "targets": [
@@ -351,11 +437,13 @@
     {
       "evidence": {
         "domain": "api",
+        "legacy": true,
         "path": "knowledge/api/http/rate-limit-headers.md",
         "topic": "http"
       },
       "id": "fix-orphan:rate-limit-headers",
       "type": "fix-orphan",
+      "class": "lapse",
       "risk": "low",
       "suggested_action": "link it from related shards (See also) or merge it into one",
       "targets": [
@@ -365,11 +453,13 @@
     {
       "evidence": {
         "domain": "api",
+        "legacy": true,
         "path": "knowledge/api/http/request-id-propagation.md",
         "topic": "http"
       },
       "id": "fix-orphan:request-id-propagation",
       "type": "fix-orphan",
+      "class": "lapse",
       "risk": "low",
       "suggested_action": "link it from related shards (See also) or merge it into one",
       "targets": [
@@ -379,11 +469,13 @@
     {
       "evidence": {
         "domain": "testing",
+        "legacy": true,
         "path": "knowledge/testing/debugging/snapshot-test-updates.md",
         "topic": "debugging"
       },
       "id": "fix-orphan:snapshot-test-updates",
       "type": "fix-orphan",
+      "class": "lapse",
       "risk": "low",
       "suggested_action": "link it from related shards (See also) or merge it into one",
       "targets": [
@@ -393,11 +485,13 @@
     {
       "evidence": {
         "domain": "database",
+        "legacy": true,
         "path": "knowledge/database/modeling/soft-delete-pattern.md",
         "topic": "modeling"
       },
       "id": "fix-orphan:soft-delete-pattern",
       "type": "fix-orphan",
+      "class": "lapse",
       "risk": "low",
       "suggested_action": "link it from related shards (See also) or merge it into one",
       "targets": [
@@ -407,11 +501,13 @@
     {
       "evidence": {
         "domain": "database",
+        "legacy": true,
         "path": "knowledge/database/modeling/uuid-primary-keys.md",
         "topic": "modeling"
       },
       "id": "fix-orphan:uuid-primary-keys",
       "type": "fix-orphan",
+      "class": "lapse",
       "risk": "low",
       "suggested_action": "link it from related shards (See also) or merge it into one",
       "targets": [
@@ -427,6 +523,7 @@
       },
       "id": "reverify-stale:k8s-old-ingress",
       "type": "reverify-stale",
+      "class": "validation",
       "risk": "low",
       "suggested_action": "re-check against sources and code; bump verified_at or correct it",
       "targets": [
@@ -442,6 +539,7 @@
       },
       "id": "reverify-stale:postgres-vacuum-settings",
       "type": "reverify-stale",
+      "class": "validation",
       "risk": "low",
       "suggested_action": "re-check against sources and code; bump verified_at or correct it",
       "targets": [
@@ -457,6 +555,7 @@
       },
       "id": "reverify-stale:pytest-everything",
       "type": "reverify-stale",
+      "class": "validation",
       "risk": "low",
       "suggested_action": "re-check against sources and code; bump verified_at or correct it",
       "targets": [
@@ -470,11 +569,100 @@
       },
       "id": "archive-cold:k8s-old-ingress",
       "type": "archive-cold",
+      "class": "patterns",
       "risk": "low",
       "suggested_action": "move to _archive/ (never delete)",
       "targets": [
         "k8s-old-ingress"
       ]
+    },
+    {
+      "evidence": {
+        "expires": "2026-10-31",
+        "path": "knowledge/infra/k8s/k8s-node-price.md",
+        "status": "active",
+        "trust": "user-stated"
+      },
+      "id": "archive-expired:k8s-node-price",
+      "type": "archive-expired",
+      "class": "retirement",
+      "risk": "low",
+      "suggested_action": "`strata archive k8s-node-price` (its claim lapsed on 2026-10-31; never delete); user-stated: archive it anyway and list it in the digest (D-037)",
+      "targets": [
+        "k8s-node-price"
+      ]
+    },
+    {
+      "evidence": {
+        "grace_days": 30,
+        "path": "knowledge/api/versioning/deprecation-header.md",
+        "since": "2026-10-01",
+        "status": "superseded",
+        "superseded_by": "api-versioning",
+        "trust": "observed"
+      },
+      "id": "archive-superseded:deprecation-header",
+      "type": "archive-superseded",
+      "class": "retirement",
+      "risk": "low",
+      "suggested_action": "`strata archive deprecation-header` (superseded since 2026-10-01; never delete)",
+      "targets": [
+        "deprecation-header"
+      ]
+    },
+    {
+      "evidence": {
+        "grace_days": 30,
+        "path": "knowledge/infra/k8s/k8s-ingress-v1.md",
+        "since": "2026-09-01",
+        "status": "superseded",
+        "superseded_by": "k8s-old-ingress",
+        "trust": "observed"
+      },
+      "id": "archive-superseded:k8s-ingress-v1",
+      "type": "archive-superseded",
+      "class": "retirement",
+      "risk": "low",
+      "suggested_action": "`strata archive k8s-ingress-v1` (superseded since 2026-09-01; never delete)",
+      "targets": [
+        "k8s-ingress-v1"
+      ]
+    },
+    {
+      "evidence": {
+        "aging_days": 90,
+        "path": "knowledge/infra/k8s/k8s-autoscaler-draft.md",
+        "since": "2026-06-01",
+        "status": "draft",
+        "trust": "observed"
+      },
+      "id": "aging-draft:k8s-autoscaler-draft",
+      "type": "aging-draft",
+      "class": "retirement",
+      "risk": "question",
+      "suggested_action": "ask the owner: finish the draft (status active), or archive it",
+      "targets": [
+        "k8s-autoscaler-draft"
+      ],
+      "escalate": true
+    },
+    {
+      "evidence": {
+        "aging_days": 90,
+        "path": "knowledge/infra/k8s/k8s-psp-policy.md",
+        "since": "2026-07-01",
+        "status": "deprecated",
+        "trust": "observed"
+      },
+      "id": "aging-deprecated:k8s-psp-policy",
+      "type": "aging-deprecated",
+      "class": "retirement",
+      "risk": "question",
+      "suggested_action": "ask the owner: archive it, or supersede it with its replacement (`strata supersede`)",
+      "targets": [
+        "k8s-psp-policy"
+      ],
+      "escalate": true
     },
     {
       "evidence": {
@@ -484,10 +672,28 @@
       },
       "id": "fill-gap:query:kafka consumer lag",
       "type": "fill-gap",
+      "class": "patterns",
       "risk": "low",
       "suggested_action": "find or write the knowledge this query was looking for",
       "targets": [
         "query:kafka consumer lag"
+      ]
+    },
+    {
+      "evidence": {
+        "entries": 0,
+        "last_activity": "2026-06-01",
+        "unresolved_shards": [
+          "no-such-shard"
+        ]
+      },
+      "id": "distill-project:project:half-distilled",
+      "type": "distill-project",
+      "class": "housekeeping",
+      "risk": "low",
+      "suggested_action": "distill durable learnings into shards, then archive the project",
+      "targets": [
+        "project:half-distilled"
       ]
     },
     {
@@ -497,6 +703,7 @@
       },
       "id": "distill-project:project:old-migration",
       "type": "distill-project",
+      "class": "housekeeping",
       "risk": "low",
       "suggested_action": "distill durable learnings into shards, then archive the project",
       "targets": [
@@ -510,6 +717,7 @@
       },
       "id": "promote:api-retries#gate",
       "type": "promote",
+      "class": "patterns",
       "risk": "medium",
       "suggested_action": "enforce it as a gate (advisory unless the codebase is clean)",
       "targets": [
@@ -523,6 +731,7 @@
       },
       "id": "promote:auth-token-storage+jwt-clock-skew+oauth-scopes-glossary#playbook",
       "type": "promote",
+      "class": "patterns",
       "risk": "low",
       "suggested_action": "draft a playbook (skill) linking these shards",
       "targets": [
@@ -538,6 +747,7 @@
       },
       "id": "promote:image-tagging#gate",
       "type": "promote",
+      "class": "patterns",
       "risk": "medium",
       "suggested_action": "enforce it as a gate (advisory unless the codebase is clean)",
       "targets": [
@@ -551,6 +761,7 @@
       },
       "id": "promote:log-format-json#gate",
       "type": "promote",
+      "class": "patterns",
       "risk": "medium",
       "suggested_action": "enforce it as a gate (advisory unless the codebase is clean)",
       "targets": [
@@ -564,6 +775,7 @@
       },
       "id": "promote:postgres-index-concurrently#gate",
       "type": "promote",
+      "class": "patterns",
       "risk": "medium",
       "suggested_action": "enforce it as a gate (advisory unless the codebase is clean)",
       "targets": [
@@ -577,6 +789,7 @@
       },
       "id": "promote:request-id-propagation#gate",
       "type": "promote",
+      "class": "patterns",
       "risk": "medium",
       "suggested_action": "enforce it as a gate (advisory unless the codebase is clean)",
       "targets": [
@@ -590,6 +803,7 @@
       },
       "id": "promote:soft-delete-pattern#gate",
       "type": "promote",
+      "class": "patterns",
       "risk": "medium",
       "suggested_action": "enforce it as a gate (advisory unless the codebase is clean)",
       "targets": [
@@ -604,6 +818,7 @@
       },
       "id": "scriptify:bash:00000000000000aa",
       "type": "scriptify",
+      "class": "patterns",
       "risk": "low",
       "suggested_action": "write a script for this repeated command (strata new script …)",
       "targets": [
@@ -619,6 +834,7 @@
       },
       "id": "fix-broken-link:api-retries#no-such-document-anywhere",
       "type": "fix-broken-link",
+      "class": "validation",
       "risk": "medium",
       "suggested_action": "point the link at the right document or remove it",
       "targets": [
@@ -636,10 +852,27 @@
       },
       "id": "fix-broken-link:api-retries#postgres-connection-pol",
       "type": "fix-broken-link",
+      "class": "validation",
       "risk": "medium",
       "suggested_action": "point the link at the right document or remove it",
       "targets": [
         "api-retries"
+      ]
+    },
+    {
+      "evidence": {
+        "candidates": [],
+        "link_kind": "related",
+        "path": "projects/half-distilled/project.md",
+        "target": "no-such-shard"
+      },
+      "id": "fix-broken-link:half-distilled#no-such-shard",
+      "type": "fix-broken-link",
+      "class": "validation",
+      "risk": "medium",
+      "suggested_action": "point the link at the right document or remove it",
+      "targets": [
+        "half-distilled"
       ]
     },
     {
@@ -651,6 +884,7 @@
       },
       "id": "resolve-conflict:pg-pool-per-worker+pg-pool-reuse",
       "type": "resolve-conflict",
+      "class": "validation",
       "risk": "high",
       "suggested_action": "confirm the contradiction from code or sources; correct the weaker claim or raise a question",
       "targets": [
@@ -665,6 +899,7 @@
       },
       "id": "apply-answer:q-20261103-coverage-floor",
       "type": "apply-answer",
+      "class": "reconciliation",
       "risk": "low",
       "suggested_action": "apply the answer to the shards it concerns, then mark the question applied",
       "targets": [
@@ -678,6 +913,7 @@
       },
       "id": "stale-project:project:dormant",
       "type": "stale-project",
+      "class": "housekeeping",
       "risk": "question",
       "suggested_action": "ask whether to pause, close or continue it",
       "targets": [
@@ -692,6 +928,7 @@
       },
       "id": "deprecated-script-removal:check-migrations",
       "type": "deprecated-script-removal",
+      "class": "housekeeping",
       "risk": "low",
       "suggested_action": "remove the script (and its catalog entry); point references at its replacement",
       "targets": [
@@ -705,6 +942,7 @@
       },
       "id": "bench-grow:query:helm rollback",
       "type": "bench-grow",
+      "class": "patterns",
       "risk": "low",
       "suggested_action": "add the query to .strata/bench/retrieval.yaml with its relevant ids",
       "targets": [

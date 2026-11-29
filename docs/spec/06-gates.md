@@ -41,7 +41,7 @@ Additional keys (recorded during the build):
 | `severity` | default severity for findings whose parser carries none (`exitcode`, `lines`, `sarif`) |
 | `disabled` + `reason` | turn a gate off; `reason` is required |
 
-Defaults: `mode = "check"`, `scope = "file"`, `parser = "exitcode"`, `timeout = "60s"`, `stages = ["stop", "commit", "ci"]`, `blocking = true`. A blocking gate blocks on findings of severity `warning` or worse (`strata-lint`: `error` only). Infrastructure problems never block: a tool missing from `PATH` and a timeout are reported as advisory warnings (`tool-missing`, `timeout`); output that cannot be parsed from a failing tool is one blocking `tool-failed` finding.
+Defaults: `mode = "check"`, `scope = "file"`, `parser = "exitcode"`, `timeout = "60s"`, `stages = ["stop", "commit", "ci"]`, `blocking = true`. A blocking gate blocks on findings of severity `warning` or worse (`strata-lint`: `error` only; its write-time rules take their severity from the stage, §2.2). Infrastructure problems never block: a tool missing from `PATH` and a timeout are reported as advisory warnings (`tool-missing`, `timeout`); output that cannot be parsed from a failing tool is one blocking `tool-failed` finding.
 
 ## 2. Stages
 
@@ -56,7 +56,39 @@ Order within a stage: `fix`-mode gates first (formatters, auto-fixers), then `ch
 
 ### 2.1 Stop-stage loop guard
 
-The Stop hook blocks completion while blocking gates fail. To avoid infinite loops: the hook reads `stop_hook_active` and a per-session counter in `.strata/session/<id>.json`. It blocks at most `[gates] stop_max_blocks` (default 3) consecutive times for the *same* finding set; if findings are unchanged after that, it allows the stop, prints a loud summary (`✗ 4 blocking findings unresolved — see strata check`), and records a `gate` telemetry event with `result: abandoned`. Progress (finding set shrinks) resets the counter.
+The Stop hook blocks completion while blocking gates fail. To avoid infinite loops: the hook reads `stop_hook_active` and a per-session counter in `.strata/session/<id>.json`. It blocks at most `[gates] stop_max_blocks` (default 3) consecutive times for the *same* finding set; if findings are unchanged after that, it allows the stop, prints a loud summary (`✗ 4 blocking findings unresolved — see strata check`), and records a `gate` telemetry event with `result: abandoned`. When write-time completeness findings (§2.2) are among those still blocking, it also appends a lapse `{at, session, rules: [gate/rule…], paths: […]}` to `.strata/garden/lapses.jsonl` (local, gitignored) and says so; code findings alone record none. Lapses are garden debt and a digest line ([07](07-gardener.md) §6, §9.1). Progress (finding set shrinks) resets the counter.
+
+### 2.2 Stage-aware `strata-lint` (write-time knowledge, D-034)
+
+Structural knowledge lint (schema, size, links, ids) has one severity at every stage. The write-time
+completeness rules ([14](14-write-time-knowledge.md) §2) take theirs from the stage and from whose
+work a file is:
+
+| Rule | Fires when | edit | stop: own / other | commit | ci |
+|---|---|---|---|---|---|
+| `link/orphan` | a live public shard has no inbound link: no wikilink from a non-hub shard, a playbook or a project file, and no `shards:` entry in a playbook, a project.md or a script manifest (hubs, inbox items, questions, other frontmatter references such as `supersedes`, archived files and, for a public shard, the private tier do not count; `corpus.Reach`). The only live public shard is exempt: with no other shard nothing could link to it (`corpus.SoleShardExempt`, shared with `fix-orphan`) | — | error / warning | error | warning |
+| `shard/placeholder` | the title or summary starts with `TODO` or holds `<!-- fill: … -->`, or a body line outside code is a `TODO:` skeleton line, a bare `TODO` list item, or holds `<!-- fill: … -->` (archived shards exempt) | warning | error / warning | error | error |
+| `inbox/unfiled` | an inbox item has no `deferred:` reason (filing deletes it) | — | error / warning | error for added files, else warning | warning |
+| `hubs/stale` | an existing hub, or the root index, differs from its regenerated form; in scope when it, or a shard of its domain, is selected | — | warning (the stop hook regenerates first) | error | error |
+| `dup/candidate` | a live public shard likely duplicates another live public shard: title trigram Dice ≥ 0.8 or an alias collision, or body MinHash Jaccard ≥ 0.6 (template markers stripped; negated twins and pairs listed in `distinct_from` on either side excluded; one finding per match) | — | error / warning | error | warning |
+| `tag/new` | a tag no other shard or playbook uses and `.strata/vocabulary.txt` does not list; the message names up to three nearest existing tags (trigram Dice ≥ 0.3) | — | warning / warning | warning | — |
+
+- **Own work at `stop`** is the set of knowledge paths the session wrote, recorded in
+  `.strata/session/<id>.json` by the post-edit and post-bash hooks ([08](08-claude-integration.md)
+  §4). For `inbox/unfiled` an item whose `session:` key is the current session is own work too.
+  When the session has no state (no session id, hooks not wired), every selected file is own work:
+  the stop stage selects only uncommitted files.
+- **At `commit`** every staged file is own work; `inbox/unfiled` errors only for inbox files the
+  commit adds (`git diff --cached --diff-filter=A`), and warns for modified ones.
+- **At `ci`** (and `strata lint`, whose `--stage` defaults to `ci`) every finding is legacy.
+- Internal callers that pass no stage (`strata doctor`, `garden --auto`) run the structural rules
+  only.
+- `dup/candidate` uses the detector of the gardener's `merge-duplicates` and of `strata new shard`
+  (`textsim.Dupes`, D-016). A reviewed non-duplicate is recorded with `distinct_from: [id]` on
+  either shard, which silences the pair in all three.
+- **Vocabulary** (`.strata/vocabulary.txt`): tags that are meant to be new, one per line; `#` starts
+  a comment; blank lines are ignored; matching is case-insensitive. Listing a tag there silences
+  `tag/new` for it ([02](02-knowledge.md) §2.3).
 
 ## 3. Findings and feedback format
 
@@ -133,7 +165,7 @@ Dropping Strata into an existing repo must not produce a wall of errors that blo
 
 - `strata gates baseline <gate>` records current findings as `{rule, file, fingerprint}` (fingerprint = hash of rule + normalized source line + enclosing symbol, stable under unrelated line shifts).
 - With a baseline, a gate **blocks only on findings not in the baseline**. Baselined findings are reported as a count (`+ 212 baselined`).
-- **Ratchet:** the baseline may only shrink. `strata check` rewrites the baseline file when findings disappear (fixed findings are removed, only for files the run covered, and only when that gate's run produced no new findings: baselined findings that vanish while new ones appear usually mean the tool's environment degraded, e.g. a missing virtualenv turning type errors into import errors; `--no-ratchet` disables this); hooks never rewrite baselines. Adding entries requires `strata gates baseline <gate> --accept` (a human/gardener-PR act, never done by the edit hook); without `--accept` the command reports what would be added.
+- **Ratchet:** the baseline may only shrink. `strata check` rewrites the baseline file when findings disappear (fixed findings are removed, only for files the run covered, and only when that gate's run produced no new findings: baselined findings that vanish while new ones appear usually mean the tool's environment degraded, e.g. a missing virtualenv turning type errors into import errors; `--no-ratchet` disables this); the `edit` stage never shrinks a baseline, because it runs cheaper variants (`edit_cmd`, `strata-lint` without its stop-stage rules) that report a subset; hooks never rewrite baselines. Adding entries requires `strata gates baseline <gate> --accept` (a human/gardener-PR act, never done by the edit hook); without `--accept` the command reports what would be added.
 - A gate with an empty baseline for 14 days has its baseline file deleted by the gardener.
 - New gates proposed by the gardener start as `blocking = false` (advisory) or with a baseline, then are flipped to blocking only when the current codebase passes ([07](07-gardener.md) §5.2).
 
@@ -159,4 +191,4 @@ The built-in `suppressions` gate rejects bare suppressions, suppressions without
 
 ## 9. Engine repo gates
 
-The Strata engine repository runs the strict profile for Go + TypeScript + shell + docs + security, at blocking level, with **no baselines** (greenfield) and these additional requirements: coverage ≥ 80% per `internal/` package, fuzz targets for every parser (`doc`, `search` query, frontmatter, hook stdin), benchmarks for every budgeted operation ([01](01-architecture.md) §7), and `go test -race` clean.
+The Strata engine repository runs the strict profile for Go + TypeScript + shell + docs + security, at blocking level, with **no baselines** (greenfield) except `strata-lint`'s: the write-time rules' legacy findings (orphan shards and inbox items that predate spec 14) are baselined in `.strata/baselines/strata-lint.json` (D-025), so only own work must be clean. Additional requirements: coverage ≥ 80% per `internal/` package, fuzz targets for every parser (`doc`, `search` query, frontmatter, hook stdin), benchmarks for every budgeted operation ([01](01-architecture.md) §7), and `go test -race` clean.

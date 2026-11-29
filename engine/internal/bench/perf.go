@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/zbmowrey/strata/engine/internal/config"
+	"github.com/zbmowrey/strata/engine/internal/gitenv"
 	"github.com/zbmowrey/strata/engine/internal/index"
 )
 
@@ -127,6 +128,7 @@ func round1(f float64) float64 { return float64(int64(f*10+0.5)) / 10 }
 func execOp(name, bin, dir string, args ...string) Op {
 	return Op{Name: name, Run: func(ctx context.Context) (time.Duration, error) {
 		cmd := exec.CommandContext(ctx, bin, append([]string{"--root", dir}, args...)...) //nolint:gosec // G204: benchmarking our own binary
+		cmd.Env = gitenv.Clean(os.Environ())                                              // the corpus is not the hook's repository
 		start := time.Now()
 		err := cmd.Run()
 		d := time.Since(start)
@@ -147,6 +149,7 @@ func hookOp(name, bin, dir, event, file string) Op {
 	in, _ := json.Marshal(map[string]any{"session_id": "perf", "cwd": dir, "tool_input": map[string]string{"file_path": file}})
 	return Op{Name: name, Run: func(ctx context.Context) (time.Duration, error) {
 		cmd := exec.CommandContext(ctx, bin, "hook", event) //nolint:gosec // G204: benchmarking our own binary
+		cmd.Env = gitenv.Clean(os.Environ())
 		cmd.Stdin = bytes.NewReader(in)
 		start := time.Now()
 		out, err := cmd.CombinedOutput()

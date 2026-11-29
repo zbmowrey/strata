@@ -1,0 +1,10 @@
+---
+type: gotcha
+captured: 2026-11-07T11:00:00Z
+session: s-1
+project: _adhoc
+tags: [retries]
+sources: []
+deferred: "needs the owner's call on the limit"
+---
+The partner API caps retries at three per minute per client; a fourth returns 429 for ten minutes.

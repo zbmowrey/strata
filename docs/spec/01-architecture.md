@@ -34,6 +34,7 @@ strata/
 │   │   ├── render/               # line/table/json/jsonl/md renderers, budgets, truncation
 │   │   ├── graph/                # link graph, BFS expansion, orphan/broken-link analysis
 │   │   ├── knowledge/            # shard create/move/supersede, hubs, inbox, questions
+│   │   ├── hubs/                 # pure hub rendering (shared by knowledge and lint's hubs/stale)
 │   │   ├── scripts/              # manifests, catalogs, build cache, run wrapper
 │   │   ├── projects/             # project lifecycle, chronicle append, gitignore block
 │   │   ├── gates/                # gate config, runner, baselines, stage selection
@@ -46,6 +47,7 @@ strata/
 │   │   ├── perms/                # .claude/settings.json allowlist generator
 │   │   ├── doctor/               # environment + instance health checks
 │   │   ├── fsutil/               # atomic writes, file locks, managed-block editing
+│   │   ├── gitenv/               # drops git's hook variables from child processes run in other repositories
 │   │   └── version/              # build info, min-version checks, migrations registry
 │   ├── testdata/                 # fixtures, golden outputs, fuzz corpora
 │   └── tools/corpusgen/          # synthetic 10k+ corpus generator for perf tests

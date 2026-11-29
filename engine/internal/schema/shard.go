@@ -2,12 +2,14 @@ package schema
 
 import (
 	"path"
+	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/zbmowrey/strata/engine/internal/config"
 	"github.com/zbmowrey/strata/engine/internal/doc"
 	"github.com/zbmowrey/strata/engine/internal/finding"
+	"github.com/zbmowrey/strata/engine/internal/textsim"
 )
 
 // Shard vocabularies (docs/spec/02-knowledge.md §2–§3).
@@ -22,9 +24,23 @@ var (
 // ShardKeys is the canonical key order of shard frontmatter.
 var ShardKeys = []string{
 	"id", "title", "summary", "type", KeyTags, KeyAliases, "status", "trust", "created", "updated",
-	"sources", "verified_at", "review_after", "verify", "applies_to", "scripts", "gates",
-	"supersedes", "superseded_by", "compatible_with", "occurrences", "sensitive",
+	"sources", "verified_at", "review_after", KeyExpires, "verify", "applies_to", "scripts", "gates",
+	"supersedes", "superseded_by", "compatible_with", KeyDistinctFrom, "occurrences", "sensitive",
 }
+
+// FillMarker opens an explicit template placeholder, `<!-- fill: … -->`
+// (docs/spec/14 §4); shard/placeholder flags any left in a shard.
+const FillMarker = "<!-- fill:"
+
+// KeyDistinctFrom lists shards reviewed side by side with this one and found
+// not to duplicate it (docs/spec/14 §6): it silences dup/candidate and the
+// gardener's merge-duplicates for the pair.
+const KeyDistinctFrom = "distinct_from"
+
+// KeyExpires is the date after which a shard's claim no longer holds
+// (docs/spec/02 §2, §7): the gardener archives it, search de-ranks it. Unlike
+// review_after it does not ask for a re-check; the claim simply lapses.
+const KeyExpires = "expires"
 
 var shardKnown = set(ShardKeys...)
 
@@ -58,7 +74,8 @@ func Shard(in ShardInput, k config.Knowledge) []finding.Finding {
 		c.date(key)
 	}
 	c.duration("review_after")
-	for _, key := range []string{KeyTags, KeyAliases, "scripts", "gates", "supersedes", "compatible_with"} {
+	c.dateOnly(KeyExpires)
+	for _, key := range []string{KeyTags, KeyAliases, "scripts", "gates", "supersedes", "compatible_with", KeyDistinctFrom} {
 		c.list(key)
 	}
 	if v, ok := c.meta.Get(KeyTags); ok && isList(v) && len(c.meta.Strings(KeyTags)) == 0 {
@@ -203,4 +220,26 @@ func shardSizes(c *checker, d *doc.Doc, k config.Knowledge) {
 	if n := len(d.Links); n > k.MaxLinks {
 		c.add(finding.Warning, RuleLinks, d.BodyLine, 1, "", "%d outbound links > %d", n, k.MaxLinks)
 	}
+}
+
+// fillSpan matches one explicit template placeholder.
+var fillSpan = regexp.MustCompile(`(?s)` + regexp.QuoteMeta(FillMarker) + `.*?-->`)
+
+// IsPlaceholder reports whether a title or summary is still a template
+// placeholder: it starts with TODO or holds a fill marker.
+func IsPlaceholder(s string) bool {
+	return strings.HasPrefix(s, "TODO") || strings.Contains(s, FillMarker)
+}
+
+// DupDoc returns a shard as the duplicate detector sees it, without its
+// template placeholders: two unfinished shards are not duplicates because
+// they share a template's markers.
+func DupDoc(id, title, summary, body string, aliases, distinct []string) textsim.Doc {
+	if IsPlaceholder(title) {
+		title = ""
+	}
+	if IsPlaceholder(summary) {
+		summary = ""
+	}
+	return textsim.Doc{ID: id, Title: title, Summary: summary, Body: fillSpan.ReplaceAllString(body, ""), Aliases: aliases, Distinct: distinct}
 }

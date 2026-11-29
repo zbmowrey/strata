@@ -1,10 +1,13 @@
 package garden
 
 import (
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/zbmowrey/strata/engine/internal/corpus"
 	"github.com/zbmowrey/strata/engine/internal/index"
+	"github.com/zbmowrey/strata/engine/internal/schema"
 	"github.com/zbmowrey/strata/engine/internal/textsim"
 )
 
@@ -13,14 +16,19 @@ const (
 	trustUserStated = "user-stated"
 	kindHub         = "hub"
 	kindShard       = "shard"
+	kindPlaybook    = "playbook"
 )
 
-// inbox: every _inbox/ item is a filing task.
+// inbox: every _inbox/ item is a filing task: one a session deferred (with
+// its reason) or abandoned (docs/spec/14 §3; the gardener is the safety net).
 func (r *run) inbox() error {
 	for _, rec := range r.data.recs {
 		if rec.Kind == "inbox" {
-			r.add(newTask(FileInbox, Low, "file into a shard (new or merged), then delete the inbox item", []string{rec.ID},
-				map[string]any{evPath: rec.Src, "type": rec.Type, "title": rec.Title}))
+			ev := map[string]any{evPath: rec.Src, "type": rec.Type, "title": rec.Title}
+			if d, ok := rec.Meta[schema.KeyDeferred].(string); ok && strings.TrimSpace(d) != "" {
+				ev["deferred"] = d
+			}
+			r.add(newTask(FileInbox, Low, "file into a shard (new or merged), then delete the inbox item", []string{rec.ID}, ev))
 		}
 	}
 	return nil
@@ -37,8 +45,8 @@ func (r *run) oversize() error {
 		}
 		ev := map[string]any{evPath: rec.Src, "body_lines": lines, "body_bytes": size, "max_lines": k.MaxBodyLines, "max_bytes": k.MaxBodyBytes}
 		if rec.Type == "howto" {
-			ev["to"] = "playbook"
-			r.add(newTask(Promote, Low, "turn this howto into a playbook (skill) linking the relevant shards", []string{rec.ID}, ev).withID("playbook"))
+			ev["to"] = kindPlaybook
+			r.add(newTask(Promote, Low, "turn this howto into a playbook (skill) linking the relevant shards", []string{rec.ID}, ev).withID(kindPlaybook))
 			continue
 		}
 		r.add(newTask(SplitOversize, Low, "split into focused shards that link each other; keep the id on the core claim", []string{rec.ID}, ev))
@@ -46,21 +54,53 @@ func (r *run) oversize() error {
 	return nil
 }
 
-// orphans: shards nothing links to (hubs excluded — they list everything),
-// once they are older than [garden] orphan_min_age_days (D-033): a young
-// shard has had no chance to be linked yet.
+// orphans: shards nothing makes reachable, counted as link/orphan counts
+// them (docs/spec/14 §2): wikilinks from live shards, playbooks and project
+// files; never hubs, inbox items, questions, scripts or archived files.
+// D-033's age gate (orphan_min_age_days) applies only to legacy shards,
+// created before [garden] write_time_since (D-038): a newer shard was held
+// to link/orphan when it was written, so an orphan among them is a lapse
+// whatever its age. Without write_time_since every shard is legacy. The
+// only live public shard is exempt, as link/orphan exempts it
+// (corpus.SoleShardExempt).
 func (r *run) orphans() error {
-	minAge := r.inst.Config.Garden.OrphanMinAgeDays
+	g := r.inst.Config.Garden
+	if corpus.SoleShardExempt(len(r.data.shards)) {
+		return nil // the only live public shard has nothing to link from
+	}
 	for _, rec := range r.data.shards {
-		if r.tooYoung(rec, minAge) {
+		legacy := r.legacy(rec, g.WriteTimeSince)
+		if legacy && r.tooYoung(rec, g.OrphanMinAgeDays) {
 			continue
 		}
-		if r.data.inboundFrom(rec.ID, kindHub) == 0 {
-			r.add(newTask(FixOrphan, Low, "link it from related shards (See also) or merge it into one", []string{rec.ID},
-				map[string]any{evPath: rec.Src, "domain": rec.Domain, "topic": rec.Topic}))
+		if r.data.reachable(rec.ID) > 0 {
+			continue
 		}
+		ev := map[string]any{evPath: rec.Src, "domain": rec.Domain, "topic": rec.Topic}
+		if legacy {
+			ev["legacy"] = true // predates write-time rules: debt, not a rule gap
+		}
+		r.add(newTask(FixOrphan, Low, "link it from related shards (See also) or merge it into one", []string{rec.ID}, ev))
 	}
 	return nil
+}
+
+// legacy reports whether rec was created (or, lacking created, updated)
+// before the write-time cutover. Undated shards and an unset cutover count
+// as legacy.
+func (r *run) legacy(rec *index.Record, cutover string) bool {
+	if cutover == "" {
+		return true
+	}
+	base := rec.Created
+	if base == "" {
+		base = rec.Updated
+	}
+	d := dateOnly(base)
+	if _, err := time.Parse(time.DateOnly, d); err != nil {
+		return true
+	}
+	return d < cutover
 }
 
 // tooYoung reports whether rec was created (or, lacking created, updated)
@@ -172,7 +212,7 @@ func (r *run) conflicts() error {
 	}
 	for i, a := range claims {
 		for _, b := range claims[i+1:] {
-			if !related(a, b) || negated(a) == negated(b) || sharedWords(a.Title, b.Title) < 2 || compatible(a, b) {
+			if !related(a, b) || textsim.Negated(a.Title+" "+a.Summary) == textsim.Negated(b.Title+" "+b.Summary) || sharedWords(a.Title, b.Title) < 2 || compatible(a, b) {
 				continue
 			}
 			r.add(newTask(ResolveConflict, High, "confirm the contradiction from code or sources; correct the weaker claim or raise a question",
@@ -190,13 +230,7 @@ func compatible(a, b *index.Record) bool {
 }
 
 func listsID(r *index.Record, id string) bool {
-	list, _ := r.Meta["compatible_with"].([]any)
-	for _, v := range list {
-		if s, ok := v.(string); ok && s == id {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(metaStrings(r, "compatible_with"), id)
 }
 
 func related(a, b *index.Record) bool {
@@ -219,19 +253,6 @@ func related(a, b *index.Record) bool {
 		}
 	}
 	return n >= 2
-}
-
-var negations = []string{"not", "never", "no", "don't", "dont", "doesn't", "avoid", "without", "cannot", "can't"}
-
-func negated(r *index.Record) bool {
-	for _, w := range strings.Fields(strings.ToLower(r.Title + " " + r.Summary)) {
-		for _, n := range negations {
-			if strings.Trim(w, ".,;:!?`'\"()") == n {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func sharedWords(a, b string) int {

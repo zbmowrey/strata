@@ -30,6 +30,23 @@ export function captureArgv(args: string, project: string | null): Plan {
   return text(project === null ? ['capture', t] : ['capture', t, '--project', project])
 }
 
+const FILE_USAGE =
+  'Usage: /file <inbox-item> --into <id> | --new <domain>/<topic>/<id> | --defer "<reason>" | --drop "<reason>" ' +
+  '[--title "…"] [--summary "…"] [--type <type>] [--distinct-from <id>] [--note-only] [--force]'
+
+/** The outcomes of `strata file`: exactly one is required. */
+const FILE_OUTCOMES = ['--into', '--new', '--defer', '--drop'] as const
+
+/** /file <inbox-item> <outcome> [flags] — `strata file`, flags passed through (the engine validates them). */
+export function fileArgv(args: string): Plan {
+  const [item, ...rest] = tokenize(args)
+  if (item === undefined || item.startsWith('-')) {
+    return usage(FILE_USAGE)
+  }
+  const outcomes = rest.filter(a => FILE_OUTCOMES.some(o => a === o || a.startsWith(`${o}=`)))
+  return outcomes.length === 1 ? text(['file', item, ...rest]) : usage(FILE_USAGE)
+}
+
 /** /strata resume [slug] (/resume is a Claude Code built-in) */
 export function resumeArgv(args: string): Plan {
   const [slug, ...rest] = tokenize(args)

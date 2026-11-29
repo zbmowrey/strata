@@ -65,8 +65,10 @@ type Hit struct {
 	Trust      string   `json:"trust,omitempty"`
 	SideEffect string   `json:"side_effect,omitempty"`
 	Updated    string   `json:"updated,omitempty"`
+	Expires    string   `json:"expires,omitempty"`
 	Score      float64  `json:"score"`
 	Stale      bool     `json:"stale"`
+	Expired    bool     `json:"expired,omitempty"` // past its expires date (de-ranked like deprecated)
 	Proposed   bool     `json:"proposed,omitempty"`
 	Exact      bool     `json:"exact,omitempty"`
 	rowid      int64
@@ -305,7 +307,7 @@ func (s *Searcher) hydrate(ctx context.Context, cands map[int64]*candidate, w *w
 		return nil, nil
 	}
 	today := req.Scope.Today.Format(time.DateOnly)
-	q := "SELECT d.rowid, d.id, d.kind, d.type, d.status, d.trust, d.title, d.summary, d.path, d.updated, d.side_effect, " + StaleSQL +
+	q := "SELECT d.rowid, d.id, d.kind, d.type, d.status, d.trust, d.title, d.summary, d.path, d.updated, d.side_effect, " + ExpiresSQL + ", " + StaleSQL +
 		" FROM docs d WHERE d.rowid IN (" + int64List(keys(cands)) + ") AND " + w.SQL()
 	rows, err := s.db().QueryContext(ctx, q, append([]any{today}, w.args...)...)
 	if err != nil {
@@ -315,11 +317,12 @@ func (s *Searcher) hydrate(ctx context.Context, cands map[int64]*candidate, w *w
 	var hits []Hit
 	for rows.Next() {
 		var h Hit
-		var typ, status, trust, summary, updated, side sql.NullString
-		if err := rows.Scan(&h.rowid, &h.ID, &h.Kind, &typ, &status, &trust, &h.Title, &summary, &h.Path, &updated, &side, &h.Stale); err != nil {
+		var typ, status, trust, summary, updated, side, expires sql.NullString
+		if err := rows.Scan(&h.rowid, &h.ID, &h.Kind, &typ, &status, &trust, &h.Title, &summary, &h.Path, &updated, &side, &expires, &h.Stale); err != nil {
 			return nil, fmt.Errorf("search hydrate: %w", err)
 		}
 		h.Type, h.Status, h.Trust, h.Summary, h.Updated, h.SideEffect = typ.String, status.String, trust.String, summary.String, updated.String, side.String
+		h.Expires, h.Expired = expires.String, Expired(expires.String, req.Scope.Today)
 		if !w.matchPath(h.Path) {
 			continue
 		}
@@ -353,7 +356,7 @@ var (
 
 // score combines the lexical/fuzzy signal with the multipliers.
 func (s *Searcher) score(h *Hit, c *candidate, explain bool) {
-	e := &Explain{BM25: round(c.bm25, 4), Norm: round(c.norm, 4), Status: mult(statusMult, h.Status), Trust: mult(trustMult, h.Trust), Stale: 1, KindMult: 1, Exact: c.exact}
+	e := &Explain{BM25: round(c.bm25, 4), Norm: round(c.norm, 4), Status: statusOf(h), Trust: mult(trustMult, h.Trust), Stale: 1, KindMult: 1, Exact: c.exact}
 	if v, ok := s.cfg.KindBoost[h.Kind]; ok {
 		e.KindMult = v
 	} else if v, ok := config.Default().Search.KindBoost[h.Kind]; ok {
@@ -387,6 +390,16 @@ func (s *Searcher) score(h *Hit, c *candidate, explain bool) {
 	if explain {
 		h.Explain = e
 	}
+}
+
+// statusOf is the status multiplier; an expired claim ranks no higher than
+// a deprecated one.
+func statusOf(h *Hit) float64 {
+	m := mult(statusMult, h.Status)
+	if h.Expired {
+		m = math.Min(m, statusMult["deprecated"])
+	}
+	return m
 }
 
 func mult(m map[string]float64, k string) float64 {

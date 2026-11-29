@@ -16,7 +16,9 @@ const SessionDir = ".strata/session"
 
 // State is the per-session hook state.
 type State struct {
-	Edited       []string `json:"edited,omitempty"` // paths seen by pre-edit (advisory once per path)
+	Started      string   `json:"started,omitempty"`   // set by session-start: the state is authoritative
+	Edited       []string `json:"edited,omitempty"`    // paths seen by pre-edit (advisory once per path)
+	Knowledge    []string `json:"knowledge,omitempty"` // own work: knowledge paths this session wrote (docs/spec/14 §2)
 	LastFindings string   `json:"last_findings,omitempty"`
 	StopBlocks   int      `json:"stop_blocks,omitempty"`
 	GateFailures int      `json:"gate_failures,omitempty"`
@@ -44,12 +46,34 @@ func LoadState(root, session string) *State { return loadState(root, session) }
 
 // loadState reads a session's state (zero value when absent or unreadable).
 func loadState(root, session string) *State {
+	s, _ := readState(root, session)
+	return s
+}
+
+// readState reads a session's state and reports whether it exists.
+func readState(root, session string) (*State, bool) {
 	s := &State{}
 	raw, err := os.ReadFile(statePath(root, session)) //nolint:gosec // G304: sanitized engine-owned path
-	if err == nil {
-		_ = json.Unmarshal(raw, s)
+	if err != nil {
+		return s, false
 	}
-	return s
+	_ = json.Unmarshal(raw, s)
+	return s, true
+}
+
+// OwnWork returns the knowledge paths a session wrote, as recorded by the
+// post-edit and post-bash hooks; known is false when the session has no
+// state (no session id, or hooks not wired), so callers fall back to the
+// uncommitted files (docs/spec/14 §2).
+func OwnWork(root, session string) (paths []string, known bool) {
+	if session == "" {
+		return nil, false
+	}
+	s, ok := readState(root, session)
+	if !ok {
+		return nil, false
+	}
+	return slices.Clone(s.Knowledge), true
 }
 
 // update loads, mutates and saves a session's state under a lock.
@@ -67,6 +91,16 @@ func update(root, session string, fn func(*State)) error {
 		return fmt.Errorf("session state: %w", err)
 	}
 	return fsutil.WriteAtomic(p, b, 0o600)
+}
+
+// markKnowledge records knowledge paths as this session's own work.
+func (s *State) markKnowledge(paths ...string) {
+	for _, p := range paths {
+		if !slices.Contains(s.Knowledge, p) {
+			s.Knowledge = append(s.Knowledge, p)
+		}
+	}
+	slices.Sort(s.Knowledge)
 }
 
 // markEdited records path and reports whether it was new this session.

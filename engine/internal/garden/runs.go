@@ -134,19 +134,7 @@ func appendHistory(mainRoot string, e HistoryEntry) error {
 	if err != nil {
 		return fmt.Errorf("garden history: %w", err)
 	}
-	p := filepath.Join(mainRoot, filepath.FromSlash(HistoryFile))
-	if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
-		return fmt.Errorf("garden history: %w", err)
-	}
-	f, err := os.OpenFile(p, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600) //nolint:gosec // G304: engine-owned history
-	if err != nil {
-		return fmt.Errorf("garden history: %w", err)
-	}
-	if _, err := f.Write(append(b, '\n')); err != nil {
-		_ = f.Close()
-		return fmt.Errorf("garden history: %w", err)
-	}
-	return f.Close() //nolint:wrapcheck // close of an append-only file
+	return appendLine(filepath.Join(mainRoot, filepath.FromSlash(HistoryFile)), b)
 }
 
 // record appends a history line for the lease's current attempt.
@@ -232,47 +220,6 @@ func writeLastFailure(mainRoot string, s *Session, p *Progress, reason string) {
 	}
 	fmt.Fprintf(&b, "resume with `strata garden resume --force`, or discard with `strata garden abort`\n")
 	_ = fsutil.WriteAtomic(filepath.Join(mainRoot, filepath.FromSlash(lastFailure)), []byte(b.String()), 0o600)
-}
-
-// RenderDigest builds the PR body from the ledger and the gardener's
-// optional summary (docs/spec/07 §6).
-func RenderDigest(mainRoot string, s *Session) string {
-	p, err := LoadProgress(mainRoot, s.Run)
-	if err != nil {
-		return ""
-	}
-	var b strings.Builder
-	summary := ""
-	if raw, err := os.ReadFile(filepath.Join(s.Worktree, filepath.FromSlash(summaryFile))); err == nil { //nolint:gosec // G304: the run's own worktree
-		summary = strings.TrimSpace(string(raw))
-	}
-	// The gardener's summary usually brings its own "## Garden …" heading.
-	if !strings.HasPrefix(summary, "## ") {
-		fmt.Fprintf(&b, "## Garden %s\n\n", s.Run)
-	}
-	if summary != "" {
-		b.WriteString(summary + "\n\n")
-	}
-	c := p.Counts()
-	fmt.Fprintf(&b, "%d done · %d skipped · %d escalated · attempt %d\n", c[TaskDone], c[TaskSkipped], c[TaskEscalated], s.Attempt)
-	for _, sec := range []struct{ status, title string }{
-		{TaskEscalated, "Questions raised"}, {TaskDone, "Done"}, {TaskSkipped, "Skipped / deferred"},
-	} {
-		var lines []string
-		for _, id := range p.Order {
-			if t := p.Tasks[id]; t.Status == sec.status {
-				line := "- `" + id + "`"
-				if t.Note != "" {
-					line += " — " + t.Note
-				}
-				lines = append(lines, line)
-			}
-		}
-		if len(lines) > 0 {
-			fmt.Fprintf(&b, "\n### %s\n%s\n", sec.title, strings.Join(lines, "\n"))
-		}
-	}
-	return b.String()
 }
 
 // RecordOutcome appends an outcome for the current lease holder's attempt

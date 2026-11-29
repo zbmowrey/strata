@@ -370,3 +370,52 @@ func (d *Doc) LineCol(off int) (line, col int) {
 	col = off - bytes.LastIndexByte(d.Raw[:off], '\n')
 	return line, col
 }
+
+// ProseLines calls fn for every body line outside code fences, with inline
+// code spans removed, and its 1-based line number in the file.
+func (d *Doc) ProseLines(fn func(line int, text string)) {
+	raw := d.Raw
+	var open *fence
+	line := d.BodyLine
+	for pos := d.BodyStart; pos < len(raw); line++ {
+		l, next := lineAt(raw, pos)
+		s := strings.TrimRight(string(l), "\r")
+		pos = next
+		if open != nil {
+			if open.closes(s) {
+				open = nil
+			}
+			continue
+		}
+		if f, ok := fenceOpen(s); ok {
+			open = &f
+			continue
+		}
+		fn(line, StripCodeSpans(s))
+	}
+}
+
+// StripCodeSpans removes inline code spans (`…`) from a line.
+func StripCodeSpans(s string) string {
+	if !strings.Contains(s, "`") {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		if s[i] != '`' {
+			b.WriteByte(s[i])
+			i++
+			continue
+		}
+		n := 0
+		for i+n < len(s) && s[i+n] == '`' {
+			n++
+		}
+		j := skipCodeSpan(s, i)
+		if j == i+n {
+			b.WriteString(s[i:j]) // an unterminated run is text
+		}
+		i = j
+	}
+	return b.String()
+}

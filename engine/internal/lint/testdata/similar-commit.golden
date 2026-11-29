@@ -1,0 +1,3 @@
+knowledge/db/cache/cache-tags.md:6:1  warning  tag/new  tag "cached" is used by no other shard or playbook and is not in .strata/vocabulary.txt; nearest: caching, caching-warm (hint: reuse an existing tag, or add it to .strata/vocabulary.txt if it is meant to be new)
+knowledge/db/cache/cache-tags.md:6:1  warning  tag/new  tag "zzqx" is used by no other shard or playbook and is not in .strata/vocabulary.txt (hint: reuse an existing tag, or add it to .strata/vocabulary.txt if it is meant to be new)
+knowledge/db/pool/pool-size-again.md:1:1  error    dup/candidate  likely duplicate of "pool-size" (knowledge/db/pool/pool-size.md; title Dice 0.99) (hint: merge them into one shard (one owner per fact), or record the review: `distinct_from: [pool-size]`)

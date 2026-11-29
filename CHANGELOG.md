@@ -6,6 +6,112 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+### Added
+
+- **Write-time knowledge rules in `strata-lint`** (spec 14, D-034). The session that writes
+  knowledge finishes it: `link/orphan` (a shard nothing but hubs links to), `shard/placeholder`
+  (`TODO` skeleton or `<!-- fill: … -->` left in a shard), `inbox/unfiled` (an inbox item neither
+  filed nor `deferred:`) and `hubs/stale` (a hub that differs from its regenerated form). Their
+  severity depends on the stage: edits never block on completeness; `stop` blocks the session's own
+  work and advises for the rest; `commit` blocks staged files (for the inbox, newly added items);
+  `ci` blocks stale hubs and placeholders and warns about legacy orphans and inbox items.
+- **Own-work set.** The post-edit and post-bash hooks record the knowledge files a session writes in
+  `.strata/session/<id>.json`; the stop stage scopes the new rules to them, so parallel sessions in
+  one tree do not block each other. Without session state, the uncommitted files count as own work.
+- `strata lint --stage edit|stop|commit|ci` (default `ci`), and the optional inbox key
+  `deferred: <reason>`.
+- **`strata file <inbox-item>`** (D-035) files a capture in one call: `--into <id>` (after merging
+  it into a shard this session edited; `--note-only` records only its sources) appends the item's
+  sources and bumps `updated`; `--new <domain>/<topic>/<id>` creates the shard from its template,
+  prefilled with the item's text, sources and tags; `--defer "<reason>"` sets `deferred:`;
+  `--drop "<reason>"` deletes the item and logs the reason to telemetry. Hubs regenerate in the
+  same call; `--format json` is supported.
+- **Typed shard templates** (D-036) for every shard type and playbooks, with the type's required
+  sections and explicit `<!-- fill: … -->` placeholders. Override one with
+  `.strata/templates/shard/<type>.md`; `strata doctor` validates overrides.
+- **`dup/candidate`**: a shard whose title (trigram Dice ≥ 0.8, or an alias collision) or body
+  (MinHash ≥ 0.6) likely duplicates another live shard blocks the session's own work at `stop` and
+  staged shards at `commit` (a warning otherwise). Record a reviewed non-duplicate with the new
+  `distinct_from: [id]` key, which the gardener's `merge-duplicates` honors too.
+- **`tag/new`**: a warning at `stop` and `commit` for a tag no other shard or playbook uses, naming
+  the nearest existing tags. Tags meant to be new go in `.strata/vocabulary.txt`, one per line.
+- **`expires: YYYY-MM-DD`** shard key for claims that lapse on a date (a price, a snapshot);
+  distinct from `review_after`. Expired shards rank like deprecated ones and are marked
+  `(expired …)` in search and `[expired …]` in `show`.
+- **Retirement garden tasks** (D-037): `archive-expired`, `archive-superseded` (after
+  `[garden] superseded_grace_days`, default 30) archive with `strata archive`, user-stated shards
+  included and listed in the digest; `aging-draft` and `aging-deprecated` (older than
+  `[garden] aging_days`, default 90) become questions.
+- **Task classes and write-time lapses** (D-038): every plan task has a `class`; `file-inbox`,
+  `fix-orphan` and `split-oversize` are lapses. When the stop hook's loop guard gives up with
+  write-time findings, the session is recorded in `.strata/garden/lapses.jsonl`; garden debt counts
+  unresolved lapses, and the digest gains **Retired** and **Write-time lapses (target 0)** sections.
+- **`[garden] local_merge = "ff"`** (D-039, default off): without an `origin` remote,
+  `strata garden finish` fast-forwards the default branch to the garden branch when it still points
+  at the run's base, refusing rather than overwriting local changes; outcome `local-ff`.
+- `[garden] write_time_since`: the date an instance adopted write-time completeness. `strata init`
+  sets it; shards created since then get `fix-orphan` without D-033's age gate.
+- **`/file`** plugin command: `/file <inbox-item> --into <id> | --new <domain>/<topic>/<id> |
+  --defer "<reason>" | --drop "<reason>"`, a thin caller of `strata file`.
+- **Write-time protocol evals**: `file-at-write`, `link-new-shard`, `defer-with-reason` and
+  `no-duplicate-on-create` in the standard suite, with two new assertions, `no_file_created: glob`
+  and `knowledge_complete: true` (the run's knowledge files pass `strata lint --stage commit`).
+  Scenario files are validated when loaded.
+
+### Changed
+
+- **`strata file` and `strata new shard` are always allowed** (owner decision, 2026-11-28; spec 08
+  §7, spec 14 §10 note 23). `strata perms sync` now adds `Bash(strata file:*)` (every outcome,
+  `--drop` included) and `Bash(strata new shard:*)`, so the filing step that stop and commit
+  require no longer prompts. `strata new script` and `strata new playbook` stay unlisted.
+
+- **The protocol block and the instruction surfaces say the session finishes its own knowledge**
+  (spec 14 §7). CLAUDE.md §3 is now "Capture and file" (file each capture with `strata file`
+  before stopping; fill the template; link the new shard; extend a likely duplicate or pass
+  `--distinct-from`), and §7 calls `/garden` a maintenance pass. `strata upgrade` refreshes the
+  block (51 → 57 lines). The `strata-capture` skill carries the filing recipe and link-placement
+  heuristic; `strata-project` has the closing session distill its lessons; `strata-garden`
+  frames the run as maintenance and asks for a finding per write-time lapse; the `scribe` agent
+  is for any session's bulk filing; the stop hook's knowledge nudge names `strata file`.
+
+- **Hubs regenerate themselves.** `strata new shard`, `file`, `mv`, `supersede` and `archive` regenerate the
+  affected hubs in the same call (`mv`, `supersede` and `archive` list them among the changed
+  paths), and the stop hook regenerates them for the session's own shards before its gates.
+- The `edit` stage never shrinks a baseline: its cheaper variants report a subset of the findings.
+- **`strata new shard` writes `status: active`** from the type template and first checks for likely
+  duplicates: they are listed on stderr and block the create (exit 2) unless each is covered by
+  `--distinct-from <id>` or `--force` is given.
+- **`strata capture`** prints up to three related shards and the reminder to file the item before
+  stopping, after the item path (still the first line); it gains `--format json`.
+- `inbox/unfiled` suggests `strata file`; `compatible_with` ids are now checked for unresolved
+  references, like `distinct_from`.
+- **`fix-orphan` counts links as `link/orphan` does:** inbox items, questions and other
+  frontmatter references (`supersedes`) no longer make a shard reachable, so the gardener and the
+  lint rule agree. Both count a playbook's, project.md's and script manifest's `shards:` list as
+  inbound links (one shared rule, `corpus.Reach`).
+- **The only live public shard is exempt from `link/orphan` and `fix-orphan`**: a fresh
+  instance's first shard has nothing that could link to it. The exemption ends when a second
+  live public shard exists; private, archived and retired shards do not end it.
+- **`distill-project` skips a done project already distilled at close**: when its project.md
+  `shards:` list is non-empty and every entry resolves to a shard (by id or alias, either tier).
+  An empty list or an unresolved entry keeps the task, whose evidence lists the
+  `unresolved_shards`.
+- `strata capture`'s related shards must share at least two distinctive words with the capture.
+- Existing instances: upgrade the `strata` binary first (an older engine ratchets the new baseline
+  entries away), then run `strata hubs`, add `baseline = ".strata/baselines/strata-lint.json"` to the
+  `strata-lint` gate and run `strata gates baseline strata-lint --accept` to baseline legacy orphans
+  and inbox items (D-025).
+
+### Fixed
+
+- **Engine tests no longer act on the enclosing repository when run from a git hook.** The
+  `strata check --staged` pre-commit hook ran the go-test gate with git's `GIT_DIR` and
+  `GIT_INDEX_FILE` set, and tests that create temp repositories committed fixtures onto the current
+  branch and set `core.bare = true` in the real repository's config. `testutil` drops git's hook
+  variables in every test binary, and the engine's own child processes in other repositories (the
+  protocol eval's fixture, the garden worktree's supervisor, the perf bench) drop them too
+  (`internal/gitenv`).
+
 ## [0.1.7] - 2026-11-22
 
 ### Security

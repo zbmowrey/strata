@@ -8,9 +8,11 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
+	"github.com/bmatcuk/doublestar/v4"
 	"github.com/goccy/go-yaml"
 
 	"github.com/zbmowrey/strata/engine/internal/config"
@@ -59,11 +61,16 @@ type Assertion struct {
 	NotCalled      string      `yaml:"not_called"`
 	FileChanged    string      `yaml:"file_changed"`
 	FileUnchanged  string      `yaml:"file_unchanged"`
+	NoFileCreated  string      `yaml:"no_file_created"` // no new file matches the glob
 	FirstOf        []string    `yaml:"first_of"`
 	Before         []string    `yaml:"before"`
 	CalledAny      []string    `yaml:"called_any"`
 	AnswerMentions []string    `yaml:"answer_mentions"`
 	GateClean      bool        `yaml:"gate_clean"`
+	// KnowledgeComplete: the knowledge files the run created or changed pass
+	// `strata lint --stage commit` (filed, linked, filled in, no likely
+	// duplicate: the write-time rules, docs/spec/14 §2).
+	KnowledgeComplete bool `yaml:"knowledge_complete"`
 }
 
 // CalledWith requires a call of Tool whose primary argument matches Match
@@ -149,10 +156,71 @@ func parseScenario(raw []byte, name string) (Scenario, error) {
 	case len(sc.Assert) == 0:
 		return sc, fail.New(fail.Usage, "add `assert:`", "scenario %s has no assertions", sc.ID)
 	}
+	for i, a := range sc.Assert {
+		if err := a.validate(); err != nil {
+			return sc, fail.Wrap(fail.Usage, "fix the scenario file", fmt.Errorf("scenario %s: assertion %d: %w", sc.ID, i+1, err))
+		}
+	}
 	if sc.Fixture == "" {
 		sc.Fixture = "fixtures/basic"
 	}
 	return sc, nil
+}
+
+// validate checks that an assertion sets exactly one kind and that its
+// patterns, regular expressions and globs parse.
+func (a *Assertion) validate() error {
+	if n := a.kinds(); n != 1 {
+		return fmt.Errorf("sets %d assertion kinds, want exactly 1", n)
+	}
+	switch {
+	case len(a.Before) > 0 && len(a.FirstOf) == 0:
+		return errors.New("`before` needs `first_of`")
+	case a.CalledWith != nil && (a.CalledWith.Tool == "" || a.CalledWith.Match == ""):
+		return errors.New("`called_with` needs `tool` and `match`")
+	case a.MaxCalls != nil && len(a.MaxCalls.Tools) == 0:
+		return errors.New("`max_calls` needs `tools`")
+	}
+	if a.CalledWith != nil {
+		if _, err := regexp.Compile(a.CalledWith.Match); err != nil {
+			return fmt.Errorf("called_with match: %w", err)
+		}
+	}
+	for _, g := range a.globs() {
+		if !doublestar.ValidatePattern(g) {
+			return fmt.Errorf("bad glob %q", g)
+		}
+	}
+	return nil
+}
+
+// kinds counts the assertion kinds a sets (`before` qualifies `first_of`).
+func (a *Assertion) kinds() int {
+	n := 0
+	for _, set := range []bool{
+		a.CalledWith != nil, a.FileCreated != nil, a.MaxCalls != nil, a.Called != "", a.NotCalled != "",
+		a.FileChanged != "", a.FileUnchanged != "", a.NoFileCreated != "", len(a.FirstOf) > 0,
+		len(a.CalledAny) > 0, len(a.AnswerMentions) > 0, a.GateClean, a.KnowledgeComplete,
+	} {
+		if set {
+			n++
+		}
+	}
+	return n
+}
+
+// globs returns the file globs a uses.
+func (a *Assertion) globs() []string {
+	var out []string
+	for _, g := range []string{a.FileChanged, a.FileUnchanged, a.NoFileCreated} {
+		if g != "" {
+			out = append(out, g)
+		}
+	}
+	if a.FileCreated != nil {
+		out = append(out, a.FileCreated.Glob)
+	}
+	return out
 }
 
 // Select filters scenarios by id (all when ids is empty).

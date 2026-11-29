@@ -8,6 +8,14 @@ import (
 	"github.com/zbmowrey/strata/engine/internal/finding"
 )
 
+// InboxKeys are the frontmatter keys of an inbox item. Captures write the
+// first six; deferred records why the session left the item unfiled
+// (docs/spec/14 §3), which satisfies inbox/unfiled.
+var InboxKeys = []string{"type", "captured", "session", "project", "tags", "shard", "sources", KeyDeferred}
+
+// KeyDeferred marks an inbox item deliberately left for the gardener.
+const KeyDeferred = "deferred"
+
 // Inbox validates a capture: only the minimal frontmatter is checked;
 // captures have no size limits (docs/spec/02-knowledge.md §8.1).
 func Inbox(file string, d *doc.Doc, parseErr error) []finding.Finding {
@@ -20,6 +28,9 @@ func Inbox(file string, d *doc.Doc, parseErr error) []finding.Finding {
 	c.date("captured")
 	checkSources(c, "inferred")
 	c.list(KeyTags)
+	if _, ok := c.meta.Get(KeyDeferred); ok && strings.TrimSpace(c.str(KeyDeferred)) == "" {
+		c.at(finding.Error, RuleRequired, KeyDeferred, "write the reason: `deferred: <why this waits for the gardener>`", "deferred needs a reason")
+	}
 	return c.out
 }
 

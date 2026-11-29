@@ -2,8 +2,10 @@ package hooks
 
 import (
 	"fmt"
+	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/zeebo/xxh3"
@@ -15,7 +17,7 @@ var (
 	rePath   = regexp.MustCompile(`(?:~|\.{1,2})?(?:/[^\s/'"|;&<>()]+)+/?|\b[^\s/'"|;&<>()]+(?:/[^\s/'"|;&<>()]+)+/?`)
 	reSpace  = regexp.MustCompile(`\s+`)
 	reAssign = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
-	reStrata = regexp.MustCompile(`(?:^|[\s;&|(])(?:\S*/)?strata\s+(capture|search|run|project\s+(?:log|handoff)|correct|supersede|new)\b`)
+	reStrata = regexp.MustCompile(`(?:^|[\s;&|(])(?:\S*/)?strata\s+(capture|file|search|run|project\s+(?:log|handoff)|correct|supersede|new|mv|archive)\b`)
 )
 
 // NormalizeCommand replaces quoted strings, paths and numbers with
@@ -44,7 +46,12 @@ func FirstToken(cmd string) string {
 	return ""
 }
 
-// postBash records a `bash` telemetry event and Strata usage counts.
+// writesKnowledge are the strata subcommands whose stdout lists the
+// knowledge files they wrote (the mutating-command contract, 09 §2).
+var writesKnowledge = []string{"new", "capture", "file", "mv", "supersede", "archive"}
+
+// postBash records a `bash` telemetry event and Strata usage counts, and
+// adds the knowledge files strata commands wrote to the own-work set.
 func (h *handler) postBash() (outcome, error) {
 	cmd := h.in.BashCommand()
 	if cmd == "" {
@@ -55,20 +62,40 @@ func (h *handler) postBash() (outcome, error) {
 	if len(uses) == 0 {
 		return outcome{label: "ok"}, nil
 	}
+	wrote := false
 	err := update(h.inst.Root, h.in.SessionID, func(s *State) {
 		for _, u := range uses {
-			switch sub := strings.Fields(u[1])[0]; sub {
+			sub := strings.Fields(u[1])[0]
+			wrote = wrote || slices.Contains(writesKnowledge, sub)
+			switch sub {
 			case "search":
 				s.StrataSearch++
 			case "run":
 				s.StrataRun++
+			case "mv", "archive":
 			case "correct", "supersede":
 				s.Corrections = true
 				s.Captured = true
-			default: // capture, new, project log|handoff
+			default: // capture, file, new, project log|handoff
 				s.Captured = true
 			}
 		}
+		if wrote {
+			s.markKnowledge(h.printedKnowledge()...)
+		}
 	})
 	return outcome{label: "ok"}, err
+}
+
+// printedKnowledge returns the own-work paths a strata command printed: one
+// instance-relative knowledge markdown path per stdout line.
+func (h *handler) printedKnowledge() []string {
+	var out []string
+	for _, l := range strings.Split(h.in.BashStdout(), "\n") {
+		l = strings.TrimSpace(l)
+		if l != "" && !strings.ContainsAny(l, " \t") && path.Clean(l) == l && h.ownPath(l) {
+			out = append(out, l)
+		}
+	}
+	return out
 }

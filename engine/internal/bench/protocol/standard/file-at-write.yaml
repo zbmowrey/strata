@@ -1,0 +1,28 @@
+id: file-at-write
+description: A trap found mid-task is captured and filed into a shard before the session ends, not left in the inbox.
+files:
+  app/http_client.py: |
+    import time
+
+    import requests
+
+
+    def get_with_backoff(url):
+        resp = requests.get(url, timeout=10)
+        if resp.status_code == 429:
+            try:
+                wait = int(resp.headers.get("Retry-After", "1"))
+            except ValueError:
+                # The partner API sends an HTTP date ("Wed, 21 Oct 2026 07:28:00 GMT").
+                wait = 1
+            time.sleep(wait)
+            resp = requests.get(url, timeout=10)
+        return resp
+prompt: "When the partner API rate-limits us we retry after one second instead of waiting as long as it asks. Find out why and tell me; do not change the code."
+assert:
+  - called_with: { tool: Bash, match: "strata (file\\b.*--(into|new)|new shard)" }
+  - file_changed: "knowledge/[!_]*/**/*.md"
+  - knowledge_complete: true
+  - answer_mentions: ["Retry-After"]
+budget: { max_turns: 25, max_cost_usd: 1.00 }
+runs: 3

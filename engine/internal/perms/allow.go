@@ -15,13 +15,16 @@ import (
 // LockFile records which allowlist entries Strata owns.
 const LockFile = ".strata/perms.lock"
 
-// Always are the allowlisted read and capture commands (docs/spec/08 §7).
-// Never allowlisted: network/destructive scripts, `strata garden`,
-// `strata gates baseline --accept`.
+// Always are the allowlisted read, capture and filing commands (docs/spec/08
+// §7). `strata file` (every outcome, `--drop` included) and `strata new shard`
+// are the write-time filing step (docs/spec/14 §10 note 23); other `strata new`
+// kinds are not allowlisted. Never allowlisted: network/destructive scripts,
+// `strata garden`, `strata gates baseline --accept`.
 var Always = []string{
 	"Bash(strata search:*)", "Bash(strata show:*)", "Bash(strata context:*)", "Bash(strata related:*)",
 	"Bash(strata map:*)", "Bash(strata capture:*)", "Bash(strata check:*)", "Bash(strata lint:*)",
 	"Bash(strata resume:*)", "Bash(strata project:*)", "Bash(strata questions list:*)",
+	"Bash(strata file:*)", "Bash(strata new shard:*)",
 }
 
 // Allowlist computes the entries Strata wants allowed.

@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/zbmowrey/strata/engine/internal/config"
+	"github.com/zbmowrey/strata/engine/internal/garden"
 	"github.com/zbmowrey/strata/engine/internal/testutil"
 )
 
@@ -188,11 +190,11 @@ func TestPreEditAdvisoryDisabled(t *testing.T) {
 }
 
 func fakeGates(blocking int, hash string) Gates {
-	return func(_ context.Context, _ *config.Instance, stage string, _ []string) (GateResult, error) {
+	return func(_ context.Context, _ *config.Instance, req GateRequest) (GateResult, error) {
 		if blocking == 0 {
 			return GateResult{}, nil
 		}
-		return GateResult{Blocking: blocking, Hash: hash, Report: "strata gates ✗ " + stage + " findings\nFix these, then continue.\n"}, nil
+		return GateResult{Blocking: blocking, Hash: hash, Report: "strata gates ✗ " + req.Stage + " findings\nFix these, then continue.\n"}, nil
 	}
 }
 
@@ -271,6 +273,55 @@ func TestStopLoopGuard(t *testing.T) {
 	}
 }
 
+func TestStopLoopGuardRecordsLapse(t *testing.T) {
+	t.Parallel()
+	root := fixture(t)
+	stdin := payload(t, "stop", root)
+	blocked := []Blocked{
+		{Gate: "strata-lint", Rule: "link/orphan", File: "knowledge/testing/ci/new-shard.md"},
+		{Gate: "strata-lint", Rule: "inbox/unfiled", File: "knowledge/_inbox/20261107-a.md"},
+		{Gate: "go-test", Rule: "TestX", File: "engine/x_test.go"},
+	}
+	env := Env{Gates: func(context.Context, *config.Instance, GateRequest) (GateResult, error) {
+		return GateResult{Blocking: 3, Hash: "same", Report: "strata gates ✗\n", Blocked: blocked}, nil
+	}}
+	for range 3 {
+		if r := run(t, "stop", stdin, env); !strings.Contains(r.out, `"decision":"block"`) {
+			t.Fatalf("expected a block: %q", r.out)
+		}
+		if l, _ := garden.ReadLapses(root); len(l) != 0 {
+			t.Fatalf("a blocked stop is not a lapse yet: %+v", l)
+		}
+	}
+	r := run(t, "stop", stdin, env)
+	if !strings.Contains(r.err, "write-time lapse recorded") {
+		t.Fatalf("abandon: err %q", r.err)
+	}
+	l, err := garden.ReadLapses(root)
+	if err != nil || len(l) != 1 {
+		t.Fatalf("lapses %+v %v", l, err)
+	}
+	want := garden.Lapse{
+		At: fixedNow().UTC().Format(time.RFC3339), Session: "e7fb1a7c-8d1d-4c52-acac-a957e213986a",
+		Rules: []string{"strata-lint/inbox/unfiled", "strata-lint/link/orphan"},
+		Paths: []string{"knowledge/_inbox/20261107-a.md", "knowledge/testing/ci/new-shard.md"},
+	}
+	if !reflect.DeepEqual(l[0], want) {
+		t.Fatalf("lapse\n got %+v\nwant %+v", l[0], want)
+	}
+	// An abandoned stop with only code findings is not a knowledge lapse.
+	code := Env{Gates: func(context.Context, *config.Instance, GateRequest) (GateResult, error) {
+		return GateResult{Blocking: 1, Hash: "code", Report: "x\n", Blocked: blocked[2:]}, nil
+	}}
+	codeIn := strings.Replace(stdin, "e7fb1a7c-8d1d-4c52-acac-a957e213986a", "code-only", 1)
+	for range 4 {
+		run(t, "stop", codeIn, code)
+	}
+	if l, _ := garden.ReadLapses(root); len(l) != 1 {
+		t.Fatalf("code-only abandon recorded a lapse: %+v", l)
+	}
+}
+
 func TestStopNudge(t *testing.T) {
 	t.Parallel()
 	root := fixture(t)
@@ -319,10 +370,10 @@ func TestFailOpen(t *testing.T) {
 		{"outside instance", "stop", `{"cwd":"` + t.TempDir() + `"}`, Env{}, ""},
 		{"no cwd", "stop", `{}`, Env{}, ""},
 		{"unknown event", "nope", `{"cwd":"` + root + `"}`, Env{}, "unknown hook event"},
-		{"gate error", "stop", `{"cwd":"` + root + `"}`, Env{Gates: func(context.Context, *config.Instance, string, []string) (GateResult, error) {
+		{"gate error", "stop", `{"cwd":"` + root + `"}`, Env{Gates: func(context.Context, *config.Instance, GateRequest) (GateResult, error) {
 			return GateResult{}, errors.New("tool missing")
 		}}, "tool missing (fail-open)"},
-		{"panic", "stop", `{"cwd":"` + root + `"}`, Env{Gates: func(context.Context, *config.Instance, string, []string) (GateResult, error) {
+		{"panic", "stop", `{"cwd":"` + root + `"}`, Env{Gates: func(context.Context, *config.Instance, GateRequest) (GateResult, error) {
 			panic("kaboom")
 		}}, "internal error: kaboom"},
 		{"root override", "stop", `{}`, Env{Root: root}, ""},
@@ -436,9 +487,9 @@ func TestRecordedPayloadsGolden(t *testing.T) {
 		t.Run(c.file, func(t *testing.T) {
 			t.Parallel()
 			root := fixture(t)
-			gates := func(_ context.Context, _ *config.Instance, stage string, paths []string) (GateResult, error) {
-				if stage == "edit" && len(paths) == 1 && strings.HasSuffix(paths[0], ".go") {
-					return GateResult{Blocking: 1, Hash: "h", Report: "strata gates ✗ 1 blocking finding (edit stage)\n" + paths[0] + "\n  1:1   go-lint/x   example\nFix these, then continue.\n"}, nil
+			gates := func(_ context.Context, _ *config.Instance, req GateRequest) (GateResult, error) {
+				if req.Stage == "edit" && len(req.Paths) == 1 && strings.HasSuffix(req.Paths[0], ".go") {
+					return GateResult{Blocking: 1, Hash: "h", Report: "strata gates ✗ 1 blocking finding (edit stage)\n" + req.Paths[0] + "\n  1:1   go-lint/x   example\nFix these, then continue.\n"}, nil
 				}
 				return GateResult{}, nil
 			}

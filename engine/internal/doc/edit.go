@@ -40,6 +40,28 @@ func quote(s string) string {
 // inserting it before the first existing key that sorts after it in order
 // (else at the end). Comments, key order and all other bytes are preserved.
 func SetKey(raw []byte, key, rendered string, order []string) ([]byte, error) {
+	return SetBlock(raw, key, key+": "+rendered+"\n", order)
+}
+
+// KeyBlock returns the raw lines of key's block (the key line and its
+// continuation lines), or nil when the key is absent.
+func KeyBlock(raw []byte, key string) ([]string, error) {
+	d, err := Parse("", raw)
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", key, err)
+	}
+	lines := strings.SplitAfter(string(d.Frontmatter), "\n")
+	from, to := BlockOf(lines, key)
+	if from < 0 {
+		return nil, nil
+	}
+	return lines[from:to], nil
+}
+
+// SetBlock is SetKey with the key's whole block already rendered (the key
+// line and any continuation lines, each ending in a newline), for block-
+// style values such as a list of sources.
+func SetBlock(raw []byte, key, block string, order []string) ([]byte, error) {
 	d, err := Parse("", raw)
 	if err != nil {
 		return nil, fmt.Errorf("set %s: %w", key, err)
@@ -49,7 +71,7 @@ func SetKey(raw []byte, key, rendered string, order []string) ([]byte, error) {
 	}
 	start := bytes.Index(raw, d.Frontmatter)
 	lines := strings.SplitAfter(string(d.Frontmatter), "\n")
-	line := key + ": " + rendered + "\n"
+	line := block
 	from, to := BlockOf(lines, key)
 	if from >= 0 {
 		lines = slices.Replace(lines, from, to, line)

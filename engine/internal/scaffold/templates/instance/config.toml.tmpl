@@ -3,3 +3,8 @@
 
 [engine]
 min_version = "{{.MinVersion}}"
+
+[garden]
+# Shards created on or after this date are held to write-time completeness
+# (docs/spec/14): the gardener's fix-orphan skips D-033's age gate for them.
+write_time_since = "{{.Today}}"

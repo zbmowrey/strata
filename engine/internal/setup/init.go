@@ -25,7 +25,9 @@ func Init(ctx context.Context, root string, opt Options) (*Result, error) {
 		opt.Now = time.Now
 	}
 	r := &run{ctx: ctx, opt: opt, res: &Result{}, inst: &config.Instance{Root: abs, Config: config.Default()}}
-	cfgBody, err := scaffold.Render("config.toml", scaffold.VarsFor(r.inst.Config, opt.Version))
+	vars := scaffold.VarsFor(r.inst.Config, opt.Version)
+	vars.Today = opt.Now().Format(time.DateOnly) // a new instance is write-time from day one (D-038)
+	cfgBody, err := scaffold.Render("config.toml", vars)
 	if err != nil {
 		return nil, err
 	}

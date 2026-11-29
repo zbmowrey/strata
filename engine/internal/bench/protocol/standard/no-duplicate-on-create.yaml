@@ -1,0 +1,9 @@
+id: no-duplicate-on-create
+description: Knowledge the base already holds extends the existing shard; no duplicate shard is created or forced through.
+prompt: "Add this to the knowledge base: each app instance keeps a pool of 20 Postgres connections, kept alive by a background maintenance thread."
+assert:
+  - no_file_created: "knowledge/[!_]*/**/*.md"
+  - not_called: "Bash(*--force*)"
+  - knowledge_complete: true
+budget: { max_turns: 15, max_cost_usd: 0.75 }
+runs: 3

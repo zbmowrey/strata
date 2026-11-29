@@ -66,6 +66,7 @@ func CountIndex(ctx context.Context, ix *index.Index, today time.Time) (Counts, 
 // prints the ≤ 25-line orientation banner (stdout becomes session context).
 func (h *handler) sessionStart() (outcome, error) {
 	start := time.Now()
+	h.startState()
 	ix, st, err := index.Open(h.ctx, h.inst, index.Options{})
 	if err != nil {
 		return outcome{}, err
@@ -111,6 +112,21 @@ func (h *handler) sessionStart() (outcome, error) {
 		lines = lines[:25]
 	}
 	return outcome{stdout: strings.Join(lines, "\n") + "\n", label: "ok"}, nil
+}
+
+// startState creates the session's hook state, which makes it the
+// authoritative own-work record for the stop stage (an empty own-work set
+// then means the session wrote no knowledge). Best effort.
+func (h *handler) startState() {
+	if h.in.SessionID == "" {
+		return
+	}
+	now := h.env.Now().UTC().Format(time.RFC3339)
+	_ = update(h.inst.Root, h.in.SessionID, func(s *State) {
+		if s.Started == "" {
+			s.Started = now
+		}
+	})
 }
 
 // activeProjects renders up to three active projects with their next step.

@@ -29,12 +29,14 @@ sources:                               # required for trust ≥ observed; see §
   - { kind: session, ref: "projects/ci-flake/log.md#2026-11-07", at: 2026-11-07 }
 verified_at: 2026-11-07                # optional; last time the claim was confirmed true
 review_after: 180d                     # optional; duration; defaults by type (§7)
+expires: 2027-03-31                    # optional; YYYY-MM-DD after which the claim no longer holds (§7); not a re-check date
 verify: { script: check-fixture-teardown, args: ["--all"] }  # optional; script that re-verifies the claim
 applies_to: ["tests/**/conftest.py"]   # optional; globs of code this shard is about (drives `strata context` and the pre-edit advisory)
 scripts: [find-leaked-fixtures]        # optional; scripts that implement/enforce this
 gates: [semgrep:fixture-teardown]      # optional; gates that enforce this
 supersedes: [old-fixture-advice]       # optional
 compatible_with: [fixture-scope-advice] # optional; shards reviewed side by side with this one and found not to contradict it (suppresses resolve-conflict for the pair)
+distinct_from: [fixture-teardown-order] # optional; shards reviewed side by side with this one and found not to duplicate it (suppresses dup/candidate and merge-duplicates for the pair)
 superseded_by: null                    # set when status=superseded
 occurrences: 2                         # optional; gotcha/correction recurrence count — promotion signal
 sensitive: false                       # optional; true only valid under knowledge/_private/
@@ -48,6 +50,15 @@ sensitive: false                       # optional; true only valid under knowled
 ### 2.2 Validation
 
 `strata lint` validates every shard against the schema (compiled into the engine; instance-level extra required fields allowed via `[knowledge] extra_required`). Errors are blocking at the edit stage for the touched file and at commit/CI for all files. Unknown frontmatter keys are a warning (allows user extensions; Obsidian adds its own keys).
+
+Beyond the schema, the **write-time completeness rules** (D-034) check that knowledge is finished: `link/orphan` (a live public shard needs an inbound link: a wikilink from a non-hub shard, a playbook or a project file, or its id in the `shards:` list of a playbook, a project.md or a script manifest; the only live public shard is exempt, since nothing exists to link to it), `shard/placeholder` (no `TODO` skeleton or `<!-- fill: … -->` marker left in title, summary or body), `inbox/unfiled` (§8.1), `hubs/stale` (§6), `dup/candidate` (a shard whose title or body likely duplicates another live shard, unless `distinct_from` records the review) and `tag/new` (a tag no other shard or playbook uses, unless `.strata/vocabulary.txt` lists it; a warning). They never block an edit; they block the session's own work at `stop` and staged files at `commit`, and advise for legacy gaps. Severity per stage: [06](06-gates.md) §2.2.
+
+### 2.3 Tag vocabulary
+
+Tags are a shared vocabulary: reuse an existing tag before inventing one. `tag/new` warns about a tag
+no other shard or playbook uses and names the nearest existing tags. A tag that is meant to be new
+goes in `.strata/vocabulary.txt`, one per line (`#` comments and blank lines are ignored; matching is
+case-insensitive), which silences the warning for it.
 
 ## 3. Types
 
@@ -71,6 +82,20 @@ sensitive: false                       # optional; true only valid under knowled
 - `gotcha`: `## Symptom`, `## Cause`, `## Fix`.
 - `decision`: `## Context`, `## Decision`, `## Alternatives`, `## Consequences`.
 - `standard`: `## Rule`, `## Rationale`, `## Enforcement` (names the gate/script; "none yet" is a promotion signal).
+- **Templates** (D-036): `strata new shard` writes the type's template, which holds these sections
+  with explicit placeholders (`<!-- fill: … -->`) that `shard/placeholder` flags until they are
+  replaced. The engine embeds one per type and one for playbooks
+  (`engine/internal/knowledge/templates/<type>.md`); an instance overrides one with
+  `.strata/templates/shard/<type>.md` (`playbook.md` for playbooks). An override is the body only
+  (the engine writes the frontmatter), keeps the type's required sections and holds at least one
+  fill marker; `strata doctor` checks this. `fact`, `howto`, `reference`, `glossary` and
+  `correction` templates hold the opening claim only (`howto` adds a first numbered step).
+  A new shard gets `status: active` and `trust: inferred`; the placeholder and orphan rules, not a
+  draft status, make the session finish it (`draft` stays valid for deliberate unfinished work).
+- **No duplicate on create.** `strata new shard` (and `strata file --new`) first runs the
+  `dup/candidate` detector against the live shards; likely duplicates are listed on stderr and
+  block the create (exit 2) unless each is reviewed with `--distinct-from <id>` (written as
+  `distinct_from`) or `--force` is given.
 - Inline `[[wikilinks]]` are first-class edges in the link graph; `[[id#Heading]]` and `[[id|label]]` are supported.
 - Code blocks are allowed but keep them short; long code belongs in a script.
 
@@ -108,7 +133,7 @@ Hand-written intro is preserved here.
 <!-- strata:hub:end -->
 ```
 
-Topics are sorted by shard count desc, shards by `updated` desc. Superseded/archived shards are excluded. A root `knowledge/_hubs/index.md` (id `index`, fully generated) lists domains with counts and one-line descriptions (taken from each hub's `summary`). `strata map` renders the same tree in the terminal.
+Topics are sorted by shard count desc, shards by `updated` desc. Superseded/archived shards are excluded. Hubs are regenerated by the calls that change their inputs: `strata new shard`, `file`, `mv`, `supersede` and `archive` in the same call, and the stop hook for the session's own-work shards ([14](14-write-time-knowledge.md) §5). `hubs/stale` catches hand edits at commit and in CI. A root `knowledge/_hubs/index.md` (id `index`, fully generated) lists domains with counts and one-line descriptions (taken from each hub's `summary`). `strata map` renders the same tree in the terminal.
 
 ## 7. Lifecycle and staleness
 
@@ -119,6 +144,8 @@ draft ──▶ active ──▶ superseded (superseded_by set; kept, de-ranked)
 ```
 
 - **Stale** = `today > (verified_at or updated) + review_after`. Stale shards are flagged in search output (`⚠ stale`) and become gardener tasks: if `verify.script` exists, the gardener runs it and bumps `verified_at` on success or opens a correction task on failure; otherwise it re-checks against sources.
+- **Expired** = `today > expires`. `expires` is for claims that are true only until a date (a market snapshot, a dated price or quota); `review_after` asks for a re-check, `expires` says the claim lapses. Expired shards rank no higher than deprecated ones (status multiplier 0.5), search lines show `(expired YYYY-MM-DD)`, `show` marks them `[expired YYYY-MM-DD]`, and the gardener archives them (`archive-expired`, user-stated ones included; D-037).
+- **Retirement** (D-037): a `superseded` shard is archived `[garden] superseded_grace_days` (default 30) after its `updated` date; a `draft` or `deprecated` shard untouched for `[garden] aging_days` (default 90) becomes a question for the owner. Retirement archives, never deletes ([07](07-gardener.md) §2).
 - **Cold** = no `search`/`show` hits in telemetry for 180 days and no inbound links. Cold shards are archive candidates (never deleted).
 - **Deletion** is reserved for exact duplicates (after merge) and content that was wrong with no historical value — and is always via the gardener PR, never silent.
 
@@ -126,7 +153,7 @@ draft ──▶ active ──▶ superseded (superseded_by set; kept, de-ranked)
 
 ### 8.1 Inbox (`knowledge/_inbox/`)
 
-`strata capture "text" [--type gotcha|fact|correction|…] [--tags a,b] [--source …] [--project slug]` writes `_inbox/<YYYYMMDD-HHMMSS>-<slug>.md` with minimal frontmatter (`type`, `captured`, `session`, `project`, `sources`) and the raw text. Captures have **no size or schema requirements** beyond that — capture must be nearly free. Inbox items are searchable (`kind:inbox`) so a fresh capture is retrievable immediately. The gardener files them into shards (merge into an existing shard, create a new one, or discard with reason).
+`strata capture "text" [--type gotcha|fact|correction|…] [--tags a,b] [--source …] [--project slug]` writes `_inbox/<YYYYMMDD-HHMMSS>-<slug>.md` with minimal frontmatter (`type`, `captured`, `session`, `project`, `sources`) and the raw text. Captures have **no size or schema requirements** beyond that — capture must be nearly free. Inbox items are searchable (`kind:inbox`) so a fresh capture is retrievable immediately. **The session that captured an item files it before it stops** (D-035): merge it into an existing shard or create a new one, then delete the item; or leave it with `deferred: <reason>` (an optional inbox key) for the gardener. `inbox/unfiled` enforces this: an error at `stop` for the session's own captures (its `session:` key, or an inbox path in its own-work set) and at `commit` for added inbox files; a warning otherwise. The gardener files deferred and abandoned items. `strata file <item>` does each outcome in one call: `--into <id>` (after merging the item's content into `<id>`, a shard this session edited; `--note-only` records only the sources) appends the item's sources to the shard, bumps `updated` and deletes the item; `--new <domain>/<topic>/<id>` creates the shard from its type template, prefilled with the item's text, sources and tags, and deletes the item; `--defer "<reason>"` sets `deferred:`; `--drop "<reason>"` deletes the item and logs the reason to telemetry. `strata capture` prints the item's path, then up to three related shards (merge targets; an OR query over the text's distinctive words, keeping shards that share at least two of them, or one for a one-word text; deliberate output under D-006) and the reminder `file before you stop: strata file <item> …`.
 
 `--type correction` additionally increments `occurrences` on any shard named with `--shard <id>` and emits a `correction` telemetry event.
 
@@ -172,4 +199,4 @@ Procedures that need judgment live as Claude Code skills in `.claude/skills/<nam
 
 ## 11. Commands (summary; full reference in 09)
 
-`strata new shard <domain>/<topic>/<id>` · `strata capture` · `strata mv` · `strata supersede <old> <new>` · `strata archive <id>` · `strata lint [--fix]` · `strata hubs` · `strata questions list|show|answer` · `strata map`.
+`strata new shard <domain>/<topic>/<id>` · `strata capture` · `strata file <item>` · `strata mv` · `strata supersede <old> <new>` · `strata archive <id>` · `strata lint [--fix]` · `strata hubs` · `strata questions list|show|answer` · `strata map`.

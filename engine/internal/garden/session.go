@@ -16,6 +16,7 @@ import (
 	"github.com/zbmowrey/strata/engine/internal/config"
 	"github.com/zbmowrey/strata/engine/internal/fail"
 	"github.com/zbmowrey/strata/engine/internal/forge"
+	"github.com/zbmowrey/strata/engine/internal/gitenv"
 )
 
 // RunMarker is the run lease of the active garden run (docs/spec/07 §9.2).
@@ -31,9 +32,10 @@ type Session struct {
 	HeartbeatAt string `json:"heartbeat_at,omitempty"`
 	TTL         string `json:"ttl,omitempty"`
 	Branch      string `json:"branch"`
-	Worktree    string `json:"worktree"` // absolute
-	Base        string `json:"base"`     // default branch name
-	BaseRef     string `json:"base_ref"` // what the branch was created from
+	Worktree    string `json:"worktree"`           // absolute
+	Base        string `json:"base"`               // default branch name
+	BaseRef     string `json:"base_ref"`           // what the branch was created from
+	BaseSHA     string `json:"base_sha,omitempty"` // the commit BaseRef named then (local fast-forward, D-039)
 	V           int    `json:"v"`
 	Fence       int    `json:"fence,omitempty"`
 	Attempt     int    `json:"attempt,omitempty"`
@@ -66,7 +68,7 @@ type StartResult struct {
 func git(ctx context.Context, dir string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", args...) //nolint:gosec // G204: fixed program, engine-built arguments
 	cmd.Dir = dir
-	cmd.Env = cleanGitEnv(os.Environ())
+	cmd.Env = gitenv.Clean(os.Environ())
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -74,21 +76,6 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
 	}
 	return strings.TrimSpace(string(out)), nil
-}
-
-// cleanGitEnv drops repository-locating variables a git hook exports
-// (GIT_DIR, GIT_INDEX_FILE, …) so commands act on cmd.Dir's repository.
-func cleanGitEnv(env []string) []string {
-	out := env[:0:0]
-	for _, kv := range env {
-		k, _, _ := strings.Cut(kv, "=")
-		switch k {
-		case "GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_PREFIX", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR":
-			continue
-		}
-		out = append(out, kv)
-	}
-	return out
 }
 
 // LoadSession reads the run lease (fail.Usage when none).
@@ -177,12 +164,16 @@ func createWorktree(ctx context.Context, inst *config.Instance, t time.Time, lea
 		prefix = "garden/"
 	}
 	branch, worktree := prefix+lease.Run, inst.Path(".strata", "worktrees", "garden-"+lease.Run)
-	if _, err := git(ctx, inst.Root, "worktree", "add", "--quiet", "-b", branch, worktree, ref); err != nil {
+	sha, err := git(ctx, inst.Root, "rev-parse", "--verify", ref+"^{commit}")
+	if err != nil {
+		return nil, err
+	}
+	if _, err := git(ctx, inst.Root, "worktree", "add", "--quiet", "-b", branch, worktree, sha); err != nil {
 		return nil, err
 	}
 	var out Session
-	err := updateLease(inst.Root, lease.Run, lease.Fence, func(s *Session) {
-		s.Branch, s.Worktree, s.Base, s.BaseRef = branch, worktree, base, ref
+	err = updateLease(inst.Root, lease.Run, lease.Fence, func(s *Session) {
+		s.Branch, s.Worktree, s.Base, s.BaseRef, s.BaseSHA = branch, worktree, base, ref, sha
 		s.HeartbeatAt = t.UTC().Format(time.RFC3339)
 		out = *s
 	})
@@ -325,6 +316,7 @@ type FinishResult struct {
 	CompareURL string    `json:"compare_url,omitempty"`
 	Branch     string    `json:"branch,omitempty"` // set when the branch is kept locally (no origin remote)
 	Digest     string    `json:"digest,omitempty"` // where a local finish saved the digest
+	Merged     string    `json:"merged,omitempty"` // the default branch a local finish fast-forwarded (D-039)
 	Message    string    `json:"message,omitempty"`
 	V          int       `json:"v"`
 	Ready      bool      `json:"ready"`
@@ -375,6 +367,19 @@ func finishLocal(ctx context.Context, inst *config.Instance, s *Session, body st
 	digest := filepath.Join(RunDir(inst.Root, s.Run), "digest.md")
 	if err := os.WriteFile(digest, []byte(body), 0o600); err != nil {
 		return nil, fmt.Errorf("garden digest: %w", err)
+	}
+	if inst.Config.Garden.LocalMerge == LocalMergeFF {
+		res, err := fastForward(ctx, inst, s, digest)
+		if err == nil {
+			return res, nil
+		}
+		if !errors.Is(err, errNoFF) {
+			return nil, err
+		}
+		record(inst.Root, s, OutcomeLocal, time.Now(), nil)
+		return &FinishResult{V: 1, Branch: s.Branch, Digest: digest, Message: fmt.Sprintf(
+			"no origin remote: %v; branch %s kept for review (digest: %s); review with `git log -p %s..%s`, merge it yourself",
+			err, s.Branch, digest, s.Base, s.Branch)}, cleanup(ctx, inst, s, false)
 	}
 	record(inst.Root, s, OutcomeLocal, time.Now(), nil)
 	res := &FinishResult{V: 1, Branch: s.Branch, Digest: digest, Message: fmt.Sprintf(

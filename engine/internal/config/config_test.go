@@ -33,6 +33,9 @@ weights = { title = 20 }
 stop_nudge = "off"
 [federation]
 members = [{ name = "api", path = "~/code/api" }]
+[garden]
+local_merge = "ff"
+write_time_since = "2026-11-28"
 [mystery]
 x = 1
 `))
@@ -44,6 +47,9 @@ x = 1
 	}
 	if cfg.Knowledge.ReviewAfter["fact"].DaysCount() != 30 || cfg.Hooks.StopNudge != "off" || cfg.Federation.Members[0].Name != "api" {
 		t.Errorf("parsed %+v", cfg)
+	}
+	if g := cfg.Garden; g.LocalMerge != "ff" || g.WriteTimeSince != "2026-11-28" || g.SupersededGraceDays != 30 || g.AgingDays != 90 {
+		t.Errorf("garden retirement/merge keys: %+v", g)
 	}
 	if len(warns) != 2 || !strings.Contains(strings.Join(warns, ","), "knowledge.bogus") {
 		t.Errorf("warnings = %v", warns)
@@ -61,6 +67,10 @@ func TestParseErrors(t *testing.T) {
 		"[paths]\nknowledge = \"../x\"\n",
 		"[knowledge]\ncold_after = \"soon\"\n",
 		"[search]\ndefault_limit = \"ten\"\n",
+		"[garden]\nlocal_merge = \"rebase\"\n",
+		"[garden]\naging_days = 0\n",
+		"[garden]\nsuperseded_grace_days = -1\n",
+		"[garden]\nwrite_time_since = \"last week\"\n",
 	} {
 		if _, _, err := Parse([]byte(src)); err == nil {
 			t.Errorf("Parse(%q) succeeded", src)

@@ -3,22 +3,35 @@ package lint
 import (
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/zbmowrey/strata/engine/internal/corpus"
 	"github.com/zbmowrey/strata/engine/internal/doc"
 	"github.com/zbmowrey/strata/engine/internal/finding"
+	"github.com/zbmowrey/strata/engine/internal/schema"
+	"github.com/zbmowrey/strata/engine/internal/textsim"
 )
 
 // table maps identifiers to the items that declare them.
 type table struct {
-	knowledge map[string][]*item // shard, hub and question ids
-	scripts   map[string][]*item
-	playbooks map[string]*item
-	aliases   map[string]string // alias → shard id
+	inbound     map[string]int // shard id → reachable inbound links (lazy)
+	liveShards  int            // live public shards (lazy, with inbound)
+	dupes       *textsim.Dupes // live public shards (lazy, dup/candidate)
+	dupPos      map[*item]int
+	tagUse      map[string]int // lowercase tag → shards and playbooks using it (lazy)
+	dupItems    []*item
+	dupesOnce   sync.Once
+	tagsOnce    sync.Once
+	items       []*item
+	inboundOnce sync.Once
+	knowledge   map[string][]*item // shard, hub and question ids
+	scripts     map[string][]*item
+	playbooks   map[string]*item
+	aliases     map[string]string // alias → shard id
 }
 
 func buildTable(items []*item) *table {
-	t := &table{knowledge: map[string][]*item{}, scripts: map[string][]*item{}, playbooks: map[string]*item{}, aliases: map[string]string{}}
+	t := &table{items: items, knowledge: map[string][]*item{}, scripts: map[string][]*item{}, playbooks: map[string]*item{}, aliases: map[string]string{}}
 	for _, it := range items {
 		if it.id == "" {
 			continue
@@ -146,6 +159,8 @@ func (t *table) refs(it *item) []finding.Finding {
 			{"scripts", it.meta.Strings("scripts"), t.scripts},
 			{"supersedes", it.meta.Strings("supersedes"), t.knowledge},
 			{"superseded_by", nonEmpty(it.meta.String("superseded_by")), t.knowledge},
+			{"compatible_with", it.meta.Strings("compatible_with"), t.knowledge},
+			{schema.KeyDistinctFrom, it.meta.Strings(schema.KeyDistinctFrom), t.knowledge},
 			{"verify", nonEmpty(verify), t.scripts},
 		}
 	case corpus.Script:

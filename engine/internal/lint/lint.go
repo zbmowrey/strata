@@ -30,9 +30,12 @@ const (
 
 // Options select what to lint.
 type Options struct {
+	Stage string        // edit|stop|commit|ci enables the write-time rules; "" = structural lint only
 	Paths []string      // instance-relative path prefixes; empty = everything
 	Kinds []corpus.Kind // empty = all kinds
+	Scope Scope         // whose work the stage-aware rules cover
 	Fix   bool
+	vocab map[string]bool // .strata/vocabulary.txt (tag/new), loaded by Run
 }
 
 // Report is the outcome of a lint run.
@@ -57,6 +60,11 @@ func Run(inst *config.Instance, opt Options) (*Report, error) {
 	files, err := corpus.Walk(inst.Root, layout)
 	if err != nil {
 		return nil, err
+	}
+	if opt.Stage != "" {
+		if opt.vocab, err = LoadVocabulary(inst); err != nil {
+			return nil, err
+		}
 	}
 	items := parseAll(files)
 	rep := check(items, inst.Config, layout, opt)
@@ -180,6 +188,10 @@ func check(items []*item, cfg config.Config, layout corpus.Layout, opt Options) 
 		rep.Findings = append(rep.Findings, tbl.links(it)...)
 		rep.Findings = append(rep.Findings, tbl.refs(it)...)
 		rep.Findings = append(rep.Findings, tbl.duplicates(it)...)
+		rep.Findings = append(rep.Findings, tbl.completeness(it, opt)...)
+	}
+	if opt.Stage != "" {
+		rep.Findings = append(rep.Findings, staleHubs(items, layout, opt)...)
 	}
 	finding.Sort(rep.Findings)
 	return rep

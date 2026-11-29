@@ -151,6 +151,15 @@ func (c *checker) date(key string) {
 	c.at(finding.Error, RuleDate, key, "use YYYY-MM-DD", "%s %q is not an ISO date", key, v)
 }
 
+// dateOnly checks a calendar-date value (YYYY-MM-DD, no time of day).
+func (c *checker) dateOnly(key string) {
+	if v := c.str(key); v != "" {
+		if _, err := time.Parse(time.DateOnly, v); err != nil {
+			c.at(finding.Error, RuleDate, key, "use YYYY-MM-DD", "%s %q is not a YYYY-MM-DD date", key, v)
+		}
+	}
+}
+
 func (c *checker) duration(key string) {
 	if v := c.str(key); v != "" {
 		if _, err := config.ParseDuration(v); err != nil {

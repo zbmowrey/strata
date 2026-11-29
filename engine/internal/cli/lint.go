@@ -2,6 +2,8 @@ package cli
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -17,6 +19,7 @@ func init() { register(newLintCmd) }
 func newLintCmd(a *app) *cobra.Command {
 	var fix bool
 	var kinds []string
+	var stage string
 	cmd := &cobra.Command{
 		Use:   "lint [paths…]",
 		Short: "Validate knowledge, manifests, projects and links",
@@ -29,7 +32,10 @@ func newLintCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			opt := lint.Options{Fix: fix}
+			if !slices.Contains(lintStages, stage) {
+				return fail.New(fail.Usage, "stages: "+strings.Join(lintStages, ", "), "unknown stage %q", stage)
+			}
+			opt := lint.Options{Fix: fix, Stage: stage}
 			for _, k := range kinds {
 				if !validKind(k) {
 					return fail.New(fail.Usage, "kinds: shard, hub, inbox, question, script, playbook, project", "unknown kind %q", k)
@@ -48,8 +54,13 @@ func newLintCmd(a *app) *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&fix, "fix", false, "apply safe content-preserving fixes")
 	cmd.Flags().StringSliceVar(&kinds, "kind", nil, "only lint these kinds")
+	cmd.Flags().StringVar(&stage, "stage", lint.StageCI, "severity of the write-time rules: edit|stop|commit|ci (docs/spec/14 §2)")
 	return cmd
 }
+
+// lintStages are the stages `strata lint --stage` accepts. Without session
+// state the stop stage treats every linted file as own work.
+var lintStages = []string{lint.StageEdit, lint.StageStop, lint.StageCommit, lint.StageCI}
 
 func validKind(k string) bool {
 	for _, x := range corpus.Kinds {

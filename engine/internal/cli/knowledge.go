@@ -1,13 +1,16 @@
 package cli
 
 import (
+	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/zbmowrey/strata/engine/internal/knowledge"
 	"github.com/zbmowrey/strata/engine/internal/render"
+	"github.com/zbmowrey/strata/engine/internal/search"
 	"github.com/zbmowrey/strata/engine/internal/telemetry"
 )
 
@@ -41,30 +44,73 @@ func (a *app) printPaths(paths ...string) error {
 	return nil
 }
 
+// printWithHubs regenerates the hubs the changed paths affect (docs/spec/14
+// §5) and prints every changed path, hubs included, sorted.
+func (a *app) printWithHubs(ctx context.Context, st *knowledge.Store, changed []string) error {
+	written, err := st.RefreshHubs(ctx, changed)
+	if err != nil {
+		return err
+	}
+	all := append(slices.Clone(changed), written...)
+	slices.Sort(all)
+	return a.printPaths(slices.Compact(all)...)
+}
+
 func newShardCmd(a *app) *cobra.Command {
 	var in knowledge.NewShardInput
 	cmd := &cobra.Command{
 		Use:   "shard <domain>/<topic>/<id>",
-		Short: "Scaffold a shard (one idea per shard)",
-		Args:  cobra.ExactArgs(1),
-		RunE: func(_ *cobra.Command, args []string) error {
+		Short: "Scaffold a shard from its type template (one idea per shard)",
+		Long: `Scaffold a shard from its type template (status active, trust inferred).
+Fill every <!-- fill: … --> marker and link the shard from a related one before you stop.
+A likely duplicate (title Dice ≥ 0.8, an alias collision, or body MinHash ≥ 0.6) is listed
+on stderr and blocks the create: extend that shard instead, or pass --distinct-from <id>
+after review (recorded as distinct_from), or --force.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
 			st, err := a.store()
 			if err != nil {
 				return err
 			}
 			in.Path = args[0]
-			rel, err := st.NewShard(in)
+			rel, cands, err := st.NewShard(in)
+			a.reportCandidates(cands, err == nil)
 			if err != nil {
+				return err
+			}
+			// The hubs follow in the same call (docs/spec/14 §5); stdout stays
+			// the scaffolded path alone (09 §3).
+			if _, err := st.RefreshHubs(cmd.Context(), []string{rel}); err != nil {
 				return err
 			}
 			return a.printPaths(rel)
 		},
 	}
+	shardFlags(cmd, &in)
 	cmd.Flags().StringVar(&in.Type, "type", "", "shard type (required): fact|gotcha|howto|decision|standard|reference|glossary|correction")
-	cmd.Flags().StringVar(&in.Title, "title", "", "title (≤ 80 chars)")
-	cmd.Flags().StringVar(&in.Summary, "summary", "", "one-line summary (≤ 160 chars)")
 	_ = cmd.MarkFlagRequired("type")
 	return cmd
+}
+
+// shardFlags registers the flags `new shard` and `file --new` share.
+func shardFlags(cmd *cobra.Command, in *knowledge.NewShardInput) {
+	f := cmd.Flags()
+	f.StringVar(&in.Title, "title", "", "title (≤ 80 chars)")
+	f.StringVar(&in.Summary, "summary", "", "one-line summary (≤ 160 chars)")
+	f.StringSliceVar(&in.DistinctFrom, "distinct-from", nil, "a likely duplicate reviewed and found distinct (recorded as distinct_from; repeatable)")
+	f.BoolVar(&in.Force, "force", false, "create despite likely duplicates")
+}
+
+// reportCandidates lists likely duplicates on stderr: the reason a create
+// was blocked, or (created with --force) a warning.
+func (a *app) reportCandidates(cands []knowledge.Candidate, created bool) {
+	for _, c := range cands {
+		if created {
+			a.warnf("likely duplicate: %s", c.Describe())
+			continue
+		}
+		_, _ = fmt.Fprintf(a.io.Err, "strata: likely duplicate: %s\n", c.Describe())
+	}
 }
 
 func newPlaybookCmd(a *app) *cobra.Command {
@@ -91,8 +137,15 @@ func newCaptureCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   `capture "<text>"`,
 		Short: "Capture something non-obvious into the inbox (searchable immediately)",
-		Args:  cobra.MinimumNArgs(1),
-		RunE: func(_ *cobra.Command, args []string) error {
+		Long: `Capture something non-obvious into the inbox (searchable immediately). Prints the item's
+path, then up to three related shards (a merge target for ` + "`strata file --into`" + `) and the reminder
+to file the item before the session stops.`,
+		Args: cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			format, err := a.formatOr("line", "line", fmtJSON)
+			if err != nil {
+				return err
+			}
 			st, err := a.store()
 			if err != nil {
 				return err
@@ -103,7 +156,7 @@ func newCaptureCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return a.printPaths(rel)
+			return a.printCapture(cmd.Context(), rel, in.Text, format)
 		},
 	}
 	f := cmd.Flags()
@@ -113,6 +166,52 @@ func newCaptureCmd(a *app) *cobra.Command {
 	f.StringVar(&in.Project, "project", "", "project slug (default _adhoc)")
 	f.StringVar(&in.Shard, "shard", "", "with --type correction: the shard being corrected (increments occurrences)")
 	return cmd
+}
+
+// relatedShard is one related shard in capture's output.
+type relatedShard struct {
+	ID    string  `json:"id"`
+	Type  string  `json:"type,omitempty"`
+	Title string  `json:"title"`
+	Path  string  `json:"path"`
+	Score float64 `json:"score"`
+}
+
+// captureRelated is how many related shards capture prints.
+const captureRelated = 3
+
+// printCapture prints the item path first (the mutating-command contract,
+// which callers parse), then the related shards and the filing reminder
+// (docs/spec/14 §3). A failed search only warns: capture must stay cheap.
+func (a *app) printCapture(ctx context.Context, rel, text, format string) error {
+	related := []relatedShard{}
+	if _, ix, err := a.openIndex(ctx); err != nil {
+		a.warnf("related shards unavailable: %v", err)
+	} else {
+		hits, err := search.New(ix).Related(ctx, text, captureRelated, a.now())
+		_ = ix.Close()
+		if err != nil {
+			a.warnf("related shards unavailable: %v", err)
+		}
+		for _, h := range hits {
+			related = append(related, relatedShard{ID: h.ID, Type: h.Type, Title: h.Title, Path: h.Path, Score: h.Score})
+		}
+	}
+	next := "strata file " + rel
+	if format == fmtJSON {
+		return render.JSON(a.io.Out, map[string]any{"v": 1, "path": rel, "related": related, "file": next})
+	}
+	if err := a.printPaths(rel); err != nil {
+		return err
+	}
+	width := a.width()
+	for _, r := range related {
+		line := "related: " + r.ID + "  " + render.OneLine(r.Title)
+		if err := a.printf("%s\n", render.Truncate(line, width)); err != nil {
+			return err
+		}
+	}
+	return a.printf("file before you stop: %s --into <id> | --new <domain>/<topic>/<id> | --defer \"<reason>\"\n", next)
 }
 
 // sessionID returns the current Claude session id from the environment.
@@ -130,7 +229,7 @@ func newMvCmd(a *app) *cobra.Command {
 		Use:   "mv <old-id> <new-id>",
 		Short: "Rename a shard id, rewriting every inbound link (old id becomes an alias)",
 		Args:  cobra.ExactArgs(2),
-		RunE: func(_ *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			st, err := a.store()
 			if err != nil {
 				return err
@@ -139,7 +238,7 @@ func newMvCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return a.printPaths(changed...)
+			return a.printWithHubs(cmd.Context(), st, changed)
 		},
 	}
 }
@@ -149,7 +248,7 @@ func newSupersedeCmd(a *app) *cobra.Command {
 		Use:   "supersede <old-id> <new-id>",
 		Short: "Mark old as superseded by new (linked both ways)",
 		Args:  cobra.ExactArgs(2),
-		RunE: func(_ *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			st, err := a.store()
 			if err != nil {
 				return err
@@ -158,7 +257,7 @@ func newSupersedeCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return a.printPaths(changed...)
+			return a.printWithHubs(cmd.Context(), st, changed)
 		},
 	}
 }
@@ -168,7 +267,7 @@ func newArchiveCmd(a *app) *cobra.Command {
 		Use:   "archive <id>…",
 		Short: "Move shards to knowledge/_archive/ (ids and links keep working)",
 		Args:  cobra.MinimumNArgs(1),
-		RunE: func(_ *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			st, err := a.store()
 			if err != nil {
 				return err
@@ -177,7 +276,7 @@ func newArchiveCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return a.printPaths(moved...)
+			return a.printWithHubs(cmd.Context(), st, moved)
 		},
 	}
 }

@@ -38,16 +38,20 @@ func TestKnowledgeCommands(t *testing.T) {
 		{[]string{"new", "playbook", "do-the-thing"}, ".claude/skills/do-the-thing/SKILL.md", 0},
 		{[]string{"mv", "jwt-clock-skew", "jwt-leeway"}, "knowledge/api/auth/jwt-leeway.md", 0},
 		{[]string{"supersede", "deprecation-header", "api-versioning"}, "knowledge/api/versioning/api-versioning.md", 0},
-		{[]string{"archive", "alert-routing"}, "knowledge/_archive/infra/observability/alert-routing.md", 0},
+		{[]string{"archive", "alert-routing"}, "knowledge/_archive/infra/observability/alert-routing.md\nknowledge/_hubs/hub-infra.md\nknowledge/_hubs/index.md\n", 0},
 		{[]string{"archive", "nope-nope"}, "", fail.Partial},
-		{[]string{"hubs"}, "knowledge/_hubs/hub-api.md", 0},
+		{[]string{"hubs"}, "", 0}, // already current: new/mv/supersede/archive regenerate them
+		{[]string{"lint", "--stage", "commit", "knowledge/_hubs"}, "", 0},
 		{[]string{"questions", "ask", "Which", "coverage", "target?", "--blocking", "coverage-floor"}, "knowledge/_questions/q-2026", 0},
 		{[]string{"questions", "list"}, "q-20261103-coverage-floor", 0},
 		{[]string{"--format", "json", "questions", "list", "--all"}, `"questions"`, 0},
 		{[]string{"questions", "show", "q-20261103-coverage-floor"}, "## Question", 0},
 		{[]string{"questions", "answer", "q-20261103-coverage-floor"}, "", fail.Usage},
 		{[]string{"capture", "x", "--source", "bogus"}, "", fail.Usage},
-		{[]string{"lint"}, "", 0},
+		{[]string{"lint", "--stage", "edit"}, "", 0},
+		// The scaffolded shard still holds its TODO skeleton: an error at ci.
+		{[]string{"lint"}, "new-fixture-rule.md:12:1  error    shard/placeholder", fail.Blocking},
+		{[]string{"lint", "--stage", "nope"}, "", fail.Usage},
 	}
 	for _, s := range steps {
 		out, errOut, code := run(t, append([]string{"--root", dir}, s.args...)...)

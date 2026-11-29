@@ -1,0 +1,12 @@
+---
+name: tmpl-playbook
+description: TODO when to use this procedure and what it achieves (Claude reads this to decide).
+tags: []
+shards: []
+scripts: []
+---
+# Tmpl Playbook
+
+<!-- fill: what this procedure achieves and when to use it. Steps that need judgment stay here; deterministic steps belong in scripts (strata search '<step> kind:script'), facts in shards linked by id -->
+
+1. <!-- fill: the first step -->

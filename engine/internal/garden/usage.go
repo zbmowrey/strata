@@ -186,7 +186,7 @@ func (r *run) coAccess() {
 	for key, s := range sessions {
 		if len(s) >= CoAccessSessions {
 			r.add(newTask(Promote, Low, "draft a playbook (skill) linking these shards", strings.Split(key, "+"),
-				map[string]any{"to": "playbook", "sessions": len(s)}).withID("playbook"))
+				map[string]any{"to": kindPlaybook, "sessions": len(s)}).withID(kindPlaybook))
 		}
 	}
 }

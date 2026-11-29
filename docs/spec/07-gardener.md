@@ -31,28 +31,34 @@ Sessions the gardener starts set `STRATA_GARDEN=1`; the `pre-edit` hook then ref
 
 **Analyses → plan tasks:**
 
-| Task type | Detection | Default risk |
-|---|---|---|
-| `file-inbox` | each `_inbox/` item | low |
-| `merge-duplicates` | title/alias trigram similarity ≥ 0.8 **or** body MinHash Jaccard ≥ 0.6 between two shards | low (medium if either is `user-stated`) |
-| `split-oversize` | size-limit warnings/errors | low |
-| `fix-orphan` | shard with no inbound links other than from generated hubs, created more than `[garden] orphan_min_age_days` (default 30) days ago (D-033) | low |
-| `reverify-stale` | stale per [02](02-knowledge.md) §7; includes `verify.script` if present | low (high if verification fails on `user-stated`) |
-| `archive-cold` | cold per [02](02-knowledge.md) §7 | low |
-| `fill-gap` | zero-result queries recurring ≥ 2× in 30 days | low |
-| `distill-project` | project closed, or `_adhoc` log entries > 30 days old | low |
-| `promote` | see §4 | varies |
-| `scriptify` | `bash` telemetry: same normalized command hash ≥ 3× across ≥ 2 sessions | low |
-| `fix-broken-link` | ambiguous broken links | medium |
-| `resolve-conflict` | two active shards with contradicting claims (detected heuristically: same `applies_to`/tags + negation/antonym patterns; and confirmed by the agent). A pair is not raised when either shard lists the other in `compatible_with`; resolving a false positive adds each id to the other's list, so the review persists across runs and clones | high |
-| `apply-answer` | `_questions/` items newly `answered` | low |
-| `stale-project` | active project, no log activity in 30 days | → question |
-| `deprecated-script-removal` | deprecated script, 0 runs in 90 days | low |
-| `bench-grow` | resolved `fill-gap` tasks → new bench queries | low |
+| Task type | Class | Detection | Default risk |
+|---|---|---|---|
+| `file-inbox` | lapse | each `_inbox/` item (deferred or abandoned by its session; evidence carries a `deferred` reason) | low |
+| `merge-duplicates` | reconciliation | title/alias trigram similarity ≥ 0.8 **or** body MinHash Jaccard ≥ 0.6 between two shards (not a pair listed in `distinct_from`) | low (medium if either is `user-stated`) |
+| `split-oversize` | lapse | size-limit warnings/errors | low |
+| `fix-orphan` | lapse | shard nothing makes reachable, counted as `link/orphan` counts ([06](06-gates.md) §2.2): wikilinks from live shards, playbooks and project files, and `shards:` lists of playbooks, project.md files and script manifests; hubs, inbox items, questions, archived files and other frontmatter references (`supersedes`, `superseded_by`) do not count; the only live public shard is exempt. D-033's age gate (`[garden] orphan_min_age_days`, default 30) applies only to legacy shards, created before `[garden] write_time_since` (D-038), which carry `evidence.legacy: true` | low |
+| `reverify-stale` | validation | stale per [02](02-knowledge.md) §7; includes `verify.script` if present | low (high if verification fails on `user-stated`) |
+| `archive-cold` | patterns | cold per [02](02-knowledge.md) §7 | low |
+| `archive-expired` | retirement | public shard past its `expires` date, any status but `superseded` and `archived` | low; user-stated too (D-037) |
+| `archive-superseded` | retirement | `status: superseded` with `updated` more than `[garden] superseded_grace_days` (default 30) ago | low; user-stated too (D-037) |
+| `aging-draft` | retirement | `status: draft` with `updated` more than `[garden] aging_days` (default 90) ago | → question |
+| `aging-deprecated` | retirement | `status: deprecated` with `updated` more than `aging_days` ago | → question |
+| `fill-gap` | patterns | zero-result queries recurring ≥ 2× in 30 days | low |
+| `distill-project` | housekeeping | project done (not archived) whose project.md `shards:` list is empty or has an entry that resolves to no shard (by id or alias, either tier; evidence `unresolved_shards`); a non-empty list that resolves in full means the session distilled at close ([14](14-write-time-knowledge.md) §7) and plans nothing. Also `_adhoc` log entries > 30 days old | low |
+| `promote` | patterns | see §4 | varies |
+| `scriptify` | patterns | `bash` telemetry: same normalized command hash ≥ 3× across ≥ 2 sessions | low |
+| `fix-broken-link` | validation | ambiguous broken links | medium |
+| `resolve-conflict` | validation | two active shards with contradicting claims (detected heuristically: same `applies_to`/tags + negation/antonym patterns; and confirmed by the agent). A pair is not raised when either shard lists the other in `compatible_with`; resolving a false positive adds each id to the other's list, so the review persists across runs and clones | high |
+| `apply-answer` | reconciliation | `_questions/` items newly `answered` | low |
+| `stale-project` | housekeeping | active project, no log activity in 30 days | → question |
+| `deprecated-script-removal` | housekeeping | deprecated script, 0 runs in 90 days | low |
+| `bench-grow` | patterns | resolved `fill-gap` tasks → new bench queries | low |
 
-Each task: `{id, type, risk, targets[], evidence{…}, suggested_action, escalate?}`. Plan output is deterministic and diffable: tasks sorted by the table order above, then id; ids are `<type>:<targets joined by +>` (qualified with `#<detail>` when one target has several tasks of a type, e.g. `fix-broken-link:api-retries#old-id`). Telemetry-derived targets are `query:<normalized query>` and `bash:<hash>`; project targets are `project:<slug>`. A type listed in `[garden] escalate` gets `escalate: true` and risk `question`.
+**Classes** ([14](14-write-time-knowledge.md) §6, D-038). The gardener is a maintenance pass: *retirement*, *validation*, *reconciliation*, *patterns* and *housekeeping*. The *lapse* tasks are write-time work a session left unfinished (filing, linking, splitting); the gardener still does them as a safety net, and the digest counts them under **Write-time lapses** with a target of zero (§6). Retirement archives with `strata archive` (never deletes) as plan tasks, not mechanical fixes, so `garden --auto` in the human's tree never retires anything. `aging-*` tasks are always questions.
 
-Implementation notes (v0.1): duplicate titles use trigram Dice over lowercase titles via an inverted index (trigrams shared by > 400 titles are skipped), plus "alias equals the other's id"; bodies use 64-permutation MinHash over word 3-shingles with 16×4 LSH banding; a pair whose titles differ by negation is a `resolve-conflict` candidate, not a duplicate. `archive-cold` and `deprecated-script-removal` are only judged when telemetry reaches back over the whole window (a new instance has no usage history). `fill-gap` needs the zero-result query in telemetry (`[telemetry] store_queries`); `bench-grow` = a former gap query that now has results and is absent from `.strata/bench/retrieval.yaml`. Link repair rewrites only wikilinks with exactly one candidate at Dice ≥ 0.9 over ids; frontmatter link fields become tasks.
+Each task: `{id, type, class, risk, targets[], evidence{…}, suggested_action, escalate?}`; the plan adds `classes` (tasks per class) beside `counts` (tasks per type). Plan output is deterministic and diffable: tasks sorted by the table order above, then id; ids are `<type>:<targets joined by +>` (qualified with `#<detail>` when one target has several tasks of a type, e.g. `fix-broken-link:api-retries#old-id`). Telemetry-derived targets are `query:<normalized query>` and `bash:<hash>`; project targets are `project:<slug>`. A type listed in `[garden] escalate` gets `escalate: true` and risk `question`.
+
+Implementation notes (v0.1): duplicate titles use trigram Dice over lowercase titles via an inverted index (trigrams shared by > 400 titles are skipped), plus "alias equals the other's id"; bodies use 64-permutation MinHash over word 3-shingles with 16×4 LSH banding; a pair whose titles differ by negation is a `resolve-conflict` candidate, not a duplicate. The detector (`textsim.Dupes`) is shared with the `dup/candidate` lint rule and `strata new shard` (D-016); template placeholders are stripped before comparison. `archive-cold` and `deprecated-script-removal` are only judged when telemetry reaches back over the whole window (a new instance has no usage history). `fill-gap` needs the zero-result query in telemetry (`[telemetry] store_queries`); `bench-grow` = a former gap query that now has results and is absent from `.strata/bench/retrieval.yaml`. Link repair rewrites only wikilinks with exactly one candidate at Dice ≥ 0.9 over ids; frontmatter link fields become tasks.
 
 ## 3. Judgment phase (`/garden`)
 
@@ -64,7 +70,7 @@ The plugin's `/garden` command runs:
 4. **Execute.** Spawn the `strata:gardener` subagent in the worktree with the plan; it is pinned to `[garden] model` (default Opus, effort `[garden] effort`, default `medium`; D-032) whatever model the calling session runs. It records each task's outcome with `strata garden task` (§9.3), which also refreshes the lease heartbeat. It works task by task under the autonomy matrix (§5), using the same CLI, scripts, and gates as any session.
 5. **Commit.** One commit per task category, conventional style: `garden(knowledge): file 7 inbox items`, `garden(scripts): add find-leaked-fixtures`, `garden(gates): promote fixture-teardown rule (advisory)`. Each body lists task ids and evidence. Attribution trailers per the repository's convention.
 6. **Verify.** `strata check --all` (all blocking gates green) and `strata bench retrieval` (MRR must not drop by more than `[garden] bench_tolerance`, default 0.02; recall@5 must not drop). Failures → fix or drop the offending commit (revert within the branch) and record why in the digest.
-7. **PR.** Push the branch; open a **draft** PR via the forge adapter with the digest (§6) as the body. When verification is green and all commits are in, **mark the PR ready for review** (`gh pr ready` / Forgejo equivalent). The human reviews and merges; the gardener **never merges** (D-011). In a repository without an `origin` remote there is nothing to push to: `finish` keeps the branch for local review, saves the digest as `digest.md` in the run directory, releases the worktree and lease, and records the outcome `local` (which counts as a finished run for garden debt). `Start` skips the open-PR lookup in that case. `finish` and `abort` also work from inside the garden worktree; they resolve the main instance through the worktree's fence.
+7. **PR.** Push the branch; open a **draft** PR via the forge adapter with the digest (§6) as the body. When verification is green and all commits are in, **mark the PR ready for review** (`gh pr ready` / Forgejo equivalent). The human reviews and merges; the gardener **never merges** (D-011). In a repository without an `origin` remote there is nothing to push to: `finish` keeps the branch for local review, saves the digest as `digest.md` in the run directory, releases the worktree and lease, and records the outcome `local` (which counts as a finished run for garden debt). With `[garden] local_merge = "ff"` (default off; D-039) it first tries to fast-forward the default branch to the garden branch, only when the default branch still points at the run's base (`base_sha` in the lease): with `git merge --ff-only` in the main tree when the branch is checked out there (git aborts rather than overwrite local changes), with `git update-ref` against the expected old value when it is not checked out, and not at all when another worktree has it checked out. Success removes the worktree, deletes the branch and records `local-ff` (a finished run); any refusal falls back to `local` and says why. Nothing is forced, and the gardener's commits stay separate, so `git revert <base>..<head>` undoes them. `Start` skips the open-PR lookup in that case. `finish` and `abort` also work from inside the garden worktree; they resolve the main instance through the worktree's fence.
 8. **Escalate.** Questions raised (§5) are written to `knowledge/_questions/` in the branch and listed at the top of the PR body.
 9. **Clean up.** Remove the worktree; release the lock; emit a summary to the session (and status line).
 
@@ -143,6 +149,8 @@ Instances may tighten (never loosen beyond this) via `[garden] escalate = [...]`
 - merge `a` + `b`: both user-stated → question raised.
 ```
 
+The engine renders the digest at finish (§9.3) from the gardener's summary and the run's ledger: a status line, then **Questions raised**, **Retired** (archive-expired and archive-superseded tasks done, user-stated ones flagged, D-037), **Done**, **Skipped / deferred**, and always a **Write-time lapses: N (target 0)** section ([14](14-write-time-knowledge.md) §6): the run's lapse-class tasks by type (`file-inbox`, `fix-orphan`, `split-oversize`; legacy and deferred noted) and the *abandoned stops* it covered, i.e. lines of `.strata/garden/lapses.jsonl` recorded after the previous finished run started and before this one did, each with its session, rules and paths. A non-zero count means a write-time rule or skill has a gap; the gardener records it as a finding for the engine.
+
 ## 7. Scheduling
 
 `/garden` is the interface. Strata does not install schedules itself. The user may ask Claude to create a scheduled task (cloud routine or local cron/loop) that runs `/garden`; the `strata-garden` skill documents how. The deterministic subset (`strata garden --auto`) is cheap enough to run at SessionStart (configurable; default on) and in CI (report-only).
@@ -161,7 +169,7 @@ A garden run must be able to start without a human, survive being lost (crash, k
 
 ### 9.1 Garden debt
 
-Garden debt is computed cheaply enough for the SessionStart budget (no forge calls, no plan run): the inbox directory scan, the counts in the last written plan (`.strata/garden/plan.json`), and the run history (`.strata/garden/history.jsonl`, one line per attempt: `{run, attempt, launcher, model, started, ended, outcome, pr, tasks_done, tasks_left}`; local, gitignored).
+Garden debt is computed cheaply enough for the SessionStart budget (no forge calls, no plan run): the inbox directory scan, the counts in the last written plan (`.strata/garden/plan.json`), the run history (`.strata/garden/history.jsonl`, one line per attempt: `{run, attempt, launcher, model, started, ended, outcome, pr, tasks_done, tasks_left}`; local, gitignored) and the lapses file (`.strata/garden/lapses.jsonl`, one line per session whose stop hook gave up with write-time findings: `{at, session, rules[], paths[]}`; local, gitignored; [06](06-gates.md) §2.1). A lapse is *unresolved* until a run that started after it finishes.
 
 Debt is **due** when any of:
 
@@ -169,11 +177,11 @@ Debt is **due** when any of:
 |---|---|
 | oldest `_inbox/` item older than `[garden] debt_inbox_days` | 3 days |
 | actionable plan tasks (excluding `escalate`/question tasks) ≥ `[garden] debt_tasks` | 10 |
-| last finished run older than `[garden] debt_days`, and inbox or actionable tasks > 0 | 7 days |
+| last finished run older than `[garden] debt_days`, and inbox, actionable tasks or unresolved lapses > 0 | 7 days |
 
 A plan generated before the last finished run is spent and contributes no tasks. An instance with no finished run is judged on the first two signals only, so a single fresh capture never triggers a garden.
 
-`strata status --format json` reports `garden_debt: {due, reasons[], inbox, inbox_oldest_days, tasks, last_run_days}`. The session-start line and the status line show it (08 §4.1, §5.3).
+`strata status --format json` reports `garden_debt: {due, reasons[], inbox, inbox_oldest_days, tasks, lapses, last_run_days}`. The session-start line and the status line show it (08 §4.1, §5.3).
 
 ### 9.2 The run lease
 

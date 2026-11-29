@@ -73,6 +73,7 @@ Deterministic, explainable (`--explain` prints the score breakdown per hit).
 | status `active` / `draft` / `deprecated` / `superseded` | 1.0 / 0.8 / 0.5 / 0.3 |
 | trust `user-stated` / `verified` / `observed` / `inferred` | 1.15 / 1.1 / 1.0 / 0.9 |
 | stale | 0.85 |
+| expired (`today > expires`, [02](02-knowledge.md) §7) | status multiplier capped at the deprecated 0.5 |
 | kind boost (config; default `shard 1.0, playbook 1.0, script 1.0, hub 0.6, project 0.9, inbox 0.8, question 0.7`) | as configured |
 | filter-target kind (when `--kind` given) | n/a (filtered) |
 
@@ -125,9 +126,9 @@ ci-flake:log#2026-11-07   project        0.52  tried: pytest -x --timeout … fa
 ⚠ 1 stale · 3 more results (use --limit)
 ```
 
-Script rows show the side-effect class abbreviation (`ro`, `wl`, `net`, `DESTR`). Normative shards with insufficient trust show `[proposed]`.
+Script rows show the side-effect class abbreviation (`ro`, `wl`, `net`, `DESTR`). Normative shards with insufficient trust show `[proposed]`; expired shards show `(expired YYYY-MM-DD)` (and `show` marks them `[expired YYYY-MM-DD]`).
 
-`json` emits `{"query":…, "results":[{"id","kind","type","score","title","summary","path","status","trust","stale","side_effect"}], "total":N, "ms":N}`.
+`json` emits `{"query":…, "results":[{"id","kind","type","score","title","summary","path","status","trust","stale","side_effect","expires","expired"}], "total":N, "ms":N}`.
 
 Zero results print suggestions (nearest ids by trigram, and "try removing filter X") and log a `zero` telemetry event (gap tracking).
 

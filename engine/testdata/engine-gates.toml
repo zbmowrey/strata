@@ -137,3 +137,6 @@ builtin = "strata-lint"
 applies_to = ["knowledge/**/*.md", "scripts/**/script.yaml", "projects/*/*.md", ".claude/skills/*/SKILL.md"]
 stages = ["edit", "stop", "commit", "ci"]
 scope = "file"
+# D-025: the write-time rules' legacy findings (orphans and inbox items that
+# predate spec 14) are baselined; own work must be clean. Baselines only shrink.
+baseline = ".strata/baselines/strata-lint.json"

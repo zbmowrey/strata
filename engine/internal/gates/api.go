@@ -10,6 +10,7 @@ import (
 	"github.com/zbmowrey/strata/engine/internal/config"
 	"github.com/zbmowrey/strata/engine/internal/fail"
 	"github.com/zbmowrey/strata/engine/internal/finding"
+	"github.com/zbmowrey/strata/engine/internal/lint"
 	"github.com/zbmowrey/strata/engine/internal/telemetry"
 )
 
@@ -18,6 +19,7 @@ type StageOptions struct {
 	Now     func() time.Time
 	Session string
 	Gates   []string
+	Scope   lint.Scope // own work and added files for strata-lint's write-time rules
 	Fix     bool
 	Ratchet bool
 	NoCache bool
@@ -37,7 +39,7 @@ func RunStage(ctx context.Context, inst *config.Instance, stage string, files []
 		tel = tel.WithSession(opt.Session)
 	}
 	r := &Runner{Inst: inst, Cfg: cfg, Tel: tel, Now: opt.Now, Ratchet: opt.Ratchet, NoCache: opt.NoCache}
-	return r.Run(ctx, Request{Stage: stage, Files: files, Gates: opt.Gates, Fix: opt.Fix})
+	return r.Run(ctx, Request{Stage: stage, Files: files, Gates: opt.Gates, Scope: opt.Scope, Fix: opt.Fix})
 }
 
 // AcceptBaseline runs a gate over every file and records its current
