@@ -85,6 +85,10 @@ type Search struct {
 	// the tag index, probing FTS per tagged document instead of matching the
 	// whole corpus. Results unchanged.
 	TagDrive bool `toml:"tag_drive"`
+	// SkipCounts avoids count queries whose answer is already known: the
+	// relaxed fallback's total (never used) and any total the scored query
+	// already enumerated (fewer rows than the candidate pool). Results unchanged.
+	SkipCounts bool `toml:"skip_counts"`
 }
 
 // Scripts holds scriptorium settings.

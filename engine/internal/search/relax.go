@@ -84,7 +84,13 @@ func (s *Searcher) relax(ctx context.Context, req Request, w *where, cands map[i
 		expr = withTagFTS(expr, req.Query)
 	}
 	loose := map[int64]*candidate{}
-	if _, err := s.lexical(ctx, expr, w, loose); err != nil {
+	if s.cfg.SkipCounts {
+		// The relaxed total is never used; skip counting every OR match.
+		q, _, args := lexicalSQL(expr, w, s.weights())
+		if err := s.scoreInto(ctx, q, args, loose); err != nil {
+			return err
+		}
+	} else if _, err := s.lexical(ctx, expr, w, loose); err != nil {
 		return err
 	}
 	for id, c := range loose {
