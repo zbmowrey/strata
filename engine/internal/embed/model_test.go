@@ -190,7 +190,7 @@ func TestTinyModelMatchesReference(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = m.Close() }()
-	if m.ModelID() != "tiny" || m.Dim() != tinyConfig.Hidden {
+	if m.ModelID() != "tiny"+DocRecipe || m.Dim() != tinyConfig.Hidden {
 		t.Fatalf("id %q dim %d", m.ModelID(), m.Dim())
 	}
 	texts := []string{"the cat sat.", "unaffable running cat sat the cat, the cat!", "", "中文 hello cafe zurich naive the cat sat run"}
@@ -347,5 +347,17 @@ func TestParallelSerialFallback(t *testing.T) {
 	parallel(1, func(int) { n++ })
 	if n != 1 {
 		t.Fatal(n)
+	}
+}
+
+func TestTruncateIDsKeepsSep(t *testing.T) {
+	t.Parallel()
+	ids := []int32{101, 1, 2, 3, 4, 5, 102}
+	got := truncateIDs(ids, 4)
+	if len(got) != 4 || got[0] != 101 || got[3] != 102 || got[2] != 2 {
+		t.Fatalf("truncateIDs = %v", got)
+	}
+	if got := truncateIDs(ids, 10); len(got) != len(ids) {
+		t.Fatalf("short input changed: %v", got)
 	}
 }

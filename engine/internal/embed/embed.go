@@ -18,6 +18,12 @@ const (
 	// QueryPrefix is bge's retrieval instruction for queries (not documents);
 	// the R-11 measurements embedded queries with it.
 	QueryPrefix = "Represent this sentence for searching relevant passages: "
+	// DocMaxTokens bounds document embeddings. know R-11 measured 256 tokens
+	// at -1/146 no-overlap queries against 512, for under half the indexing time.
+	DocMaxTokens = 256
+	// DocRecipe is appended to the model id stored with vectors, so vectors
+	// built with a different document recipe are re-embedded, never mixed.
+	DocRecipe = "/doc256"
 )
 
 // Embedder turns text into unit-length vectors.

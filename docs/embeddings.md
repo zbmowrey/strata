@@ -104,8 +104,10 @@ upgrade) drops them. `remove` refuses a directory that holds anything other than
 
 - **Documents:** knowledge shards and inbox items. Scripts, playbooks, hubs, questions and
   project records stay lexical-only. These are the documents the R-11 measurements covered.
-- **Document text:** title, summary and aliases, then the body. It is truncated at the model's
-  512 tokens, so very long shards are represented by their beginning.
+- **Document text:** title, summary and aliases, then the body, truncated at 256 tokens (the
+  model allows 512). Long shards are represented by their beginning. know measured 256 against
+  512 tokens: no significant recall change on no-overlap queries (−0.014, p = 0.78) for half
+  the indexing time.
 - **Query text:** the query's free-text terms (not its filters), prefixed with bge's retrieval
   instruction, `Represent this sentence for searching relevant passages: `.
 - **Similarity:** exact cosine over every stored vector that passes the search's filters
@@ -129,10 +131,10 @@ Measured on an Apple M4 Max (arm64, NEON kernel) on the know corpus (72 shards),
   which includes page faults).
 - **Memory:** most of the RSS is clean, shared, file-backed pages of the mapped weights, and
   the OS can drop them. The process's own memory grows by about 6 MB.
-- **Indexing:** a 512-token document takes about 95 ms on all performance cores. The 72 know
-  shards took 7.7 s once; after that, only changed documents are embedded. First-time
-  indexing grows linearly: expect roughly 15–20 minutes for 10,000 shards and several hours
-  for 100,000. Run `strata embed index` once, ahead of time, on a large knowledge base.
+- **Indexing:** a 256-token document takes about 40 ms on all performance cores. The 72 know
+  shards took 3.0 s once (6.5 s at 512 tokens); after that, only changed documents are
+  embedded. First-time indexing grows linearly: expect roughly 7–9 minutes for 10,000 shards
+  and over an hour for 100,000. Run `strata embed index` once, ahead of time, on a large knowledge base.
   Shorter documents embed faster.
 - **Scale:** cosine cost grows linearly with corpus size, at about 1.5 KB of vector per
   document.

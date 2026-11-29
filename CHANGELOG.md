@@ -6,6 +6,16 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.1.13] - 2026-11-29
+
+### Changed
+
+- **Dense retrieval embeds documents at 256 tokens instead of 512.** Indexing is 2.2× faster
+  (know: 6.5 s → 3.0 s for 72 shards, about 7–9 minutes for 10k), with no significant change
+  in recall (no-overlap answer success −0.014, p = 0.78; ordinary questions +0.010). Queries
+  still use the model's full length. The stored model id gains a `/doc256` recipe suffix, so
+  existing vectors are re-embedded automatically on the next refresh.
+
 ## [0.1.12] - 2026-11-29
 
 ### Added
