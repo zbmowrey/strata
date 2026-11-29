@@ -361,3 +361,19 @@ func TestTruncateIDsKeepsSep(t *testing.T) {
 		t.Fatalf("short input changed: %v", got)
 	}
 }
+
+// TestVectorModelIDMatchesLoad guards the id that status and doctor count
+// vectors under: it must equal what Load stores (v0.1.13 counted under the
+// bare ModelID and reported 0 vectors).
+func TestVectorModelIDMatchesLoad(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeTinyModel(t, dir, tinyConfig)
+	m, err := Load(dir, ModelID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.ModelID() != VectorModelID {
+		t.Fatalf("Load stores %q, status and doctor count %q", m.ModelID(), VectorModelID)
+	}
+}

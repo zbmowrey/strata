@@ -34,7 +34,7 @@ func (d *doctor) embeddings() []Check {
 		return []Check{{Name: checkEmbeddings, Status: Fail, Message: err.Error(), Fix: indexFix}}
 	}
 	defer func() { _ = ix.Close() }()
-	have, eligible, err := ix.VectorCounts(d.ctx, embed.ModelID)
+	have, eligible, err := ix.VectorCounts(d.ctx, embed.VectorModelID)
 	if err != nil {
 		return []Check{{Name: checkEmbeddings, Status: Fail, Message: err.Error(), Fix: indexFix}}
 	}

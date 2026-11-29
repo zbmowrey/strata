@@ -67,7 +67,7 @@ func TestEmbeddingsCheck(t *testing.T) { //nolint:paralleltest // sets STRATA_MO
 	if c := check(); c.Status != Warn || c.Fixed || !strings.Contains(c.Message, "only 0 of") || !strings.HasPrefix(c.Fix, "strata embed index") {
 		t.Fatalf("not indexed: %+v", c)
 	}
-	if _, err := ix.SyncVectors(ctx, &testutil.FakeEmbedder{Model: embed.ModelID}, nil); err != nil {
+	if _, err := ix.SyncVectors(ctx, &testutil.FakeEmbedder{Model: embed.VectorModelID}, nil); err != nil { // the id a loaded model stores
 		t.Fatal(err)
 	}
 	if c := check(); c.Status != OK || !strings.Contains(c.Message, "42 of 42") {
