@@ -80,9 +80,6 @@ func (s *Searcher) relax(ctx context.Context, req Request, w *where, cands map[i
 	if expr == "" {
 		return nil
 	}
-	if s.cfg.TagInFTS {
-		expr = withTagFTS(expr, req.Query)
-	}
 	loose := map[int64]*candidate{}
 	if s.cfg.SkipCounts {
 		// The relaxed total is never used; skip counting every OR match.

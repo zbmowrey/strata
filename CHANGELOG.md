@@ -6,6 +6,29 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.1.10] - 2026-11-29
+
+### Added
+
+Search changes measured in the know testbed (R-16, R-26). Every new search option is off by
+default; enable them in `.strata/config.toml` under `[search]`.
+
+- **`phrase_synonyms`**: multi-word synonym groups match as phrases instead of loose terms.
+- **`relax_gate_df`**: the any-term fallback only considers documents holding a rare query term
+  (df ≤ this fraction) while still scoring every term. This cuts the fallback's cost on large corpora.
+- **`tag_drive`**: a tag filter matching ≤ 100 documents drives the query plan instead of
+  filtering after a full FTS scan, which keeps tag-filtered searches fast on large corpora.
+- **`skip_counts`**: skips counting the relaxed result total when it is never shown.
+- **`fuzzy_ranked`**: typo matching ranks trigram candidates by bm25 before its limit, and scores
+  only the words with no index hit. Typo-id recall@1 at 10k rose from 0.07 to 0.89. Results no
+  longer depend on how the index was built.
+- **`strata show --linked-brief`**: a one-line brief of each linked shard.
+
+### Fixed
+
+- **Corrupt index self-heals**: a search or show that hits "database disk image is malformed"
+  rebuilds the index and retries once; `strata doctor --fix` rebuilds it too.
+
 ## [0.1.9] - 2026-11-28
 
 ### Changed
