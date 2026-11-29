@@ -7,3 +7,6 @@ min_version = "0.1.0"
 [garden]
 # D-031: this repo opts in to debt-driven headless gardening.
 auto_launch = "on"
+# Write-time cutover (docs/spec/14 note 30): shards created on or after this date
+# were finished at write time; older ones are legacy for the orphan age gate.
+write_time_since = "2026-11-28"
