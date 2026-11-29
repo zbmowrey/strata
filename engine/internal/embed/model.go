@@ -61,7 +61,7 @@ func Load(dir, id string) (*Model, error) {
 	if err != nil {
 		return nil, fmt.Errorf("model config: %w", err)
 	}
-	m := &Model{id: id}
+	m := &Model{id: id + DocRecipe}
 	if err := json.Unmarshal(raw, &m.cfg); err != nil {
 		return nil, fmt.Errorf("model config: %w", err)
 	}
@@ -136,11 +136,26 @@ func (m *Model) Dim() int { return m.cfg.Hidden }
 // Tokenizer returns the model's tokenizer.
 func (m *Model) Tokenizer() *Tokenizer { return m.tok }
 
-// Embed implements Embedder: the text is truncated at the model's 512 tokens.
-func (m *Model) Embed(text string) []float32 { return m.EmbedIDs(m.tok.Encode(text)) }
+// Embed implements Embedder: a document vector over at most DocMaxTokens
+// tokens (the final [SEP] kept).
+func (m *Model) Embed(text string) []float32 {
+	return m.EmbedIDs(truncateIDs(m.tok.Encode(text), DocMaxTokens))
+}
 
-// EmbedQuery implements Embedder: bge's query instruction, then Embed.
-func (m *Model) EmbedQuery(text string) []float32 { return m.Embed(QueryPrefix + text) }
+// EmbedQuery implements Embedder: bge's query instruction, then the encoder
+// (truncated at the model's own limit).
+func (m *Model) EmbedQuery(text string) []float32 {
+	return m.EmbedIDs(m.tok.Encode(QueryPrefix + text))
+}
+
+// truncateIDs keeps the first n-1 ids and the last one ([SEP]).
+func truncateIDs(ids []int32, n int) []int32 {
+	if len(ids) <= n || n < 2 {
+		return ids
+	}
+	out := append(make([]int32, 0, n), ids[:n-1]...)
+	return append(out, ids[len(ids)-1])
+}
 
 // EmbedIDs runs the encoder over token ids and returns the L2-normalised
 // CLS vector.
