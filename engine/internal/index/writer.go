@@ -24,6 +24,7 @@ var writerSQL = map[string]string{
 	"delLinks":   "DELETE FROM links WHERE src = ?",
 	"delSects":   "DELETE FROM sections WHERE doc = ?",
 	"delApplies": "DELETE FROM applies_to WHERE doc = ?",
+	"delVec":     "DELETE FROM vectors WHERE doc = ?",
 	"delFile":    "DELETE FROM files WHERE path = ?",
 	"upFile":     "INSERT INTO files(path, size, mtime_ns, hash, kind) VALUES(?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET size=excluded.size, mtime_ns=excluded.mtime_ns, hash=excluded.hash, kind=excluded.kind",
 	"touchFile":  "UPDATE files SET size = ?, mtime_ns = ? WHERE path = ?",
@@ -77,7 +78,7 @@ func (w *writer) deleteDocs(ctx context.Context, path string) error {
 		return err
 	}
 	for _, id := range ids {
-		for _, name := range []string{"delFTS", "delTri", "delTags", "delAliases", "delLinks", "delSects", "delApplies", "delDoc"} {
+		for _, name := range []string{"delFTS", "delTri", "delTags", "delAliases", "delLinks", "delSects", "delApplies", "delVec", "delDoc"} {
 			if err := w.exec(ctx, name, id); err != nil {
 				return err
 			}

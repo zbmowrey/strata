@@ -256,6 +256,7 @@ works in a separate worktree and opens a pull request for you to review — it n
 | [Claude integration](docs/spec/08-claude-integration.md) · [CLI](docs/spec/09-cli.md) | Protocol, hooks, plugin · command reference |
 | [Evals](docs/spec/10-evals.md) · [Security](docs/spec/11-security.md) | Bench and protocol evals · trust and safety |
 | [Build plan](docs/spec/12-build-plan.md) · [Decisions](docs/spec/13-decisions.md) | Phases · decision log |
+| [Embeddings](docs/embeddings.md) | Opt-in local dense search: what, why, download, removal |
 
 ## Measured (v0.1.0)
 

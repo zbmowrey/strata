@@ -92,7 +92,17 @@ type Search struct {
 	// similarity on the missing words only. The typo stage then runs only
 	// for a missing word, so results do not depend on index build history.
 	FuzzyRanked bool `toml:"fuzzy_ranked"`
+	// Dense enables local dense (embedding) retrieval fused with the lexical
+	// ranking (docs/embeddings.md): "auto" uses it when the model is
+	// installed, "off" never does.
+	Dense string `toml:"dense"`
 }
+
+// Dense modes.
+const (
+	DenseAuto = "auto"
+	DenseOff  = "off"
+)
 
 // Scripts holds scriptorium settings.
 type Scripts struct {
@@ -193,6 +203,7 @@ func Default() Config {
 			Weights:      map[string]float64{"title": 10, "aliases": 8, "summary": 5, "tags": 4, "headings": 3, "body": 1},
 			KindBoost:    map[string]float64{"shard": 1.0, "playbook": 1.0, "script": 1.0, "hub": 0.6, "project": 0.9, "inbox": 0.8, "question": 0.7},
 			Synonyms:     ".strata/synonyms.txt",
+			Dense:        DenseOff,
 		},
 		Scripts:  Scripts{DefaultRuntime: "go", CatalogSplitAt: 50},
 		Projects: Projects{StaleAfter: Days(30), AdhocRetention: Days(30)},
@@ -303,6 +314,9 @@ func (c *Config) Validate() error {
 		if positive[k] <= 0 {
 			errs = append(errs, fmt.Errorf("%s must be > 0", k))
 		}
+	}
+	if !oneOf(c.Search.Dense, DenseAuto, DenseOff) {
+		errs = append(errs, fmt.Errorf("search.dense must be auto|off, got %q", c.Search.Dense))
 	}
 	if !oneOf(c.Hooks.StopNudge, "once", "off") {
 		errs = append(errs, fmt.Errorf("hooks.stop_nudge must be once|off, got %q", c.Hooks.StopNudge))

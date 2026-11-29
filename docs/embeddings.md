@@ -1,0 +1,147 @@
+# Dense search (local embeddings)
+
+Strata's search is lexical: BM25 over titles, aliases, summaries, tags, headings and bodies,
+plus synonyms, relaxation and typo matching ([spec 03](spec/03-search.md)). Lexical search
+fails when a question shares no words with the note that answers it. For example, "undo a bad
+ship" will not find a shard titled *Rollback procedure*. Dense search closes that gap. A small
+embedding model runs **locally, inside the `strata` binary**, turns the query and every
+knowledge shard into vectors, and fuses vector similarity with the lexical ranking.
+
+Dense search is **off by default** (`search.dense = "off"`). It is opt-in until a measured
+release changes the default.
+
+## Why: measured results
+
+These were measured in the know testbed (R-11): 72 real shards, bge-small-en-v1.5, fusion rule
+G5 ([spec 03 §4 step 7](spec/03-search.md)). The engine implementation reproduces the offline
+experiment exactly:
+
+| query set | lexical success@5 | lexical + dense (G5) |
+|---|---|---|
+| no-overlap paraphrases, terse (73, pre-registered validation set) | 0.205 | **0.479** |
+| no-overlap paraphrases, questions (73) | 0.082 | **0.521** |
+| ordinary queries (98: real-user, held-out, seed-blind) | 0.980 | 0.990 |
+
+The no-overlap sets rewrite each question so that it shares no content word with its answer.
+On ordinary queries there is no loss: two queries gained and one was lost (net +1; p = 1.0 in R-11).
+
+## Turning it on
+
+```sh
+strata embed install          # one-time download, ~134 MB (see below)
+```
+
+```toml
+# .strata/config.toml
+[search]
+dense = "auto"                # "auto": use dense when the model is installed; "off": never
+```
+
+On the next `strata search`, Strata embeds every knowledge shard and inbox item that has no
+vector yet. It prints one line when there are 10 or more. After that, an index refresh embeds
+only new and changed documents. `strata embed index` does the same work explicitly.
+
+With `dense = "auto"` but no model installed, search stays lexical and prints one advisory line
+on stderr. It never fails. `strata doctor` reports the state and the fix (below).
+
+## What gets downloaded
+
+`strata embed install` is the **only** strata command that uses the network. It downloads four
+files of [BAAI/bge-small-en-v1.5](https://huggingface.co/BAAI/bge-small-en-v1.5) (MIT license,
+33M parameters, 384 dimensions). The files are pinned to Hugging Face revision
+`5c38ec7c405ec4b44b94cc5a9bb96e735b38267a`:
+
+| file | size | purpose |
+|---|---|---|
+| `model.safetensors` | 133.5 MB | fp32 weights (memory-mapped at search time) |
+| `vocab.txt` | 231.5 KB | WordPiece vocabulary |
+| `config.json` | 743 B | layer sizes, checked against the weights |
+| `tokenizer_config.json` | 366 B | tokenizer settings (kept for provenance) |
+
+The sha256 of each file is compiled into the binary (`engine/internal/embed/install.go`). Each
+download is written to a temporary name, hashed, and renamed into place only if the hash
+matches. A failed or tampered download is discarded. Re-running `install` keeps verified files
+and repairs missing or corrupt ones. Nothing else is fetched: no native runtime, no second
+binary, no telemetry. Inference is pure Go, with a NEON kernel in Go assembly on arm64 and no
+cgo.
+
+## Where it lives
+
+```
+${XDG_CACHE_HOME:-~/.cache}/strata/models/bge-small-en-v1.5/
+```
+
+The model is shared by every Strata instance on the machine. `STRATA_MODEL_DIR` overrides the
+whole path. The vectors live in each instance's index (`.strata/index.db`, table `vectors`, one
+384 × float32 row per document). The index is disposable like the rest: a rebuild re-embeds.
+
+`strata embed status` shows whether the model is installed, its path and size, the model id,
+the instance's `search.dense` setting, and how many documents have vectors.
+
+## Offline install
+
+Copy the model directory from a machine that has it (any transport), then:
+
+```sh
+strata embed install --from /path/to/bge-small-en-v1.5
+```
+
+`--from` verifies the same pinned hashes and makes no network request. Copying the directory
+straight into the location above also works. `strata embed status` checks names and sizes,
+and `install --from` checks hashes.
+
+## Removal
+
+```sh
+strata embed remove           # deletes the model directory
+```
+
+Set `dense = "off"`, or leave `"auto"`, which falls back to lexical search with an advisory.
+Stored vectors are harmless; a rebuild (`strata doctor --fix` on a damaged index, or a schema
+upgrade) drops them. `remove` refuses a directory that holds anything other than model files.
+
+## What is embedded
+
+- **Documents:** knowledge shards and inbox items. Scripts, playbooks, hubs, questions and
+  project records stay lexical-only. These are the documents the R-11 measurements covered.
+- **Document text:** title, summary and aliases, then the body. It is truncated at the model's
+  512 tokens, so very long shards are represented by their beginning.
+- **Query text:** the query's free-text terms (not its filters), prefixed with bge's retrieval
+  instruction, `Represent this sentence for searching relevant passages: `.
+- **Similarity:** exact cosine over every stored vector that passes the search's filters
+  (kind, tag, type, status, path, private, archived…). The top 50 are fused.
+
+`strata search --explain` prints the gate decision and each hit's lexical rank, dense rank,
+cosine and fused score. `--format json` adds a `dense` object.
+
+## CPU, memory and latency
+
+Measured on an Apple M4 Max (arm64, NEON kernel) on the know corpus (72 shards), with
+`strata search --no-refresh`, 30 runs, wall time per process:
+
+| | p50 | p95 | max RSS | peak footprint |
+|---|---|---|---|---|
+| dense off | 6.7 ms | 7.1 ms | 20 MB | 7 MB |
+| dense on | 16.0 ms | 18.3 ms | 111 MB | 13 MB |
+
+- **Per search:** dense adds about 9 ms. That covers mapping the weights (about 0.3 ms),
+  loading the vocabulary (about 1 ms), and embedding the query (about 4–7 ms on the first call,
+  which includes page faults).
+- **Memory:** most of the RSS is clean, shared, file-backed pages of the mapped weights, and
+  the OS can drop them. The process's own memory grows by about 6 MB.
+- **Indexing:** a 512-token document takes about 95 ms on all performance cores. The 72 know
+  shards took 7.7 s once; after that, only changed documents are embedded.
+- **Scale:** cosine cost grows linearly with corpus size, at about 1.5 KB of vector per
+  document.
+- **Other platforms:** amd64 and others use the pure-Go kernel. Under Rosetta on the same
+  machine, a warm query embedding took 18.6 ms instead of 5.4 ms; native amd64 is unmeasured.
+  Windows reads the weights into memory instead of mapping them, which costs about 134 MB of
+  heap.
+
+## Limits and known gaps
+
+- English-centred model. Accent stripping and CJK splitting follow BERT's tokenizer, but
+  quality outside English is unmeasured.
+- Fusion rule G5 was validated on one corpus of 72 shards. The default stays `"off"` until a
+  measured PR changes it.
+- No quantized (int8) weights yet. That could shrink the download to about 35 MB.

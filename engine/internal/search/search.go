@@ -13,6 +13,7 @@ import (
 	"unicode"
 
 	"github.com/zbmowrey/strata/engine/internal/config"
+	"github.com/zbmowrey/strata/engine/internal/embed"
 	"github.com/zbmowrey/strata/engine/internal/fail"
 	"github.com/zbmowrey/strata/engine/internal/index"
 )
@@ -49,7 +50,13 @@ type Explain struct {
 	Trust    float64 `json:"trust"`
 	Stale    float64 `json:"stale"`
 	KindMult float64 `json:"kind"`
-	Exact    bool    `json:"exact,omitempty"`
+	// Dense fusion (docs/spec/03-search.md §4 step 7): 1-based ranks in the
+	// lexical and dense lists (0 = absent), the cosine and the fused RRF score.
+	LexRank   int     `json:"lex_rank,omitempty"`
+	DenseRank int     `json:"dense_rank,omitempty"`
+	Cosine    float64 `json:"cosine,omitempty"`
+	Fused     float64 `json:"fused,omitempty"`
+	Exact     bool    `json:"exact,omitempty"`
 }
 
 // Hit is one ranked result.
@@ -72,12 +79,14 @@ type Hit struct {
 	Proposed   bool     `json:"proposed,omitempty"`
 	Exact      bool     `json:"exact,omitempty"`
 	rowid      int64
+	relaxed    bool // reached only through the relaxed (any-term) stage
 }
 
 // Result is a search response.
 type Result struct {
 	Query       string   `json:"query"`
 	Hits        []Hit    `json:"results"`
+	Dense       *Dense   `json:"dense,omitempty"` // set when dense fusion ran
 	Suggestions []string `json:"suggestions,omitempty"`
 	Total       int      `json:"total"`
 	MS          int64    `json:"ms"`
@@ -87,6 +96,7 @@ type Result struct {
 // Searcher runs queries against one index.
 type Searcher struct {
 	ix  *index.Index
+	emb embed.Embedder // nil: lexical only
 	cfg config.Search
 	// gateMinDF overrides relaxGateMinDF when > 0 (tests on small fixtures).
 	gateMinDF int
@@ -123,15 +133,12 @@ func (s *Searcher) Search(ctx context.Context, req Request) (*Result, error) {
 	if err := s.planDrive(ctx, w); err != nil {
 		return nil, err
 	}
-	cands, total, err := s.collect(ctx, req, w)
+	hits, total, dense, err := s.ranked(ctx, req, w)
 	if err != nil {
 		return nil, err
 	}
-	hits, err := s.hydrate(ctx, cands, w, req)
-	if err != nil {
-		return nil, err
-	}
-	res := &Result{Query: req.Raw, Total: max(total, len(hits))}
+	res := &Result{Query: req.Raw, Dense: dense}
+	res.Total = max(total, len(hits))
 	for _, h := range hits {
 		if h.Stale {
 			res.Stale++
@@ -146,6 +153,28 @@ func (s *Searcher) Search(ctx context.Context, req Request) (*Result, error) {
 	}
 	res.MS = time.Since(start).Milliseconds()
 	return res, nil
+}
+
+// ranked returns the ordered hits (lexical, fused with dense when enabled)
+// and the lexical match count.
+func (s *Searcher) ranked(ctx context.Context, req Request, w *where) ([]Hit, int, *Dense, error) {
+	text := s.denseQuery(req.Query)
+	lreq := req
+	if text != "" {
+		// The lexical list fused with dense is its top DensePool (R-11 ran
+		// lexical search at --limit 50, which also sets when relaxation runs).
+		lreq.Limit = max(req.Limit, DensePool)
+	}
+	cands, total, err := s.collect(ctx, lreq, w)
+	if err != nil {
+		return nil, 0, nil, err
+	}
+	hits, err := s.hydrate(ctx, cands, w, req)
+	if err != nil || text == "" {
+		return hits, total, nil, err
+	}
+	hits, dense, err := s.fuse(ctx, req, w, text, hits)
+	return hits, total, dense, err
 }
 
 // candidate is a document with its raw signals.
@@ -371,7 +400,9 @@ func (s *Searcher) hydrate(ctx context.Context, cands map[int64]*candidate, w *w
 		if !w.matchPath(h.Path) {
 			continue
 		}
-		s.score(&h, cands[h.rowid], req.Explain)
+		c := cands[h.rowid]
+		s.score(&h, c, req.Explain)
+		h.relaxed = c.relaxed
 		hits = append(hits, h)
 	}
 	if err := rows.Err(); err != nil {

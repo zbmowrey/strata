@@ -53,7 +53,12 @@ CREATE INDEX links_dst ON links(dst_id);
 CREATE TABLE sections (doc INT, ord INT, heading TEXT, slug TEXT, start_byte INT, end_byte INT);
 CREATE TABLE applies_to (doc INT, glob TEXT);
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);  -- schema version, corpus stats, last refresh
+CREATE TABLE vectors (doc INTEGER PRIMARY KEY, model TEXT NOT NULL, dim INT NOT NULL, vec BLOB NOT NULL);
+  -- dense retrieval (§4 step 7): one little-endian float32 vector per shard/inbox doc; filled only
+  -- when search.dense = "auto" and the model is installed; deleted with its doc; other models' rows dropped
 ```
+
+Schema version 2 added `vectors`; as with every schema change, a version mismatch rebuilds the index.
 
 Body text is stored contentless in FTS (files are the source of truth); `show` reads files directly, using `sections` offsets for `#heading` slices. Hash + mtime guarantee `show` never serves content that differs from disk.
 
@@ -78,6 +83,14 @@ Deterministic, explainable (`--explain` prints the score breakdown per hit).
 | filter-target kind (when `--kind` given) | n/a (filtered) |
 
 6. **Tie-break:** score desc, then `updated` desc, then id asc. Output is fully deterministic for a given corpus and query.
+7. **Dense fusion (opt-in, `search.dense = "auto"`; [embeddings](../embeddings.md)).** When the model is installed and the index has vectors, and the query has free-text terms:
+   - The lexical stages above run with a limit of at least 50, so relaxation behaves as in the measurement. The lexical list is the top 50 after multipliers.
+   - The query's positive terms, prefixed with bge's retrieval instruction, are embedded once. Exact cosine ranks every stored vector whose document passes the same filters (kind, tag, type, status, path, private, archived, exclusions). The dense list is its top 50.
+   - **Rule G5 (know R-11):** if any lexical hit came from the strict stage (it did not match only through the relaxed any-term query: strict, exact and typo hits count), fuse by reciprocal rank with k = 5 and weights lexical 1 : dense 1. Otherwise (only relaxed hits, or none), use k = 5 and lexical 1 : dense 5. A document's fused score is Σ wᵢ / (k + rankᵢ) over the lists it appears in.
+   - Exact id/alias matches stay first. The rest sort by fused score, then by first appearance (lexical order, then dense order). Printed scores are fused ÷ best fused.
+   - Measured: no-overlap paraphrase success@5 rose from 0.21 to 0.48 on the pre-registered validation set, with no loss on 98 ordinary queries.
+   - `--explain` prints the gate decision and, per hit, its lexical rank, dense rank, cosine and fused score. `json` adds `"dense": {model, gate, k, lexical_weight, dense_weight, lexical, candidates, embed_ms}`.
+   - If the model is missing or the index has no vectors, search is lexical and prints one advisory line on stderr, never an error. Fleet members are searched lexically.
 
 Normalization: BM25 scores are normalized within the candidate set (top 200) by dividing by the best score, so scores lie in (0, 1] before multipliers and multipliers have consistent effect. (Min-max was replaced during the build: it pins the weakest candidate to 0.) Scores printed are rounded to 2 decimals.
 
