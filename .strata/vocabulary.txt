@@ -1,0 +1,15 @@
+# Controlled tag vocabulary (docs/spec/02 §2.3): deliberate tags that may have one user so far.
+# Reuse an existing tag before adding one here.
+baseline
+bench
+conflicts
+coverage
+github
+scaffold
+scorecard
+scripts
+secrets
+security
+sigstore
+cosign
+workflow

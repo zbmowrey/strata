@@ -33,11 +33,6 @@
     },
     {
       "rule": "link/orphan",
-      "file": "knowledge/claude-code/headless/background-agent-no-permission-prompts.md",
-      "fingerprint": "f9cd5b9b8c4d7737"
-    },
-    {
-      "rule": "link/orphan",
       "file": "knowledge/claude-code/headless/background-task-notice-early.md",
       "fingerprint": "f9cd5b9b8c4d7737"
     },
@@ -88,17 +83,7 @@
     },
     {
       "rule": "link/orphan",
-      "file": "knowledge/engine/garden/garden-flow-engine-helpers.md",
-      "fingerprint": "f9cd5b9b8c4d7737"
-    },
-    {
-      "rule": "link/orphan",
       "file": "knowledge/engine/garden/garden-task-ids.md",
-      "fingerprint": "f9cd5b9b8c4d7737"
-    },
-    {
-      "rule": "link/orphan",
-      "file": "knowledge/engine/gates/gitleaks-report-path-dash.md",
       "fingerprint": "f9cd5b9b8c4d7737"
     },
     {
@@ -179,11 +164,6 @@
     {
       "rule": "link/orphan",
       "file": "knowledge/engine/search/leading-dash-negates-term.md",
-      "fingerprint": "f9cd5b9b8c4d7737"
-    },
-    {
-      "rule": "link/orphan",
-      "file": "knowledge/engine/testing/bench-tests-load-independent.md",
       "fingerprint": "f9cd5b9b8c4d7737"
     },
     {

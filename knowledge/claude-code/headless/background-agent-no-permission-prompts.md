@@ -7,7 +7,7 @@ tags: [claude-code, agents, garden]
 status: active
 trust: observed
 created: 2026-11-08
-updated: 2026-11-08
+updated: 2026-11-28
 sources:
   - { kind: file, ref: "plugin/agents/gardener.md", at: 2026-11-08 }
   - { kind: file, ref: "plugin/hooks/garden.ts", at: 2026-11-08 }
@@ -18,3 +18,5 @@ The gardener's `cd <worktree> && git …` was denied: "Permission prompts are no
 Allowlist rules match single commands; background agents cannot prompt for the rest.
 ## Fix
 One command per call; `strata --root <wt>`, `git -C <wt>`.
+
+See also [[subagent-permissions-and-models]].
