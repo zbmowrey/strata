@@ -6,6 +6,8 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.1.12] - 2026-11-29
+
 ### Added
 
 - **Local dense retrieval (opt-in, `[search] dense = "auto"`).** A pure-Go BERT embedder
