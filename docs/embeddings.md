@@ -130,7 +130,10 @@ Measured on an Apple M4 Max (arm64, NEON kernel) on the know corpus (72 shards),
 - **Memory:** most of the RSS is clean, shared, file-backed pages of the mapped weights, and
   the OS can drop them. The process's own memory grows by about 6 MB.
 - **Indexing:** a 512-token document takes about 95 ms on all performance cores. The 72 know
-  shards took 7.7 s once; after that, only changed documents are embedded.
+  shards took 7.7 s once; after that, only changed documents are embedded. First-time
+  indexing grows linearly: expect roughly 15–20 minutes for 10,000 shards and several hours
+  for 100,000. Run `strata embed index` once, ahead of time, on a large knowledge base.
+  Shorter documents embed faster.
 - **Scale:** cosine cost grows linearly with corpus size, at about 1.5 KB of vector per
   document.
 - **Other platforms:** amd64 and others use the pure-Go kernel. Under Rosetta on the same
