@@ -72,6 +72,9 @@ func (s *Searcher) relax(ctx context.Context, req Request, w *where, cands map[i
 	if expr == "" {
 		return nil
 	}
+	if s.cfg.TagInFTS {
+		expr = withTagFTS(expr, req.Query)
+	}
 	loose := map[int64]*candidate{}
 	if _, err := s.lexical(ctx, expr, w, loose); err != nil {
 		return err

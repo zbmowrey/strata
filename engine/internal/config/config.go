@@ -70,6 +70,9 @@ type Search struct {
 	KindBoost    map[string]float64 `toml:"kind_boost"`
 	Synonyms     string             `toml:"synonyms"`
 	DefaultLimit int                `toml:"default_limit"`
+	// TagInFTS also matches tag filters inside the FTS query (tags column),
+	// shrinking the scored set for tag-filtered searches. Results unchanged.
+	TagInFTS bool `toml:"tag_in_fts"`
 }
 
 // Scripts holds scriptorium settings.
