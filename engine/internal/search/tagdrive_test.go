@@ -57,3 +57,10 @@ func TestDriveTagFirstPositive(t *testing.T) {
 		t.Fatalf("driveTag = %q, want billing", w.driveTag)
 	}
 }
+
+func TestTagDriveCapWithinFuzzyLimit(t *testing.T) {
+	t.Parallel()
+	if tagDriveMax > fuzzyRowLimit {
+		t.Fatalf("tagDriveMax %d > fuzzyRowLimit %d: driven fuzzy results could differ", tagDriveMax, fuzzyRowLimit)
+	}
+}

@@ -6,9 +6,14 @@ import (
 )
 
 // tagDriveMax is the largest tag (in documents) that drives a search plan.
-// It equals the fuzzy stage's row limit, so a driven fuzzy query returns the
-// same rows as the undriven one (both see every qualifying row).
-const tagDriveMax = 400
+// A driven query probes FTS once per tagged document (≈0.2 ms each at 100k
+// documents), while the FTS-first plan costs ≈17 ms whatever the tag size, so
+// they break even near 75–100 documents (know R-26 O8). It must not exceed
+// fuzzyRowLimit, so a driven fuzzy query sees the same rows as an undriven one.
+const tagDriveMax = 100
+
+// fuzzyRowLimit caps the trigram candidates the fuzzy stage reads.
+const fuzzyRowLimit = 400
 
 // planDrive keeps w's driving tag only when the tag is small enough to plan
 // from (know R-16 O6). Otherwise the search runs the usual FTS-first plan.

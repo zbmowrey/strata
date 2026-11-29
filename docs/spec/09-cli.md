@@ -122,7 +122,7 @@ kind_boost = { shard = 1.0, playbook = 1.0, script = 1.0, hub = 0.6, project = 0
 synonyms = ".strata/synonyms.txt"
 phrase_synonyms = false   # match multi-word synonym phrases (≤4 query tokens), not single tokens only
 relax_gate_df = 0         # >0: the any-term fallback only scores docs holding a term with df ≤ this fraction (all terms still scored); 0.01 cut p95 at 100k from 129 to 20 ms
-tag_drive = false         # true: a tag filter with ≤ 400 docs drives the plan (FTS probed per tagged doc); results identical; tag-filtered p95 at 100k 208 → 42 ms
+tag_drive = false         # true: a tag filter with ≤ 100 docs drives the plan (FTS probed per tagged doc); results identical; tag-filtered p95 at 100k 208 → 42 ms
 skip_counts = false       # true: skip count queries whose answer is known (relaxed total; totals below the candidate pool); results identical; 100k p95 35 → 31 ms
 
 [scripts]
