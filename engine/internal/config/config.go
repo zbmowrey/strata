@@ -77,6 +77,9 @@ type Search struct {
 	// one rare term (df ≤ this fraction of documents) while still scoring
 	// every term. 0 = off. Cuts the fallback's cost on large corpora.
 	RelaxGateDF float64 `toml:"relax_gate_df"`
+	// TagInFTS also matches tag filters inside the FTS query (tags column),
+	// shrinking the scored set for tag-filtered searches. Results unchanged.
+	TagInFTS bool `toml:"tag_in_fts"`
 }
 
 // Scripts holds scriptorium settings.

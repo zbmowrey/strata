@@ -156,10 +156,7 @@ type candidate struct {
 // collect gathers exact, lexical and fuzzy candidates keyed by rowid.
 func (s *Searcher) collect(ctx context.Context, req Request, w *where) (map[int64]*candidate, int, error) {
 	cands := map[int64]*candidate{}
-	if s.cfg.PhraseSynonyms && len(req.Synonyms) > 0 {
-		req.Query = mergePhrases(req.Query, req.Synonyms)
-	}
-	expr, orig, _ := ftsExpr(req.Query, req.Synonyms)
+	expr, orig := s.expressions(&req)
 	total, err := s.lexical(ctx, expr, w, cands)
 	if err != nil {
 		return nil, 0, err
@@ -183,6 +180,37 @@ func (s *Searcher) collect(ctx context.Context, req Request, w *where) (map[int6
 		}
 	}
 	return cands, total, nil
+}
+
+// expressions applies the query rewrites (phrase synonyms) to req and
+// returns the expanded and original FTS expressions (with tag constraints).
+func (s *Searcher) expressions(req *Request) (expr, orig string) {
+	if s.cfg.PhraseSynonyms && len(req.Synonyms) > 0 {
+		req.Query = mergePhrases(req.Query, req.Synonyms)
+	}
+	expr, orig, _ = ftsExpr(req.Query, req.Synonyms)
+	if s.cfg.TagInFTS && expr != "" {
+		expr, orig = withTagFTS(expr, req.Query), withTagFTS(orig, req.Query)
+	}
+	return expr, orig
+}
+
+// withTagFTS ANDs a tags-column constraint for each positive tag filter onto
+// an FTS expression, so FTS5 intersects posting lists instead of scoring every
+// match and filtering by tag afterwards. The SQL tag filter still applies, so
+// results are unchanged; only the work shrinks (know R-16 O5).
+func withTagFTS(expr string, q Query) string {
+	for _, f := range q.Filters {
+		if f.Key != fTag || f.Neg || f.Value == "" {
+			continue
+		}
+		t := ftsTerm(Term{Text: f.Value})
+		if t == "" {
+			continue
+		}
+		expr = "(" + expr + ") AND (tags : " + t + ")"
+	}
+	return expr
 }
 
 // lexical runs the BM25 query (or, with no positive terms, a filter-only
