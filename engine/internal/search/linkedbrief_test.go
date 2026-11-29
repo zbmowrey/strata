@@ -34,3 +34,16 @@ func TestShowLinkedBrief(t *testing.T) {
 		}
 	}
 }
+
+func TestWithSummary(t *testing.T) {
+	t.Parallel()
+	d := &ShownDoc{Summary: "A: b -> c.", Content: "Body text."}
+	withSummary(d)
+	if d.Content != "A: b -> c.\n\nBody text." {
+		t.Fatalf("summary not prepended: %q", d.Content)
+	}
+	withSummary(d)
+	if strings.Count(d.Content, "A: b -> c.") != 1 {
+		t.Fatalf("summary duplicated: %q", d.Content)
+	}
+}
