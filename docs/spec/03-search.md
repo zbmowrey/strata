@@ -134,6 +134,8 @@ Zero results print suggestions (nearest ids by trigram, and "try removing filter
 
 ### 6.2 `strata show <id> [<id>…]`
 
+`--links N --linked-brief` renders appended linked documents brief (summary and first paragraph) while requested documents stay in their chosen mode. Measured in know (R-13): it solves 1-hop answers at 2.35× a plain show on a real corpus, against 5.08× for `--links 1` alone.
+
 - Accepts any number of ids (also via `--stdin`, one per line). Returns **all of them in one response, in the order given**, deduplicated (first occurrence wins).
 - `id#heading-slug` returns only that section (plus the shard's title line).
 - Composite ids from search (`project-slug:log#date`, `fleet-member:id`) are accepted verbatim.
