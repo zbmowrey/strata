@@ -366,3 +366,43 @@ func TestRefreshHubsOnlyForShardChanges(t *testing.T) {
 		}
 	}
 }
+
+// A domain whose last shard goes away loses its generated hub, but a hub with
+// a hand-written intro is kept with an empty block.
+func TestHubsRemoveEmptiedStubDomains(t *testing.T) {
+	t.Parallel()
+	s, dir := newStore(t)
+	if _, _, err := s.NewShard(NewShardInput{Path: "zeta/topic/zeta-fact", Type: "fact", Title: "Zeta", Summary: "s"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.NewShard(NewShardInput{Path: "omega/topic/omega-fact", Type: "fact", Title: "Omega", Summary: "s"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Hubs(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	omega := "knowledge/_hubs/hub-omega.md"
+	testutil.WriteFile(t, dir, omega, strings.Replace(read(t, dir, omega), "---\n\n<!-- strata:hub:begin", "---\nOmega intro by hand.\n\n<!-- strata:hub:begin", 1))
+	for _, d := range []string{"zeta", "omega"} {
+		if err := os.Remove(filepath.Join(dir, "knowledge", d, "topic", d+"-fact.md")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	written, err := s.Hubs(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(written, "knowledge/_hubs/hub-zeta.md") {
+		t.Fatalf("removal not reported: %v", written)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "knowledge", "_hubs", "hub-zeta.md")); !os.IsNotExist(err) {
+		t.Fatalf("stub hub-zeta kept: %v", err)
+	}
+	if got := read(t, dir, omega); !strings.Contains(got, "Omega intro by hand.") {
+		t.Fatal("hand-written hub removed or rewritten")
+	}
+	idx := read(t, dir, "knowledge/_hubs/index.md")
+	if strings.Contains(idx, "hub-zeta") || !strings.Contains(idx, "hub-omega") {
+		t.Fatalf("index:\n%s", idx)
+	}
+}
