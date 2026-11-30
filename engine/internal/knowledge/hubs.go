@@ -36,10 +36,21 @@ func (s *Store) Hubs(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	var written []string
 	for d := range existing {
-		if _, ok := domains[d]; !ok {
-			domains[d] = nil // keep hand-written hubs; their block becomes empty
+		if _, ok := domains[d]; ok {
+			continue
 		}
+		rel := path.Join(hubDir, hubs.FileName(d))
+		removed, err := s.removeStubHub(rel, d)
+		if err != nil {
+			return nil, err
+		}
+		if removed {
+			written = append(written, rel)
+			continue
+		}
+		domains[d] = nil // keep hand-written hubs; their block becomes empty
 	}
 	names := make([]string, 0, len(domains))
 	counts := map[string]int{}
@@ -48,7 +59,6 @@ func (s *Store) Hubs(ctx context.Context) ([]string, error) {
 		counts[d] = len(list)
 	}
 	slices.Sort(names)
-	var written []string
 	summaries := map[string]string{}
 	for _, d := range names {
 		rel := path.Join(hubDir, hubs.FileName(d))
@@ -157,6 +167,26 @@ func (s *Store) writeHub(rel, domain string, entries []hubs.Entry) (bool, string
 		return false, summary, nil
 	}
 	return true, summary, s.writeFile(rel, out)
+}
+
+// removeStubHub deletes a hub whose domain has no shards left when the file,
+// rendered with an empty block, is exactly the generated stub, with no hand-written frontmatter or intro, so
+// emptied domains don't leave "0 shards" hubs behind (R-18). It reports
+// whether it removed the file.
+func (s *Store) removeStubHub(rel, domain string) (bool, error) {
+	raw, err := os.ReadFile(s.abs(rel)) //nolint:gosec // G304: hub path inside the instance
+	if err != nil {
+		return false, fmt.Errorf("hub %s: %w", rel, err)
+	}
+	emptied, _ := hubs.Domain(raw, domain, nil)
+	stub, _ := hubs.Domain(nil, domain, nil)
+	if !bytes.Equal(emptied, stub) {
+		return false, nil
+	}
+	if err := os.Remove(s.abs(rel)); err != nil {
+		return false, fmt.Errorf("hub %s: %w", rel, err)
+	}
+	return true, nil
 }
 
 // writeIfChanged writes a generated file unless it already has that content.

@@ -6,6 +6,15 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.1.19] - 2026-11-30
+
+### Fixed
+
+- **Emptied domains no longer leave "0 shards" hubs behind.** When a domain's last shard was
+  moved or deleted, `strata hubs` kept `hub-<domain>.md` with an empty block, and the root index
+  went on listing it. A hub that is still exactly the generated stub is now removed, and the
+  index drops it. A hub with hand-written frontmatter or intro is kept as before.
+
 ## [0.1.18] - 2026-11-30
 
 ### Fixed
