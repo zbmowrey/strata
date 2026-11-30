@@ -1,6 +1,15 @@
 title = "strata gitleaks config"
 [extend]
 useDefault = true
-[allowlist]
+[[allowlists]]
 description = "test fixtures that deliberately contain fake secrets"
 paths = ['''engine/testdata/secrets/.*''']
+
+# go.sum / go.mod checksum lines ("<module> <version>[/go.mod] h1:<base64 sha256>=") are public
+# module hashes, not secrets. They reach the scanner through copies of go.sum inside patches and
+# garden run artifacts. The allowlist needs the whole go.sum shape (module, version, h1: hash of
+# exactly 43 base64 chars plus '='), so a key-like string in any other form still fires.
+[[allowlists]]
+description = "Go module checksums (go.sum lines)"
+regexTarget = "line"
+regexes = ['''(?:^|[\s+])\S+ v[0-9]\S* h1:[A-Za-z0-9+/]{43}=(?:\s|$)''']
