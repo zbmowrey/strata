@@ -107,7 +107,7 @@ change the inputs.
 | Class | Tasks | Autonomy |
 |---|---|---|
 | Retirement (new) | `archive-expired` (past `expires`); `archive-superseded` (`superseded` for more than `superseded_grace_days`, default 30); `deprecated` and `draft` aging past 90 days → question | act; user-stated → act and list in the digest (archiving is reversible) |
-| Validation | `reverify-stale`, `resolve-conflict`, `fix-broken-link` (cross-file references) | unchanged |
+| Validation | `reverify-drift`, `reverify-stale`, `resolve-conflict`, `fix-broken-link` (cross-file references) | unchanged |
 | Reconciliation | `merge-duplicates` (pairs written by different sessions), `apply-answer` | unchanged |
 | Patterns | `promote`, `scriptify`, `fill-gap`, `bench-grow`, `archive-cold` | unchanged |
 | Housekeeping | `stale-project`, `deprecated-script-removal`, `distill-project` (safety net) | unchanged |

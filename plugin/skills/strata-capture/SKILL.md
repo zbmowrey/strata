@@ -86,6 +86,9 @@ not user-stated), capture `--type correction --shard <id>`, then file that `--in
 - Required: `id, title (≤ 80), summary (≤ 160, one line), type, tags (≥ 1), status, trust,
 created, updated`; `sources` (kind ∈ user/url/file/commit/session/script/doc, `ref`, `at`)
   for trust ≥ observed. Prefer existing tags (`tag/new` warns on a new one).
+- Cite the `file` that backs each concrete value (version, size, count, IP, setting). A value
+  with no file behind it can't be re-checked. When you re-verify a shard, bump that source's
+  `at`. The garden's `reverify-drift` task flags file sources that changed after their `at`.
 - Useful: `aliases` (other names people search), `applies_to` (code globs → pre-edit
   advisory), `scripts:`/`gates:` (enforcement), `verify: {script: …}`, `review_after`,
   `expires: YYYY-MM-DD` (a dated claim; archived after that day).

@@ -149,6 +149,9 @@ type Garden struct {
 	// LocalMerge = "ff" lets `garden finish` fast-forward the default branch
 	// in an instance without an origin remote (D-039); "" keeps the branch.
 	LocalMerge string `toml:"local_merge"`
+	// SourceDrift plans reverify-drift tasks for shards whose `kind: file`
+	// sources changed after their `at` date or vanished (07 §2).
+	SourceDrift bool `toml:"source_drift"`
 	// LeaseTTL is the heartbeat age after which a run is lost (07 §9.2).
 	LeaseTTL Duration `toml:"lease_ttl"`
 	// MaxAttempts bounds resumes before a run is marked stuck (07 §9.3).
@@ -211,7 +214,7 @@ func Default() Config {
 		Hooks:    Hooks{PreEditContext: true, StopNudge: "once", SessionStartGardenAuto: true},
 		Garden: Garden{
 			Forge: "auto", BranchPrefix: "garden/", BenchTolerance: 0.02, OrphanMinAgeDays: 30, SupersededGraceDays: 30, AgingDays: 90, LeaseTTL: Duration{Seconds: 1800}, MaxAttempts: 3,
-			AutoLaunch: "off", Model: "opus", Effort: "medium", Agent: "strata:gardener", MaxRun: Duration{Seconds: 5400},
+			AutoLaunch: "off", SourceDrift: true, Model: "opus", Effort: "medium", Agent: "strata:gardener", MaxRun: Duration{Seconds: 5400},
 			MaxOpenPRs: 1, LaunchPerDay: 1, DebtInboxDays: 3, DebtTasks: 10, DebtDays: 7,
 		},
 		Telemetry: Telemetry{Enabled: true, Retention: Days(180), StoreQueries: true},

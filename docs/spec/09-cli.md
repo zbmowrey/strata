@@ -170,6 +170,7 @@ write_time_since = ""        # YYYY-MM-DD the instance adopted write-time comple
 superseded_grace_days = 30   # archive-superseded after this many days since updated (D-037)
 aging_days = 90              # draft/deprecated older than this → question
 local_merge = "off"          # off | ff — fast-forward the default branch at a remote-less finish (D-039)
+source_drift = true          # plan reverify-drift when a `kind: file` source changed after its `at` (07 §2)
 debt_inbox_days = 3          # debt is due when any threshold is crossed (07 §9.1)
 debt_tasks = 10
 debt_days = 7

@@ -6,6 +6,21 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.1.15] - 2026-11-29
+
+### Added
+
+- **Source drift: `reverify-drift` garden tasks.** The plan now flags an active shard whose
+  `kind: file` source changed after the source's `at` date (git commit date, or mtime outside
+  git) or no longer exists, one task per shard with each drifted source as evidence (class
+  validation, risk medium, planned before `reverify-stale`). File refs resolve as an
+  instance-relative path, an absolute or `~/` path, or `<dir> <rev>:<path>`, ignoring a trailing
+  ` (…)` note, `#anchor` and `:N-M`; globs, brace lists and placeholders are skipped. Measured in
+  the know testbed (R-14): 4 of 12 audited repo-sourced shards made a claim their current
+  sources contradicted within weeks, and this date check flagged stale shards at precision 0.50
+  against 0.17 for unflagged ones. Read-only and plan-only; `[garden] source_drift = false`
+  turns it off. Bump a source's `at` when you re-verify against it.
+
 ## [0.1.14] - 2026-11-29
 
 ### Fixed

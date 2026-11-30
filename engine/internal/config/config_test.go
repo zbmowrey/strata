@@ -52,7 +52,7 @@ x = 1
 	if cfg.Search.Dense != DenseAuto || Default().Search.Dense != DenseOff {
 		t.Errorf("search.dense = %q (default %q)", cfg.Search.Dense, Default().Search.Dense)
 	}
-	if g := cfg.Garden; g.LocalMerge != "ff" || g.WriteTimeSince != "2026-11-28" || g.SupersededGraceDays != 30 || g.AgingDays != 90 {
+	if g := cfg.Garden; g.LocalMerge != "ff" || g.WriteTimeSince != "2026-11-28" || g.SupersededGraceDays != 30 || g.AgingDays != 90 || !g.SourceDrift {
 		t.Errorf("garden retirement/merge keys: %+v", g)
 	}
 	if len(warns) != 2 || !strings.Contains(strings.Join(warns, ","), "knowledge.bogus") {
