@@ -30,6 +30,7 @@ const (
 	MergeDuplicates   = "merge-duplicates"
 	SplitOversize     = "split-oversize"
 	FixOrphan         = "fix-orphan"
+	ReverifyDrift     = "reverify-drift"
 	ReverifyStale     = "reverify-stale"
 	ArchiveCold       = "archive-cold"
 	ArchiveExpired    = "archive-expired"
@@ -50,7 +51,7 @@ const (
 
 // TaskTypes lists every task type in plan order.
 var TaskTypes = []string{
-	FileInbox, MergeDuplicates, SplitOversize, FixOrphan, ReverifyStale, ArchiveCold,
+	FileInbox, MergeDuplicates, SplitOversize, FixOrphan, ReverifyDrift, ReverifyStale, ArchiveCold,
 	ArchiveExpired, ArchiveSuperseded, AgingDraft, AgingDeprecated, FillGap, DistillProject,
 	Promote, Scriptify, FixBrokenLink, ResolveConflict, ApplyAnswer, StaleProject, DeprecatedScript, BenchGrow,
 }
@@ -72,7 +73,7 @@ var Classes = []string{ClassRetirement, ClassValidation, ClassReconciliation, Cl
 // taskClass maps every task type to its class.
 var taskClass = map[string]string{
 	ArchiveExpired: ClassRetirement, ArchiveSuperseded: ClassRetirement, AgingDraft: ClassRetirement, AgingDeprecated: ClassRetirement,
-	ReverifyStale: ClassValidation, ResolveConflict: ClassValidation, FixBrokenLink: ClassValidation,
+	ReverifyDrift: ClassValidation, ReverifyStale: ClassValidation, ResolveConflict: ClassValidation, FixBrokenLink: ClassValidation,
 	MergeDuplicates: ClassReconciliation, ApplyAnswer: ClassReconciliation,
 	Promote: ClassPatterns, Scriptify: ClassPatterns, FillGap: ClassPatterns, BenchGrow: ClassPatterns, ArchiveCold: ClassPatterns,
 	StaleProject: ClassHousekeeping, DeprecatedScript: ClassHousekeeping, DistillProject: ClassHousekeeping,

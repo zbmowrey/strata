@@ -41,6 +41,14 @@ func seeded(t *testing.T) *config.Instance {
 	t.Helper()
 	root := testutil.CopyFixture(t, "instance-basic")
 	k := "knowledge/"
+	// reverify-drift: every fixture shard cites README.md; dated mid-2025 it
+	// postdates only k8s-old-ingress's source (the temp dir is not a git
+	// repo, so the mtime decides).
+	readme := testutil.WriteFile(t, root, "README.md", "Fixture instance.\n")
+	mid2025 := time.Date(2025, 6, 1, 12, 0, 0, 0, time.Local)
+	if err := os.Chtimes(readme, mid2025, mid2025); err != nil {
+		t.Fatal(err)
+	}
 	// merge-duplicates: near-identical title and body to postgres-connection-pool.
 	testutil.WriteFile(t, root, k+"database/postgres/pg-connection-pool-size.md", shard("pg-connection-pool-size", "The app uses a pool of 20 connections", "fact", "2026-06-01", "",
 		"Every app instance opens a `psycopg_pool.ConnectionPool` with `max_size=20` and a non-daemon maintenance thread.\n\n## See also\n- [[postgres-connection-pool]]"))

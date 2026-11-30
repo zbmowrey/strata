@@ -47,6 +47,8 @@ sensitive: false                       # optional; true only valid under knowled
 
 `kind` ∈ `user` (the human said so; `ref` = short quote or context), `url`, `file` (repo path + optional line/anchor), `commit` (sha), `session` (project log anchor), `script` (script id + invocation that verified it), `doc` (external doc title/version). `at` is the date observed. Sources are what make correction possible: a shard without a source can't be re-verified.
 
+A `file` ref takes one of three forms: a path relative to the instance root (`engine/internal/x.go`); an absolute path or one starting `~/` (`~/code/nas/CLAUDE.md`); or `<dir> <rev>:<path>`, the path as of a git revision in the repository at `<dir>` (`~/code/k8s origin/main:docs/nas.md`). A trailing ` (…)` annotation, a `#anchor` and a `:N` / `:N-M` line suffix may follow and are ignored when the file is resolved. Refs with glob, brace or placeholder characters (`*`, `{`, `<`) are allowed but cannot be checked. The gardener compares each resolvable file's last change (git commit date, else mtime) with `at` and plans `reverify-drift` when the file changed later or is gone ([07](07-gardener.md) §2). So **bump a source's `at` whenever you re-verify the claim against that file**, as you bump `verified_at`; an `at` left at the first observation makes every later edit to the file look like drift.
+
 ### 2.2 Validation
 
 `strata lint` validates every shard against the schema (compiled into the engine; instance-level extra required fields allowed via `[knowledge] extra_required`). Errors are blocking at the edit stage for the touched file and at commit/CI for all files. Unknown frontmatter keys are a warning (allows user extensions; Obsidian adds its own keys).

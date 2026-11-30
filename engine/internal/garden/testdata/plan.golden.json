@@ -16,6 +16,7 @@
     "merge-duplicates": 1,
     "promote": 7,
     "resolve-conflict": 1,
+    "reverify-drift": 1,
     "reverify-stale": 3,
     "scriptify": 1,
     "split-oversize": 1,
@@ -27,7 +28,7 @@
     "patterns": 11,
     "reconciliation": 2,
     "retirement": 5,
-    "validation": 7
+    "validation": 8
   },
   "generated": "2026-11-07",
   "fixes": [],
@@ -512,6 +513,27 @@
       "suggested_action": "link it from related shards (See also) or merge it into one",
       "targets": [
         "uuid-primary-keys"
+      ]
+    },
+    {
+      "evidence": {
+        "path": "knowledge/infra/k8s/k8s-old-ingress.md",
+        "sources": [
+          {
+            "at": "2025-01-10",
+            "last_change": "2025-06-01",
+            "ref": "README.md",
+            "via": "mtime"
+          }
+        ]
+      },
+      "id": "reverify-drift:k8s-old-ingress",
+      "type": "reverify-drift",
+      "class": "validation",
+      "risk": "medium",
+      "suggested_action": "the cited file changed after this shard was written: re-check the claims it backs; correct them or bump the source's at",
+      "targets": [
+        "k8s-old-ingress"
       ]
     },
     {
