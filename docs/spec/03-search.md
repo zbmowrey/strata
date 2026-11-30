@@ -83,7 +83,7 @@ Deterministic, explainable (`--explain` prints the score breakdown per hit).
 | filter-target kind (when `--kind` given) | n/a (filtered) |
 
 6. **Tie-break:** score desc, then `updated` desc, then id asc. Output is fully deterministic for a given corpus and query.
-7. **Dense fusion (opt-in, `search.dense = "auto"`; [embeddings](../embeddings.md)).** When the model is installed and the index has vectors, and the query has free-text terms:
+7. **Dense fusion (`search.dense = "auto"`, the default; active once the model is installed; [embeddings](../embeddings.md)).** When the model is installed and the index has vectors, and the query has free-text terms:
    - The lexical stages above run with a limit of at least 50, so relaxation behaves as in the measurement. The lexical list is the top 50 after multipliers.
    - The query's positive terms, prefixed with bge's retrieval instruction, are embedded once. Exact cosine ranks every stored vector whose document passes the same filters (kind, tag, type, status, path, private, archived, exclusions). The dense list is its top 50.
    - **Rule G5 (know R-11):** if any lexical hit came from the strict stage (it did not match only through the relaxed any-term query: strict, exact and typo hits count), fuse by reciprocal rank with k = 5 and weights lexical 1 : dense 1. Otherwise (only relaxed hits, or none), use k = 5 and lexical 1 : dense 5. A document's fused score is Σ wᵢ / (k + rankᵢ) over the lists it appears in.

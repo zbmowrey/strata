@@ -2,6 +2,7 @@ package doctor
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/zbmowrey/strata/engine/internal/config"
 	"github.com/zbmowrey/strata/engine/internal/embed"
@@ -27,7 +28,10 @@ func (d *doctor) embeddings() []Check {
 		return []Check{{Name: checkEmbeddings, Status: Info, Message: msg}}
 	}
 	if !st.Installed {
-		return []Check{{Name: checkEmbeddings, Status: Warn, Message: fmt.Sprintf("search.dense = \"auto\" but the model is missing from %s; searches are lexical only", dir), Fix: "strata embed install"}}
+		if embed.AnyPresent(dir, embed.Files) { // some files present: a damaged install
+			return []Check{{Name: checkEmbeddings, Status: Warn, Message: fmt.Sprintf("the embedding model in %s is incomplete (%s); searches are lexical only", dir, strings.Join(st.Missing, ", ")), Fix: "strata embed install"}}
+		}
+		return []Check{{Name: checkEmbeddings, Status: Info, Message: "semantic (dense) search is available but not installed; searches are lexical only", Fix: "strata embed install (~134 MB, one-time)"}}
 	}
 	ix, _, err := index.Open(d.ctx, d.inst, index.Options{NoRefresh: true})
 	if err != nil {

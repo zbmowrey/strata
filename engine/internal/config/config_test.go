@@ -49,7 +49,7 @@ x = 1
 	if cfg.Knowledge.ReviewAfter["fact"].DaysCount() != 30 || cfg.Hooks.StopNudge != "off" || cfg.Federation.Members[0].Name != "api" {
 		t.Errorf("parsed %+v", cfg)
 	}
-	if cfg.Search.Dense != DenseAuto || Default().Search.Dense != DenseOff {
+	if cfg.Search.Dense != DenseAuto || Default().Search.Dense != DenseAuto {
 		t.Errorf("search.dense = %q (default %q)", cfg.Search.Dense, Default().Search.Dense)
 	}
 	if g := cfg.Garden; g.LocalMerge != "ff" || g.WriteTimeSince != "2026-11-28" || g.SupersededGraceDays != 30 || g.AgingDays != 90 || !g.SourceDrift {

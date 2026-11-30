@@ -42,7 +42,7 @@ func TestEmbedStatusWithoutModel(t *testing.T) {
 	if code != 0 || json.Unmarshal([]byte(out), &st) != nil {
 		t.Fatalf("code=%d out=%q", code, out)
 	}
-	if st.V != 1 || st.Installed || st.Model != "bge-small-en-v1.5" || !st.Instance || st.Dense != "off" || len(st.Missing) != 4 {
+	if st.V != 1 || st.Installed || st.Model != "bge-small-en-v1.5" || !st.Instance || st.Dense != "auto" || len(st.Missing) != 4 {
 		t.Fatalf("%+v", st)
 	}
 	out, _, code = run(t, "--root", fixtureRoot, "embed", "status")
@@ -74,8 +74,8 @@ func TestSearchDenseAutoWithoutModel(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "rollback-procedure") {
 		t.Fatalf("code=%d out=%q", code, out)
 	}
-	if strings.Count(errOut, "dense search skipped") != 1 || !strings.Contains(errOut, "strata embed install") {
-		t.Fatalf("advisory: %q", errOut)
+	if errOut != "" { // the default is "auto": no model means lexical search, silently
+		t.Fatalf("advisory without a model: %q", errOut)
 	}
 	if _, errOut, _ = run(t, "--root", dir, "-q", "search", "rollback"); errOut != "" {
 		t.Fatalf("--quiet: %q", errOut)
@@ -83,13 +83,13 @@ func TestSearchDenseAutoWithoutModel(t *testing.T) {
 }
 
 // withFakeModel swaps the model loader for a deterministic embedder.
-func withFakeModel(t *testing.T) *testutil.FakeEmbedder {
+func withFakeModel(t *testing.T) {
 	t.Helper()
 	fake := &testutil.FakeEmbedder{Model: embed.VectorModelID} // what a loaded model stores
-	prev := openDenseModel
+	prev, prevPresent := openDenseModel, modelPresent
 	openDenseModel = func() (denseModel, error) { return fake, nil }
-	t.Cleanup(func() { openDenseModel = prev })
-	return fake
+	modelPresent = func() bool { return true }
+	t.Cleanup(func() { openDenseModel, modelPresent = prev, prevPresent })
 }
 
 func TestSearchDenseFused(t *testing.T) { //nolint:paralleltest // replaces the package-level model loader
@@ -130,5 +130,24 @@ func TestSearchDenseFused(t *testing.T) { //nolint:paralleltest // replaces the 
 	out, _, code = run(t, "--root", dir, "embed", "status")
 	if code != 0 || !strings.Contains(out, "vectors    42 of 42") || !strings.Contains(out, `search.dense = "auto"`) {
 		t.Fatalf("status: %q", out)
+	}
+}
+
+func TestSearchDenseDefersLargeFirstIndex(t *testing.T) { //nolint:paralleltest // replaces package-level loader and limit
+	withFakeModel(t)
+	prev := denseInlineMax
+	denseInlineMax = 10 // the fixture has 42 documents without vectors
+	t.Cleanup(func() { denseInlineMax = prev })
+	dir := denseInstance(t)
+	out, errOut, code := run(t, "--root", dir, "--format", "json", "search", "rollback")
+	if code != 0 || !strings.Contains(errOut, "42 documents need vectors") || !strings.Contains(errOut, "strata embed index") {
+		t.Fatalf("code=%d stderr=%q", code, errOut)
+	}
+	if strings.Contains(out, `"dense"`) {
+		t.Fatalf("dense ran despite the deferred index: %q", out)
+	}
+	out, _, code = run(t, "--root", dir, "embed", "index")
+	if code != 0 || !strings.Contains(out, "42 of 42 have vectors") {
+		t.Fatalf("embed index: %q", out)
 	}
 }

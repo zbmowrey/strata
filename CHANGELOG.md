@@ -6,6 +6,19 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.1.16] - 2026-11-29
+
+### Changed
+
+- **`search.dense` defaults to `"auto"`.** Installing the model (`strata embed install`) is now the
+  only opt-in: without it, search is lexical and silent, exactly as before. With it, search fuses
+  dense results by rule G5. Measured in know (R-11): no-overlap answer success +0.37 / +0.18, no
+  loss on ordinary questions, +8 ms p50. `strata doctor` reports a missing model as info, not a
+  warning. A partial or damaged install still warns.
+- **Search no longer blocks on a large first embedding.** A search embeds at most 200 missing
+  vectors inline. Beyond that it answers lexically with a one-line hint to run
+  `strata embed index`. `strata embed install` now prints that next step.
+
 ## [0.1.15] - 2026-11-29
 
 ### Added
