@@ -6,6 +6,16 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.1.20] - 2026-11-30
+
+### Fixed
+
+- **The secrets gate no longer flags Go module checksums.** gitleaks' `generic-api-key` rule
+  matched `h1:` hashes in go.sum lines copied into patches and garden run artifacts, which
+  blocked commits. `.gitleaks.toml` now allowlists lines in the exact go.sum shape (module,
+  version, `h1:` plus 43 base64 characters and `=`); anything else key-like still fires. The
+  deprecated `[allowlist]` table is migrated to `[[allowlists]]`.
+
 ## [0.1.19] - 2026-11-30
 
 ### Fixed
