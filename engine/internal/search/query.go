@@ -3,6 +3,7 @@
 package search
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"unicode"
@@ -83,9 +84,25 @@ type token struct {
 	or     bool // the bare OR operator
 }
 
+// lexLenient lexes s, reading a stray unmatched quote in natural-language
+// text ("I"ve", a pasted error message) as a plain character instead of a
+// fatal error. It returns the text actually lexed. Other errors stay errors.
+func lexLenient(s string) ([]token, string, error) {
+	toks, err := lex(s)
+	for tries := 0; err != nil && tries < 8; tries++ {
+		var pe *ParseError
+		if !errors.As(err, &pe) || pe.Msg != "unterminated quote" || pe.Pos >= len(s) || s[pe.Pos] != '"' {
+			break
+		}
+		s = s[:pe.Pos] + " " + s[pe.Pos+1:]
+		toks, err = lex(s)
+	}
+	return toks, s, err
+}
+
 // Parse parses a query string.
 func Parse(s string) (Query, error) {
-	toks, err := lex(s)
+	toks, s, err := lexLenient(s)
 	if err != nil {
 		return Query{}, err
 	}

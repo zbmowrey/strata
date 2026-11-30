@@ -251,7 +251,7 @@ func TestSynonymsAndEdit(t *testing.T) {
 		t.Fatal("degenerate similarity")
 	}
 	var pe *ParseError
-	if _, err := Parse(`"x`); !errors.As(err, &pe) {
+	if _, err := Parse("OR x"); !errors.As(err, &pe) {
 		t.Fatal("parse error type")
 	}
 }

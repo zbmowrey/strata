@@ -6,6 +6,16 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.1.17] - 2026-11-29
+
+### Fixed
+
+- **A stray quote no longer fails a search.** Natural-language queries with an unmatched `"`
+  (`I"ve since…`, a pasted error message) exited 4 with "query parse error: unterminated quote".
+  The unmatched quote is now read as a plain character, and the rest of the query searches
+  normally. Balanced `"phrases"` and every other parse error are unchanged. Found in the know
+  testbed (R-22) on a user's verbatim prompt.
+
 ## [0.1.16] - 2026-11-29
 
 ### Changed
