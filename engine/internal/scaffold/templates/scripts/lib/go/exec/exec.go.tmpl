@@ -23,7 +23,7 @@ type Result struct {
 func Run(ctx context.Context, timeout time.Duration, name string, args ...string) (Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := osexec.CommandContext(ctx, name, args...)
+	cmd := osexec.CommandContext(ctx, name, args...) // nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- this is the sanctioned exec helper: explicit argv, never a shell; callers own argument validation
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()

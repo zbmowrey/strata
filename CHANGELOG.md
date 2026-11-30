@@ -6,6 +6,19 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.1.18] - 2026-11-30
+
+### Fixed
+
+- **New instances' `deps` gate works on Go repos.** The scaffolded security profile pointed
+  osv-scanner at `**/go.sum`, which osv-scanner v2 cannot read ("No package sources found",
+  exit 128). So every Go repo failed `deps/tool-failed` until someone hand-edited the gate. It
+  now targets `**/go.mod`. Existing instances keep their gate config; change `go.sum` to
+  `go.mod` in `.strata/gates.toml` by hand.
+- **The scaffolded Go exec helper passes the scaffolded SAST gate.** `scripts/lib/go/exec`
+  now carries a justified `nosemgrep` for `dangerous-exec-command` (explicit argv, never a
+  shell), so a new instance's first commit of the template doesn't block itself.
+
 ## [0.1.17] - 2026-11-29
 
 ### Fixed
