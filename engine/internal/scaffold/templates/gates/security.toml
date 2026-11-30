@@ -31,7 +31,8 @@ timeout = "300s"
 [[gate]]
 id = "deps"
 desc = "osv-scanner across lockfiles"
-applies_to = ["**/go.sum", "**/uv.lock", "**/pnpm-lock.yaml", "**/package-lock.json", "**/Cargo.lock"]
+# go.mod, not go.sum: osv-scanner v2 has no go.sum extractor ("No package sources found", exit 128).
+applies_to = ["**/go.mod", "**/uv.lock", "**/pnpm-lock.yaml", "**/package-lock.json", "**/Cargo.lock"]
 stages = ["commit", "ci"]
 # The lockfiles by name, not a walk of the repository: a walk obeys git's ignore rules, and a
 # garden worktree sits under a path the main checkout ignores, so it would find nothing there.

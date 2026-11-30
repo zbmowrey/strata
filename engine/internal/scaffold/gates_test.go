@@ -3,6 +3,7 @@ package scaffold_test
 import (
 	"bytes"
 	"errors"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -101,5 +102,39 @@ func TestToolPins(t *testing.T) {
 	again, _ := scaffold.RenderTools(scaffold.Profiles)
 	if !bytes.Equal(again, raw) {
 		t.Fatal("RenderTools not deterministic")
+	}
+}
+
+// osv-scanner v2 has no go.sum extractor (exit 128, "No package sources found"),
+// so the deps gate must target go.mod or every Go repo fails deps/tool-failed.
+func TestDepsGateTargetsGoMod(t *testing.T) {
+	t.Parallel()
+	raw, err := scaffold.RenderGates([]string{"security"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := gates.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, ok := cfg.Get("deps")
+	if !ok {
+		t.Fatal("no deps gate")
+	}
+	if !slices.Contains(g.AppliesTo, "**/go.mod") || slices.Contains(g.AppliesTo, "**/go.sum") {
+		t.Fatalf("deps applies_to = %v, want **/go.mod and no **/go.sum", g.AppliesTo)
+	}
+}
+
+// The scaffolded exec helper must carry a justified suppression, or a new
+// instance's own SAST gate blocks the template on its first commit.
+func TestExecTemplateSuppressesSAST(t *testing.T) {
+	t.Parallel()
+	raw, err := os.ReadFile("templates/scripts/lib/go/exec/exec.go.tmpl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(raw, []byte("nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- ")) {
+		t.Fatal("exec template lacks a justified nosemgrep for dangerous-exec-command")
 	}
 }
