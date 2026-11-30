@@ -44,22 +44,46 @@ func TestParse(t *testing.T) {
 	}
 }
 
+// TestParseStrayQuote: an unmatched quote in natural text is a plain
+// character (know R-22: a user's pasted "I"ve since…" failed with exit 4).
+func TestParseStrayQuote(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string][]string{
+		`"unterminated`:                    {"unterminated"},
+		`I"ve listed channel videos`:       {"i", "ve", "listed", "channel", "videos"},
+		`"exact phrase" and a stray " end`: {"exact phrase", "and", "a", "stray", "end"},
+	} {
+		q, err := Parse(in)
+		if err != nil {
+			t.Fatalf("Parse(%q): %v", in, err)
+		}
+		var got []string
+		for _, g := range q.Groups {
+			for _, term := range g.Alts {
+				got = append(got, strings.ToLower(term.Text))
+			}
+		}
+		if strings.Join(got, "|") != strings.Join(want, "|") {
+			t.Errorf("Parse(%q) terms = %v, want %v", in, got, want)
+		}
+	}
+}
+
 func TestParseErrors(t *testing.T) {
 	t.Parallel()
 	for in, pos := range map[string]int{
-		`"unterminated`: 0,
-		"OR a":          0,
-		"a OR":          2,
-		"a OR OR b":     5,
-		"tag:":          4,
-		"a OR tag:x":    5,
-		"tag:x OR a":    6,
-		"a OR -b":       5,
-		"-a OR b":       3,
-		`x ""`:          2,
-		"***":           0,
-		`tag:"open`:     4,
-		"meta.:x":       -1,
+		"OR a":       0,
+		"a OR":       2,
+		"a OR OR b":  5,
+		"tag:":       4,
+		"a OR tag:x": 5,
+		"tag:x OR a": 6,
+		"a OR -b":    5,
+		"-a OR b":    3,
+		`x ""`:       2,
+		"***":        0,
+		`tag:"open`:  4,
+		"meta.:x":    -1,
 	} {
 		_, err := Parse(in)
 		if pos < 0 {

@@ -109,7 +109,7 @@ func TestRetrievalErrors(t *testing.T) {
 	t.Parallel()
 	for _, args := range [][]string{
 		{"search"},
-		{"search", `"open`},
+		{"search", "OR open"},
 		{"search", "x", "--limit", "500"},
 		{"search", "kind:nope"},
 		{"search", "trust:>=godlike"},
