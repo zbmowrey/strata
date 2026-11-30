@@ -6,6 +6,8 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.1.15] - 2026-11-29
+
 ### Added
 
 - **Source drift: `reverify-drift` garden tasks.** The plan now flags an active shard whose
