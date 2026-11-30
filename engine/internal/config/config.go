@@ -206,7 +206,7 @@ func Default() Config {
 			Weights:      map[string]float64{"title": 10, "aliases": 8, "summary": 5, "tags": 4, "headings": 3, "body": 1},
 			KindBoost:    map[string]float64{"shard": 1.0, "playbook": 1.0, "script": 1.0, "hub": 0.6, "project": 0.9, "inbox": 0.8, "question": 0.7},
 			Synonyms:     ".strata/synonyms.txt",
-			Dense:        DenseOff,
+			Dense:        DenseAuto,
 		},
 		Scripts:  Scripts{DefaultRuntime: "go", CatalogSplitAt: 50},
 		Projects: Projects{StaleAfter: Days(30), AdhocRetention: Days(30)},

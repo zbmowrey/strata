@@ -377,3 +377,17 @@ func TestVectorModelIDMatchesLoad(t *testing.T) {
 		t.Fatalf("Load stores %q, status and doctor count %q", m.ModelID(), VectorModelID)
 	}
 }
+
+func TestAnyPresent(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if AnyPresent(dir, Files) {
+		t.Fatal("empty dir reported present")
+	}
+	if err := os.WriteFile(filepath.Join(dir, Files[0].Name), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !AnyPresent(dir, Files) {
+		t.Fatal("a wrong-sized file still counts as present")
+	}
+}

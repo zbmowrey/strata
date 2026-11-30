@@ -62,6 +62,9 @@ the four files from a directory (for example another machine's model directory).
 			if len(got) == 0 && !a.g.quiet {
 				_, _ = fmt.Fprintln(a.io.Err, "strata: model already installed and verified")
 			}
+			if !a.g.quiet {
+				_, _ = fmt.Fprintln(a.io.Err, "strata: next, run `strata embed index` in each knowledge base (about 40 ms per document, once); search uses dense results from then on")
+			}
 			return a.printf("%s\n", dir)
 		},
 	}
@@ -222,6 +225,22 @@ var openDenseModel = func() (denseModel, error) {
 	return m, nil
 }
 
+// denseInlineMax is the most missing vectors a search embeds inline; more
+// (a first index of a large knowledge base) is left to `strata embed index`.
+// A variable so tests can lower it.
+var denseInlineMax = 200
+
+// modelPresent reports whether any model file exists: a complete install, or
+// a damaged one worth warning about. No files at all means not installed.
+// A variable so tests can pair it with a fake openDenseModel.
+var modelPresent = func() bool {
+	dir, err := embed.DefaultDir()
+	if err != nil {
+		return false
+	}
+	return embed.AnyPresent(dir, embed.Files)
+}
+
 // loadModel opens the installed model, or explains how to install it.
 func loadModel() (*embed.Model, error) {
 	dir, err := embed.DefaultDir()
@@ -244,6 +263,15 @@ func loadModel() (*embed.Model, error) {
 func (a *app) denseEmbedder(ctx context.Context, inst *config.Instance, ix *index.Index) denseModel {
 	if inst.Config.Search.Dense != config.DenseAuto {
 		return nil
+	}
+	if !modelPresent() {
+		return nil // not installed: lexical search, silently (the default is "auto")
+	}
+	if !a.g.noRefresh {
+		if have, eligible, err := ix.VectorCounts(ctx, embed.VectorModelID); err == nil && eligible-have > denseInlineMax {
+			a.warnf("dense search skipped: %d documents need vectors; run `strata embed index` once (about 40 ms each); results are lexical only", eligible-have)
+			return nil
+		}
 	}
 	m, err := openDenseModel()
 	if err != nil {

@@ -42,6 +42,7 @@ func TestEmbeddingsCheck(t *testing.T) { //nolint:paralleltest // sets STRATA_MO
 	}
 	ctx := context.Background()
 	d := &doctor{ctx: ctx, inst: inst, opt: Options{Now: now}}
+	inst.Config.Search.Dense = config.DenseOff
 	check := func() Check {
 		t.Helper()
 		cs := d.embeddings()
@@ -54,8 +55,17 @@ func TestEmbeddingsCheck(t *testing.T) { //nolint:paralleltest // sets STRATA_MO
 		t.Fatalf("off: %+v", c)
 	}
 	inst.Config.Search.Dense = config.DenseAuto
-	if c := check(); c.Status != Warn || c.Fix != "strata embed install" {
+	if c := check(); c.Status != Info || !strings.HasPrefix(c.Fix, "strata embed install") || !strings.Contains(c.Message, "not installed") {
 		t.Fatalf("missing: %+v", c)
+	}
+	if err := os.MkdirAll(model, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(model, "vocab.txt"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if c := check(); c.Status != Warn || !strings.Contains(c.Message, "incomplete") {
+		t.Fatalf("damaged: %+v", c)
 	}
 	fakeInstall(t, model)
 	ix, _, err := index.Open(ctx, inst, index.Options{})

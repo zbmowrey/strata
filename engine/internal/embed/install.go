@@ -85,6 +85,17 @@ func Stat(dir string, files []File) Status {
 	return st
 }
 
+// AnyPresent reports whether any of the files exists in dir, whatever its
+// size: a partial or damaged install, as opposed to none at all.
+func AnyPresent(dir string, files []File) bool {
+	for _, f := range files {
+		if _, err := os.Stat(filepath.Join(dir, f.Name)); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
 // Installer fetches and verifies the pinned files.
 type Installer struct {
 	Client  *http.Client // nil: http.DefaultClient

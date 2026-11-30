@@ -7,8 +7,11 @@ ship" will not find a shard titled *Rollback procedure*. Dense search closes tha
 embedding model runs **locally, inside the `strata` binary**, turns the query and every
 knowledge shard into vectors, and fuses vector similarity with the lexical ranking.
 
-Dense search is **off by default** (`search.dense = "off"`). It is opt-in until a measured
-release changes the default.
+Dense search is **on wherever the model is installed** (`search.dense = "auto"`, the default
+since 0.1.16). Installing the model is the opt-in: without it, search is lexical exactly as
+before and prints nothing. To enable it, run `strata embed install` once per machine and
+`strata embed index` once per knowledge base. To keep lexical-only search with the model
+installed, set `dense = "off"`.
 
 ## Why: measured results
 
@@ -37,12 +40,14 @@ strata embed install          # one-time download, ~134 MB (see below)
 dense = "auto"                # "auto": use dense when the model is installed; "off": never
 ```
 
-On the next `strata search`, Strata embeds every knowledge shard and inbox item that has no
-vector yet. It prints one line when there are 10 or more. After that, an index refresh embeds
+Run `strata embed index` once after installing. Searches also embed missing vectors on
+demand, but only up to 200 per search: a knowledge base with more documents still missing
+vectors gets lexical results and a one-line hint to run `strata embed index`, so that a
+search never blocks for minutes. When a search embeds 10 or more, it prints one line. After that, an index refresh embeds
 only new and changed documents. `strata embed index` does the same work explicitly.
 
-With `dense = "auto"` but no model installed, search stays lexical and prints one advisory line
-on stderr. It never fails. `strata doctor` reports the state and the fix (below).
+With no model installed, search stays lexical and prints nothing. A partial or damaged
+install prints one advisory line on stderr. Search never fails. `strata doctor` reports the state and the fix (below).
 
 ## What gets downloaded
 
@@ -96,7 +101,8 @@ and `install --from` checks hashes.
 strata embed remove           # deletes the model directory
 ```
 
-Set `dense = "off"`, or leave `"auto"`, which falls back to lexical search with an advisory.
+Set `dense = "off"`, or leave `"auto"`, which falls back to lexical search silently once the
+model is gone.
 Stored vectors are harmless; a rebuild (`strata doctor --fix` on a damaged index, or a schema
 upgrade) drops them. `remove` refuses a directory that holds anything other than model files.
 
@@ -147,6 +153,6 @@ Measured on an Apple M4 Max (arm64, NEON kernel) on the know corpus (72 shards),
 
 - English-centred model. Accent stripping and CJK splitting follow BERT's tokenizer, but
   quality outside English is unmeasured.
-- Fusion rule G5 was validated on one corpus of 72 shards. The default stays `"off"` until a
-  measured PR changes it.
+- Fusion rule G5 was validated on one corpus of 72 shards (know R-11). The default became
+  `"auto"` in 0.1.16, and installing the model is the opt-in. Re-validate on larger corpora.
 - No quantized (int8) weights yet. That could shrink the download to about 35 MB.
