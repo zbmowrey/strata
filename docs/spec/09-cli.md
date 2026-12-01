@@ -54,10 +54,10 @@ Binary: `strata`. All commands run from anywhere inside an instance (repo root d
 ### Scripts
 | Command | Synopsis |
 |---|---|
-| `new script` | `strata new script <domain>/<name> [--runtime go\|python\|…]` |
+| `new script` | `strata new script <domain>/<name> [--runtime go\|python\|rust]` (pick by purpose, D-041) |
 | `run` | `strata run <id> [--yes] [-- args…]` |
 | `scripts list` | `strata scripts list [--domain D] [--side S]` |
-| `scripts build` | `strata scripts build [<id>…\|--all]` |
+| `scripts build` | `strata scripts build [<id>…\|--all]` (Go and Rust) |
 | `scripts catalog` | `strata scripts catalog` (regenerate) |
 
 ### Playbooks
@@ -131,7 +131,7 @@ dense = "auto"            # "auto" (default): fuse local embedding similarity wi
 fuzzy_ranked = false      # true: when a query word has no index hit, pick typo candidates by trigram bm25 over the missing words (not the first rows in rowid order) and score similarity on those words only; the typo stage then runs only for a missing word, so results do not depend on index build history; at 100k typo-id recall@1 0 → 0.79, typo-name 0.01 → 0.78
 
 [scripts]
-default_runtime = "go"
+default_runtime = "go"     # scaffold default only; choose runtimes by purpose (D-041)
 catalog_split_at = 50
 
 [projects]

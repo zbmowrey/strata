@@ -20,13 +20,15 @@ declare done until every item of its Done list holds.
   only `owner: gardener` scripts may be extended.
 - Change alters semantics, interface, output or side-effect class, or callers are unknown
   → write a **new** script; extract shared code into `scripts/lib/<runtime>/` first.
-- Nothing fits and it will recur → `strata new script <domain>/<name>` (Go by default).
+- Nothing fits and it will recur → `strata new script <domain>/<name>` (`--runtime` chosen by purpose: rust = latency/resources, python = analysis/ML,
+  go = fast development/concurrency/orchestration).
 
 ## Hard rules
 
 - Side-effect class is the maximum of any code path; never under-declare. Changing an
   existing script's class needs explicit user approval.
-- A non-Go runtime needs `runtime_justification` (≥ 40 chars, a real reason).
+- A runtime other than the instance default needs `runtime_justification` (≥ 40 chars)
+  naming the purpose it serves. Strict typing; no new dependency where a few lines will do.
 - No copy-paste between scripts; no shell interpolation; no secrets read from repo files;
   no network unless declared under `network:`.
 - `strata check <script dir>` green, `strata lint` clean, `strata scripts catalog` run,

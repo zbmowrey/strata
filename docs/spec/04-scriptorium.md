@@ -86,18 +86,24 @@ A script's class is the **maximum** effect of any code path. Changing a script's
 
 ## 5. Runtimes
 
-Default: **Go**. Strictly typed, compiler-checked, fast to start once built, single toolchain shared with the engine (D-002).
+Pick the runtime that best fits the script's purpose (D-041). `[scripts] default_runtime` (Go unless the instance sets it) is only what `strata new script` uses when no `--runtime` is given; it is not a preference. A script in any other runtime declares `runtime_justification` (lint-enforced, ≥ 40 chars) naming the purpose that runtime serves; the scaffold writes a TODO for it only when the runtime differs from the default.
 
-An instance may set `[scripts] default_runtime` (for example `python` in a Python repository, where its scripts can reuse the project's own environment and libraries). The justification rule follows that setting: a script in the default runtime needs none, and any other runtime, Go included, needs one. The protocol block in CLAUDE.md names the configured default.
-
-Other runtimes require `runtime_justification` (lint-enforced, non-empty, ≥ 40 chars):
-
-| Runtime | Acceptable justifications | Toolchain |
+| Runtime | Choose it when | Toolchain |
 |---|---|---|
-| Python | Mature library with no adequate Go equivalent (pandas/polars, numpy/scipy, the Python AST, PDF/OCR, ML); data-science notebooks-turned-scripts | `uv` project at `scripts/`; Python ≥ 3.12 |
-| Rust | Truly latency-critical or memory-critical hot path where Go is measured insufficient | cargo workspace at `scripts/rust/` |
-| TypeScript | Must use a JS-only ecosystem (browser automation, a JS SDK, the Claude Code plugin API) | `pnpm` + `tsx` at `scripts/ts/` |
+| Rust | Low latency or low resource use is the main requirement: hot paths, indexing, large parses, memory-bound or long-running work | one crate per script (its own `[workspace]` root) depending on `lib/rust`; `strata run` builds with a shared `CARGO_TARGET_DIR` (`.strata/cargo-target/`) |
+| Python | Data science or analysis is central: pandas/polars, numpy/scipy, statistics, ML, the Python AST, PDF/OCR | `uv` project at `scripts/`; Python ≥ 3.12 |
+| Go | Fast development, flexibility or concurrency matter most: CLIs, glue, I/O-bound work, orchestrating other scripts | module at `scripts/go.mod` |
+| TypeScript | Only a JS ecosystem will do (browser automation, a JS SDK, the Claude Code plugin API) | `pnpm` + `tsx` at `scripts/ts/` |
 | Bash | Glue ≤ 40 lines with no logic beyond sequencing commands | `shellcheck` + `shfmt`; `set -euo pipefail` mandatory |
+
+**Composition.** Mix runtimes when one job has parts with different needs. Split them along the `--format json` contract (§6): an operator, usually in Go, calls Python and Rust components as subprocesses through the lib `exec` helper (`strata run <id> -- --format json`, so each call keeps its side-effect policy). Each component is its own script with its own manifest, tests and gates.
+
+**Quality bar, the same for every runtime.**
+- Strict static typing. No `Any`, untyped values or unchecked casts that escape the code (`pyright --strict`; `tsc --strict`; clippy pedantic; Go's compiler plus `forcetypeassert`).
+- Deterministic tools decide quality, not opinion: formatters, strict linters, complexity limits and tests run as blocking gates.
+- Simple beats complex: the fewest moving parts that meet the need.
+- Custom beats overhead: for a small, focused need, write the few lines rather than adding a framework or dependency (`lib/rust` is standard library only for this reason).
+- Performance is a requirement where it matters. Measure it, don't assume it.
 
 Gates per runtime are defined in [06-gates.md](06-gates.md) §4.
 
@@ -105,6 +111,7 @@ Gates per runtime are defined in [06-gates.md](06-gates.md) §4.
 
 - Any logic used by two scripts lives in `scripts/lib/<runtime>/`. Lint (`dupl` for Go, a jscpd-style duplicate detector across runtimes) flags duplicated blocks ≥ 50 tokens between scripts.
 - `lib/go` starter packages created by `strata init --scripts`: `cli` (flag parsing conventions, `--format text|json`, exit-code helpers), `out` (stable JSON/text writers), `repo` (repo root discovery, path safety), `exec` (safe subprocess with timeouts, no shell), `fsx` (atomic writes).
+- `lib/rust` (crate `strata_lib`, standard library only) mirrors them too: `cli`, `out` (a `Value` type with sorted-key JSON), `repo`, `exec` (argv + timeout) and `fsx`.
 - `lib/py/strata_lib` mirrors the same conventions (modules `cli`, `out`, `repo`, `proc` — named to avoid shadowing the `exec` builtin — and `fsx`); `strata run` puts `scripts/lib/py` on `PYTHONPATH`.
 - Conventions all scripts follow: `--help` is generated from the manifest `usage`; `--format json` for machine output; errors on stderr; exit codes per manifest; no interactive prompts unless `destructive`; no network unless declared; never read secrets from files in the repo.
 
@@ -115,9 +122,10 @@ Gates per runtime are defined in [06-gates.md](06-gates.md) §4.
 1. Resolve manifest; verify `requires` tools exist (fail with install hint).
 2. Enforce side-effect policy (§4).
 3. Go: use the cached binary at `.strata/bin/<id>` if its recorded source hash (script dir + `lib/go` + `go.sum`) is current; otherwise `go build` into the cache first (first run pays compile cost; subsequent runs start in ~5 ms). `strata scripts build [--all]` prebuilds.
-4. Python: `uv run --project scripts python <entry>` (uv's cache makes warm starts fast).
-5. Apply `timeout`; stream stdout/stderr; propagate exit code.
-6. Emit `script_run` telemetry.
+4. Rust: the same cache, keyed by the script crate (its `Cargo.toml`/`Cargo.lock`) + `lib/rust`; a miss runs `cargo build --release --bin <id>` with `CARGO_TARGET_DIR=.strata/cargo-target`, so shared dependencies compile once across scripts. `strata scripts build` prebuilds Go and Rust.
+5. Python: `uv run --project scripts python <entry>` (uv's cache makes warm starts fast).
+6. Apply `timeout`; stream stdout/stderr; propagate exit code.
+7. Emit `script_run` telemetry.
 
 Direct invocation (`go run`, `uv run …`) also works; `strata run` is preferred because it enforces policy and records usage.
 
@@ -130,7 +138,7 @@ Direct invocation (`go run`, `uv run …`) also works; `strata run` is preferred
 
 ## 9. Creating a script (the scriptsmith protocol)
 
-`strata new script <domain>/<name> [--runtime go]` scaffolds the directory, a manifest with all required keys (placeholders that fail lint until filled), an entry point using `lib` conventions, and a failing test. Done means:
+`strata new script <domain>/<name> [--runtime go|python|rust]` scaffolds the directory, a manifest with all required keys (placeholders that fail lint until filled), an entry point using `lib` conventions, and a failing test. Done means:
 
 1. Manifest complete and lint-clean; `side_effect` honest.
 2. Tests cover the happy path, at least one error path, and the `--format json` contract (golden file).

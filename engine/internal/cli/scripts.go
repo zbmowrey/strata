@@ -41,7 +41,7 @@ func newScriptCmd(a *app) *cobra.Command {
 			return err
 		},
 	}
-	cmd.Flags().StringVar(&runtime, "runtime", "", "go | python (default from [scripts] default_runtime)")
+	cmd.Flags().StringVar(&runtime, "runtime", "", "go | python | rust — pick by purpose (default from [scripts] default_runtime)")
 	return cmd
 }
 
@@ -147,7 +147,7 @@ func newScriptsBuildCmd(a *app) *cobra.Command {
 	var all, force bool
 	cmd := &cobra.Command{
 		Use:   "build [<id>…|--all]",
-		Short: "Prebuild Go scripts into the cache (.strata/bin)",
+		Short: "Prebuild compiled (Go, Rust) scripts into the cache (.strata/bin)",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if all == (len(args) > 0) {
 				return fail.New(fail.Usage, "pass script ids or --all", "nothing to build")
@@ -180,17 +180,17 @@ func newScriptsBuildCmd(a *app) *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&all, "all", false, "build every Go script")
+	cmd.Flags().BoolVar(&all, "all", false, "build every compiled (Go, Rust) script")
 	cmd.Flags().BoolVar(&force, "force", false, "rebuild even when the cache is current")
 	return cmd
 }
 
-// buildTargets selects Go scripts by id (or all of them).
+// buildTargets selects compiled scripts by id (or all of them).
 func buildTargets(list []scripts.Script, ids []string, all bool) ([]scripts.Script, error) {
 	var out []scripts.Script
 	if all {
 		for _, s := range list {
-			if s.Runtime == "go" {
+			if scripts.Compiled(s.Runtime) {
 				out = append(out, s)
 			}
 		}

@@ -7,18 +7,19 @@ exclude = ["**/target/**"]
 stages = ["edit", "stop", "commit", "ci"]
 mode = "fix"
 scope = "file"
-cmd = ["rustfmt", "--edition", "2021", "{targets}"]
-check_cmd = ["rustfmt", "--edition", "2021", "--check", "{targets}"]
+cmd = ["rustfmt", "--edition", "2024", "{targets}"]
+check_cmd = ["rustfmt", "--edition", "2024", "--check", "{targets}"]
 parser = "exitcode"
 timeout = "30s"
 
 [[gate]]
 id = "rust-clippy"
-desc = "cargo clippy -D warnings -W clippy::pedantic"
+desc = "cargo clippy -D warnings -W clippy::pedantic (per crate)"
 applies_to = ["**/*.rs", "**/Cargo.toml"]
 exclude = ["**/target/**"]
 stages = ["stop", "commit", "ci"]
 scope = "repo"
+module = "Cargo.toml"
 cmd = ["cargo", "clippy", "--all-targets", "--message-format=json", "--", "-D", "warnings", "-W", "clippy::pedantic"]
 parser = "clippy-json"
 timeout = "600s"
@@ -29,6 +30,7 @@ desc = "cargo deny check"
 applies_to = ["**/Cargo.toml", "**/Cargo.lock"]
 stages = ["commit", "ci"]
 scope = "repo"
+module = "Cargo.toml"
 cmd = ["cargo", "deny", "check"]
 parser = "exitcode"
 timeout = "300s"
@@ -39,17 +41,19 @@ desc = "cargo audit"
 applies_to = ["**/Cargo.lock"]
 stages = ["commit", "ci"]
 scope = "repo"
+module = "Cargo.toml"
 cmd = ["cargo", "audit"]
 parser = "exitcode"
 timeout = "300s"
 
 [[gate]]
 id = "rust-test"
-desc = "cargo nextest"
+desc = "cargo test (per crate)"
 applies_to = ["**/*.rs"]
 exclude = ["**/target/**"]
 stages = ["stop", "commit", "ci"]
 scope = "repo"
-cmd = ["cargo", "nextest", "run"]
+module = "Cargo.toml"
+cmd = ["cargo", "test", "--quiet"]
 parser = "exitcode"
 timeout = "600s"

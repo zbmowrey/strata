@@ -28,8 +28,18 @@ Side-effect class = the **maximum** of any code path:
 `read-only` (stdout only) · `writes-local` (repo files matching declared `writes` globs,
 checked after each run) · `network` (declared hosts; prompts) · `destructive` (needs `--yes`).
 
-Runtime: Go by default. Python, Rust, TypeScript or Bash need `runtime_justification`
-(≥ 40 chars, a real reason: Python for pandas/AST/PDF/ML; Bash only for ≤ 40 lines of glue).
+Runtime: choose by purpose (D-041), passing `--runtime` to `strata new script`:
+**Rust** when latency or resource use is the priority · **Python** when data science,
+analysis or ML is central · **Go** for fast development, concurrency and orchestration ·
+TypeScript only for JS-only ecosystems · Bash only for ≤ 40 lines of glue. A runtime other
+than the instance default needs `runtime_justification` (≥ 40 chars) naming the purpose it
+serves. Split a job whose parts need different runtimes into separate scripts joined by
+`--format json` (e.g. a Go operator running a Rust indexer and a Python analysis via
+`strata run`).
+
+Quality bar for every runtime: strict static typing (no `Any`, no unchecked casts or
+`unwrap`); formatters, linters, complexity limits and tests are the judges; simple beats
+complex; a few lines of custom code beat a framework or dependency for a small need.
 
 ## Conventions
 
@@ -37,7 +47,8 @@ Runtime: Go by default. Python, Rust, TypeScript or Bash need `runtime_justifica
 exit codes per manifest; no prompts unless destructive; no undeclared network; no secrets
 read from repo files; no shell interpolation (use the lib exec helpers). Go:
 `scripts/lib/go` (`cli`, `out`, `repo`, `exec`, `fsx`); Python: `strata_lib` (`cli`, `out`,
-`repo`, `proc`, `fsx`).
+`repo`, `proc`, `fsx`); Rust: `scripts/lib/rust` crate `strata_lib`, std only (`cli`,
+`out`, `repo`, `exec`, `fsx`), one crate per script, built and cached by `strata run`.
 
 ## Done means
 

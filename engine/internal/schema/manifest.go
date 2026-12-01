@@ -65,14 +65,16 @@ func Manifest(file string, meta *doc.Meta, parseErr error, maxSummary int, defau
 }
 
 // manifestPolicy checks runtime justification and side-effect declarations.
-// A script in the instance's default runtime needs no justification; any
-// other runtime explains why the default does not suit it.
+// Runtimes are chosen by purpose (D-041): a script in the instance's default
+// runtime needs no justification; any other runtime names the purpose it
+// serves (latency/resources → Rust, analysis/ML → Python, fast development,
+// concurrency or orchestration → Go).
 func manifestPolicy(c *checker, rt, side, status, defaultRuntime string) {
 	if defaultRuntime == "" {
 		defaultRuntime = "go"
 	}
 	if rt != "" && rt != defaultRuntime && len([]rune(c.str("runtime_justification"))) < minJustifyLen {
-		c.at(finding.Error, RuleJustify, "runtime", fmt.Sprintf("explain why %s is not suitable (≥ 40 chars)", RuntimeTitle(defaultRuntime)), "runtime %q requires runtime_justification of at least %d chars", rt, minJustifyLen)
+		c.at(finding.Error, RuleJustify, "runtime", fmt.Sprintf("name the purpose %s serves here (≥ 40 chars): %s", RuntimeTitle(rt), RuntimePurpose(rt)), "runtime %q requires runtime_justification of at least %d chars", rt, minJustifyLen)
 	}
 	if side != "" && side != "read-only" && len(c.meta.Strings("writes")) == 0 && side != SideNetwork {
 		c.at(finding.Error, RuleWrites, "side_effect", "list the globs it may write in writes:", "side_effect %q requires writes globs", side)
@@ -113,6 +115,20 @@ func containsPlaceholder(v any) bool {
 		}
 	}
 	return false
+}
+
+// RuntimePurpose is the purpose a runtime is chosen for (D-041).
+func RuntimePurpose(rt string) string {
+	if p, ok := map[string]string{
+		"go":         "fast development, flexibility, concurrency, orchestrating other scripts",
+		"python":     "data science, analysis, ML, or a Python-only library",
+		"rust":       "low latency or low resource use is the priority",
+		"typescript": "only a JS ecosystem will do",
+		"bash":       "≤ 40 lines of command sequencing",
+	}[rt]; ok {
+		return p
+	}
+	return "why this runtime fits the job"
 }
 
 // RuntimeTitle is how hints and the protocol block name a runtime ("" is go).

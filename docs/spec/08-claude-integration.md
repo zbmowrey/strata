@@ -42,7 +42,11 @@ If an operation is repeatable and can be deterministic, find a script first:
 - Fits → run it. Nearly fits and the change is additive → extend it with tests.
 - Nearly fits but changing it is risky (semantics, interface, side effects) → write a new
   script that reuses scripts/lib/. Nothing fits and it will recur → `strata new script`.
-- Default runtime is Go; any other runtime needs a written justification in script.yaml.
+- Pick the runtime by purpose: Rust for latency/resources, Python for data and analysis,
+  Go for fast development and concurrency. Mix freely (a Go operator calling Python and
+  Rust scripts is fine). Outside Go, `runtime_justification` names the purpose served.
+- Strict typing everywhere; formatters, linters and complexity gates decide quality.
+  Simple beats complex; a few lines of custom code beat a dependency for a small need.
 
 ### 3. Capture and file
 When you learn something non-obvious and reusable — a gotcha, a decision and its reason,

@@ -1,0 +1,67 @@
+//! Repository root discovery and path safety.
+
+use std::io;
+use std::path::{Component, Path, PathBuf};
+
+/// Walks up from the working directory to the directory holding `.strata`
+/// or `.git` (scripts run with the repository root as cwd, so this is
+/// usually the working directory itself).
+///
+/// # Errors
+/// The working directory is unreadable or no root is found above it.
+pub fn root() -> io::Result<PathBuf> {
+    let cwd = std::env::current_dir()?;
+    cwd.ancestors()
+        .find(|d| d.join(".strata").exists() || d.join(".git").exists())
+        .map(Path::to_path_buf)
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                "no repository root (.git or .strata) above the working directory",
+            )
+        })
+}
+
+/// Joins `rel` onto `root`, refusing absolute paths and any result outside
+/// `root` (lexically, then after resolving symlinks when the path exists).
+///
+/// # Errors
+/// `PermissionDenied` when the path escapes `root`.
+pub fn safe_join(root: &Path, rel: &str) -> io::Result<PathBuf> {
+    let escape = || {
+        io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("path escapes the repository root: {rel}"),
+        )
+    };
+    let mut depth = 0_usize;
+    for c in Path::new(rel).components() {
+        match c {
+            Component::Normal(_) => depth += 1,
+            Component::CurDir => {}
+            Component::ParentDir => depth = depth.checked_sub(1).ok_or_else(escape)?,
+            Component::RootDir | Component::Prefix(_) => return Err(escape()),
+        }
+    }
+    let p = root.join(rel);
+    if let (Ok(real), Ok(real_root)) = (p.canonicalize(), root.canonicalize()) {
+        if !real.starts_with(&real_root) {
+            return Err(escape());
+        }
+        return Ok(real);
+    }
+    Ok(p)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refuses_escapes() {
+        let r = Path::new("/tmp/strata-root");
+        assert!(safe_join(r, "a/../b").is_ok());
+        assert!(safe_join(r, "../x").is_err());
+        assert!(safe_join(r, "/etc/passwd").is_err());
+    }
+}

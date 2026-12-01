@@ -5,6 +5,10 @@ description: |
 status: draft
 replaced_by: null
 runtime: go
+{{- if .Justify}}
+runtime_justification: >
+  TODO: name the purpose Go serves here (fast development, concurrency, or orchestrating other scripts).
+{{- end}}
 entry: main.go
 usage: {{.ID}} [--format text|json]
 examples:
