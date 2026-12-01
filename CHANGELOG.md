@@ -6,6 +6,35 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.1.21] - 2026-12-01
+
+### Changed
+
+- **Runtimes are chosen by purpose, not by a house default (D-041, supersedes D-002's script
+  half).** Rust when low latency or low resource use is the priority, Python when data science
+  or analysis is central, Go for fast development, concurrency and orchestration. Mixing is
+  expected: a Go operator calling Rust and Python scripts through `--format json` is a normal
+  design. `[scripts] default_runtime` now only picks the scaffold. The protocol block, the
+  scriptsmith skill and agent, and spec 04 §5 state the rule and a shared quality bar (strict
+  typing; formatters, linters, complexity limits and tests as the judges; simple beats
+  complex; a few lines of custom code beat a dependency for a small need).
+- **`script/runtime-justification` asks for the purpose served.** The hint used to say
+  "explain why Go is not suitable"; it now names the chosen runtime's purpose.
+- **Scaffolds write a `runtime_justification` TODO only when the runtime differs from the
+  default** (it was always written for Python, even when Python was the default).
+- **Rust gate profile runs per crate** (`module = "Cargo.toml"`), uses edition 2024 for
+  rustfmt, and tests with `cargo test` instead of requiring `cargo-nextest`.
+
+### Added
+
+- **Rust scripts are first-class.** `strata new script <d>/<n> --runtime rust` scaffolds a
+  crate on a new standard-library-only `scripts/lib/rust` (`cli`, `out`, `repo`, `exec`,
+  `fsx`; clippy-pedantic clean, `unsafe_code` forbidden). `strata run` and `strata scripts
+  build` compile Rust scripts with `cargo build --release` into the `.strata/bin` cache, keyed
+  by a source hash, with a shared `.strata/cargo-target/`: about 4 s on the first run, then a
+  cache hit. `strata init --profile rust --scripts` writes the Rust lib. The generated
+  `.gitignore` block now ignores `.strata/cargo-target/` and `scripts/**/target/`.
+
 ## [0.1.20] - 2026-11-30
 
 ### Fixed

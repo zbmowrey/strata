@@ -1,0 +1,10 @@
+//! Shared conventions for Strata Rust scripts (docs/spec/04-scriptorium.md §6):
+//! flags and exit codes (`cli`), stable output (`out`), repository paths
+//! (`repo`), safe subprocesses (`exec`) and atomic writes (`fsx`).
+//! Standard library only: small, focused helpers beat a dependency tree.
+
+pub mod cli;
+pub mod exec;
+pub mod fsx;
+pub mod out;
+pub mod repo;

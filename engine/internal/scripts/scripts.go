@@ -33,6 +33,7 @@ const (
 const (
 	RuntimeGo     = "go"
 	RuntimePython = "python"
+	RuntimeRust   = "rust"
 )
 
 // DefaultTimeout applies when a manifest's timeout is missing or invalid.

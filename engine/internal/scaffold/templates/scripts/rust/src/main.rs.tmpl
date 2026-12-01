@@ -1,0 +1,40 @@
+//! {{.ID}} — TODO: one-line description (keep in sync with script.yaml).
+
+use std::io;
+use std::process::ExitCode;
+
+use strata_lib::cli;
+use strata_lib::out::{self, Value};
+
+const USAGE: &str = "{{.ID}} [--format text|json]";
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    ExitCode::from(u8::try_from(run(&args, &mut io::stdout().lock())).unwrap_or(2))
+}
+
+/// The testable entry point: it returns the process exit code.
+fn run(args: &[String], stdout: &mut impl io::Write) -> i32 {
+    let opts = match cli::parse(USAGE, args) {
+        Ok(o) => o,
+        Err(e) => return cli::usage(&e),
+    };
+    let result = out::obj([("status", Value::from("TODO: implement {{.ID}}"))]);
+    if let Err(e) = out::write(stdout, opts.format, &result) {
+        return cli::fail(&e);
+    }
+    cli::OK
+}
+
+#[cfg(test)]
+mod tests {
+    // Replace this with tests for the happy path, at least one error path,
+    // and the --format json contract. Deterministic scripts also need a test
+    // proving identical output across two runs.
+    #[test]
+    fn run() {
+        let mut buf = Vec::new();
+        assert_eq!(super::run(&["--format".into(), "json".into()], &mut buf), 0);
+        panic!("TODO: write tests for {{.ID}}");
+    }
+}

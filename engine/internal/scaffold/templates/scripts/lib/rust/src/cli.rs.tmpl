@@ -1,0 +1,139 @@
+//! Flag and exit-code conventions: `--help` from the manifest usage,
+//! `--format text|json`, errors on stderr, the documented exit codes.
+
+use std::fmt;
+
+/// Success.
+pub const OK: i32 = 0;
+/// Findings present.
+pub const FINDINGS: i32 = 1;
+/// Usage or runtime error.
+pub const ERROR: i32 = 2;
+
+/// Output format selected by `--format`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Format {
+    /// Stable human-readable text.
+    #[default]
+    Text,
+    /// Indented JSON with a stable shape.
+    Json,
+}
+
+/// Parsed common flags plus the remaining arguments.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Options {
+    /// Selected output format.
+    pub format: Format,
+    /// Arguments not consumed by the common flags.
+    pub args: Vec<String>,
+}
+
+/// Why parsing stopped.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UsageError {
+    /// `--help` was requested; usage is already printed.
+    Help,
+    /// Invalid arguments.
+    Invalid(String),
+}
+
+impl fmt::Display for UsageError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Help => f.write_str("help requested"),
+            Self::Invalid(msg) => f.write_str(msg),
+        }
+    }
+}
+
+impl std::error::Error for UsageError {}
+
+/// Parses `--format text|json` (also `--format=json`) and `--help`; every
+/// other argument is returned in `Options::args` in order.
+///
+/// # Errors
+/// `UsageError::Help` for `--help`/`-h`, `UsageError::Invalid` for a bad or
+/// missing format value.
+pub fn parse(usage: &str, args: &[String]) -> Result<Options, UsageError> {
+    let mut opts = Options::default();
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        let value = match arg.as_str() {
+            "-h" | "--help" => {
+                println!("usage: {usage}");
+                return Err(UsageError::Help);
+            }
+            "--format" => it.next().map(String::as_str),
+            other => {
+                let Some(v) = other.strip_prefix("--format=") else {
+                    opts.args.push(arg.clone());
+                    continue;
+                };
+                Some(v)
+            }
+        };
+        opts.format = match value {
+            Some("text") => Format::Text,
+            Some("json") => Format::Json,
+            Some(v) => {
+                return Err(UsageError::Invalid(format!(
+                    "--format must be text or json, got {v:?}\nusage: {usage}"
+                )));
+            }
+            None => {
+                return Err(UsageError::Invalid(format!(
+                    "--format needs a value\nusage: {usage}"
+                )));
+            }
+        };
+    }
+    Ok(opts)
+}
+
+/// Reports a usage error (or a help request) and returns its exit code.
+#[must_use]
+pub fn usage(err: &UsageError) -> i32 {
+    if *err == UsageError::Help {
+        return OK;
+    }
+    eprintln!("error: {err}");
+    ERROR
+}
+
+/// Reports a runtime error and returns its exit code.
+#[must_use]
+pub fn fail(err: &dyn fmt::Display) -> i32 {
+    eprintln!("error: {err}");
+    ERROR
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn s(v: &[&str]) -> Vec<String> {
+        v.iter().map(|x| (*x).to_owned()).collect()
+    }
+
+    #[test]
+    fn parses_format_and_rest() {
+        let o = parse("u", &s(&["a", "--format", "json", "b"])).expect("valid");
+        assert_eq!(o.format, Format::Json);
+        assert_eq!(o.args, s(&["a", "b"]));
+        let o = parse("u", &s(&["--format=text"])).expect("valid");
+        assert_eq!(o.format, Format::Text);
+    }
+
+    #[test]
+    fn rejects_bad_format() {
+        assert!(matches!(
+            parse("u", &s(&["--format", "xml"])),
+            Err(UsageError::Invalid(_))
+        ));
+        assert!(matches!(
+            parse("u", &s(&["--format"])),
+            Err(UsageError::Invalid(_))
+        ));
+    }
+}

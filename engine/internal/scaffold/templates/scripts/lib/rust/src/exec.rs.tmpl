@@ -1,0 +1,93 @@
+//! Safe subprocesses: an explicit argv (never a shell) and a timeout.
+
+use std::io::{self, Read};
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// A finished command. A non-zero exit is reported here, not as an error.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Output {
+    /// Captured stdout.
+    pub stdout: Vec<u8>,
+    /// Captured stderr.
+    pub stderr: Vec<u8>,
+    /// Exit code (-1 when killed by a signal).
+    pub code: i32,
+}
+
+/// Runs `program` with `args`, capturing output, killing it after `timeout`.
+///
+/// # Errors
+/// The program cannot start, or it ran longer than `timeout`.
+pub fn run(program: &str, args: &[&str], timeout: Duration) -> io::Result<Output> {
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let out = drain(child.stdout.take());
+    let err = drain(child.stderr.take());
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        if let Some(st) = child.try_wait()? {
+            break st;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                format!("{program}: timed out after {timeout:?}"),
+            ));
+        }
+        thread::sleep(Duration::from_millis(5));
+    };
+    Ok(Output {
+        stdout: join(out),
+        stderr: join(err),
+        code: status.code().unwrap_or(-1),
+    })
+}
+
+type Reader = Option<thread::JoinHandle<Vec<u8>>>;
+
+fn drain<R: Read + Send + 'static>(src: Option<R>) -> Reader {
+    src.map(|mut r| {
+        thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = r.read_to_end(&mut buf);
+            buf
+        })
+    })
+}
+
+fn join(h: Reader) -> Vec<u8> {
+    h.and_then(|h| h.join().ok()).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn captures_output_and_exit_code() {
+        let o = run(
+            "sh",
+            &["-c", "echo hi; echo err >&2; exit 3"],
+            Duration::from_secs(5),
+        )
+        .expect("runs");
+        assert_eq!(
+            (o.stdout.as_slice(), o.stderr.as_slice(), o.code),
+            (&b"hi\n"[..], &b"err\n"[..], 3)
+        );
+    }
+
+    #[test]
+    fn times_out() {
+        let e = run("sleep", &["5"], Duration::from_millis(50)).expect_err("times out");
+        assert_eq!(e.kind(), io::ErrorKind::TimedOut);
+    }
+}

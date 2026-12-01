@@ -142,7 +142,7 @@ Fix these, then continue. Explain a gate: strata gates explain go-lint/gocognit
 
 ### 4.4 Rust (if present)
 
-`rustfmt` (fix) · `cargo clippy --all-targets -- -D warnings -W clippy::pedantic` · `cargo deny check` · `cargo audit` · `cargo nextest run`.
+`rustfmt --edition 2024` (fix) · `cargo clippy --all-targets -- -D warnings -W clippy::pedantic` · `cargo deny check` · `cargo audit` · `cargo test`. All but rustfmt run per crate (`module = "Cargo.toml"`), so one-crate-per-script layouts work. Scaffolded crates also set `unsafe_code = "forbid"` and `clippy::unwrap_used`.
 
 ### 4.5 Shell, config, docs
 

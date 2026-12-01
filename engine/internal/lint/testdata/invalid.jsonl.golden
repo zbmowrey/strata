@@ -55,6 +55,6 @@
 {"rule":"schema/duration","severity":"error","file":"scripts/x/net-tool/script.yaml","message":"timeout: invalid duration \"forever\" (want e.g. 180d, 2w, 12h, 30m, 5s)","fix_hint":"e.g. 180d, 2w, never","line":8,"col":1}
 {"rule":"schema/enum","severity":"error","file":"scripts/x/net-tool/script.yaml","message":"owner \"robot\" is not allowed","fix_hint":"one of: gardener, user","line":9,"col":1}
 {"rule":"script/placeholder","severity":"error","file":"scripts/x/py-tool/script.yaml","message":"summary still contains a TODO placeholder","fix_hint":"replace the TODO with a real value","line":2,"col":1}
-{"rule":"script/runtime-justification","severity":"error","file":"scripts/x/py-tool/script.yaml","message":"runtime \"python\" requires runtime_justification of at least 40 chars","fix_hint":"explain why Go is not suitable (≥ 40 chars)","line":4,"col":1}
+{"rule":"script/runtime-justification","severity":"error","file":"scripts/x/py-tool/script.yaml","message":"runtime \"python\" requires runtime_justification of at least 40 chars","fix_hint":"name the purpose Python serves here (≥ 40 chars): data science, analysis, ML, or a Python-only library","line":4,"col":1}
 {"rule":"script/writes","severity":"error","file":"scripts/x/py-tool/script.yaml","message":"side_effect \"writes-local\" requires writes globs","fix_hint":"list the globs it may write in writes:","line":7,"col":1}
 {"rule":"ref/unresolved","severity":"warning","file":"scripts/x/py-tool/script.yaml","message":"shards: \"nope\" does not resolve","line":10,"col":1}

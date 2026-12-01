@@ -5,8 +5,10 @@ description: |
 status: draft
 replaced_by: null
 runtime: python
+{{- if .Justify}}
 runtime_justification: >
-  TODO: name the Python library with no adequate Go equivalent that this script needs.
+  TODO: name the purpose Python serves here (the analysis, data-science or ML library it needs).
+{{- end}}
 entry: main.py
 usage: {{.ID}} [--format text|json]
 examples:

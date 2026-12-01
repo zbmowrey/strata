@@ -250,6 +250,8 @@ func (r *run) scriptsLib(profiles []string) error {
 			runtimes = append(runtimes, scripts.RuntimeGo)
 		case "python":
 			runtimes = append(runtimes, scripts.RuntimePython)
+		case "rust":
+			runtimes = append(runtimes, scripts.RuntimeRust)
 		}
 	}
 	if len(runtimes) == 0 {

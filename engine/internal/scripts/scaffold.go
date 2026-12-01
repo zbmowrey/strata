@@ -23,7 +23,7 @@ import (
 )
 
 // Runtimes with scaffolding templates.
-var scaffoldRuntimes = []string{RuntimeGo, RuntimePython}
+var scaffoldRuntimes = []string{RuntimeGo, RuntimePython, RuntimeRust}
 
 // tmplData is the data passed to every script template.
 type tmplData struct {
@@ -31,6 +31,7 @@ type tmplData struct {
 	Domain  string
 	Module  string
 	Project string
+	Justify bool // runtime differs from [scripts] default_runtime: emit a runtime_justification TODO
 }
 
 // NewOptions select what `strata new script` creates.
@@ -47,10 +48,10 @@ type NewOptions struct {
 // the instance-relative paths created.
 func Scaffold(ctx context.Context, inst *config.Instance, opt NewOptions) ([]string, error) {
 	if opt.Runtime == "" {
-		opt.Runtime = inst.Config.Scripts.DefaultRuntime
+		opt.Runtime = defaultRuntime(inst)
 	}
 	if !slices.Contains(scaffoldRuntimes, opt.Runtime) {
-		return nil, fail.New(fail.Usage, "scaffolding supports --runtime go|python; other runtimes are written by hand", "no template for runtime %q", opt.Runtime)
+		return nil, fail.New(fail.Usage, "scaffolding supports --runtime go|python|rust; other runtimes are written by hand", "no template for runtime %q", opt.Runtime)
 	}
 	for _, part := range []string{opt.Domain, opt.Name} {
 		if !schema.IDPattern.MatchString(part) {
@@ -76,6 +77,7 @@ func Scaffold(ctx context.Context, inst *config.Instance, opt NewOptions) ([]str
 	if err != nil {
 		return nil, err
 	}
+	data.Justify = opt.Runtime != defaultRuntime(inst)
 	files, err := renderDir(path.Join(scaffold.ScriptTemplateRoot, opt.Runtime), dir, data)
 	if err != nil {
 		return nil, err
@@ -101,6 +103,8 @@ func WriteLib(ctx context.Context, inst *config.Instance, runtimes []string) ([]
 			tmplDir, module = "lib/go", "go.mod.tmpl"
 		case RuntimePython:
 			tmplDir, module = "lib/py", "pyproject.toml.tmpl"
+		case RuntimeRust:
+			tmplDir = "lib/rust" // the lib crate carries its own Cargo.toml; each script is its own crate
 		default:
 			continue
 		}
@@ -110,6 +114,9 @@ func WriteLib(ctx context.Context, inst *config.Instance, runtimes []string) ([]
 		}
 		for k, v := range lib {
 			files[k] = v
+		}
+		if module == "" {
+			continue
 		}
 		mod, err := renderFile(path.Join(scaffold.ScriptTemplateRoot, module), data)
 		if err != nil {
@@ -226,4 +233,12 @@ func writeNew(root string, files map[string][]byte) ([]string, error) {
 		written = append(written, rel)
 	}
 	return written, nil
+}
+
+// defaultRuntime is the instance's [scripts] default_runtime ("" means go).
+func defaultRuntime(inst *config.Instance) string {
+	if rt := inst.Config.Scripts.DefaultRuntime; rt != "" {
+		return rt
+	}
+	return RuntimeGo
 }

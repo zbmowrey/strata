@@ -55,6 +55,6 @@ scripts/x/net-tool/script.yaml:7:1  error    script/network  side_effect network
 scripts/x/net-tool/script.yaml:8:1  error    schema/duration  timeout: invalid duration "forever" (want e.g. 180d, 2w, 12h, 30m, 5s) (hint: e.g. 180d, 2w, never)
 scripts/x/net-tool/script.yaml:9:1  error    schema/enum  owner "robot" is not allowed (hint: one of: gardener, user)
 scripts/x/py-tool/script.yaml:2:1  error    script/placeholder  summary still contains a TODO placeholder (hint: replace the TODO with a real value)
-scripts/x/py-tool/script.yaml:4:1  error    script/runtime-justification  runtime "python" requires runtime_justification of at least 40 chars (hint: explain why Go is not suitable (≥ 40 chars))
+scripts/x/py-tool/script.yaml:4:1  error    script/runtime-justification  runtime "python" requires runtime_justification of at least 40 chars (hint: name the purpose Python serves here (≥ 40 chars): data science, analysis, ML, or a Python-only library)
 scripts/x/py-tool/script.yaml:7:1  error    script/writes  side_effect "writes-local" requires writes globs (hint: list the globs it may write in writes:)
 scripts/x/py-tool/script.yaml:10:1  warning  ref/unresolved  shards: "nope" does not resolve

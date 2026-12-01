@@ -146,7 +146,7 @@ func command(ctx context.Context, inst *config.Instance, s *Script, args []strin
 	entry := filepath.Join(s.AbsDir(inst.Root), filepath.FromSlash(s.Entry))
 	sd := scriptsDir(inst)
 	switch s.Runtime {
-	case RuntimeGo:
+	case RuntimeGo, RuntimeRust:
 		b, err := Build(ctx, inst, s, false)
 		if err != nil {
 			return nil, nil, err
@@ -163,12 +163,10 @@ func command(ctx context.Context, inst *config.Instance, s *Script, args []strin
 		argv = []string{"bash", entry}
 	case "typescript":
 		argv = []string{"pnpm", "--dir", filepath.Join(sd, "ts"), "exec", "tsx", entry}
-	case "rust":
-		argv = []string{"cargo", "run", "--quiet", "--manifest-path", filepath.Join(sd, "rust", "Cargo.toml"), "--bin", s.ID, "--"}
 	default:
 		return nil, nil, fail.New(fail.Runtime, "fix runtime in script.yaml (strata lint)", "script %s has unsupported runtime %q", s.ID, s.Runtime)
 	}
-	if s.Runtime != RuntimeGo && s.Runtime != "rust" {
+	if !Compiled(s.Runtime) {
 		if _, err := os.Stat(entry); err != nil {
 			return nil, nil, fail.New(fail.Runtime, "fix entry in script.yaml", "script %s entry %s not found", s.ID, s.Entry)
 		}

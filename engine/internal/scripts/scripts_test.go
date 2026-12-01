@@ -249,6 +249,7 @@ func TestRuntimeErrors(t *testing.T) {
 	for _, mut := range []func(*Script){
 		func(s *Script) { s.Runtime = "cobol" },
 		func(s *Script) { s.Entry = "missing.sh" },
+		func(s *Script) { s.Runtime = "rust" },       // no Cargo.toml (or no cargo): a runtime error, never a usage one
 		func(s *Script) { s.Runtime = "typescript" }, // entry exists; pnpm/tsx may be missing → still an argv
 	} {
 		c := *s
@@ -262,11 +263,6 @@ func TestRuntimeErrors(t *testing.T) {
 		if _, _, err := command(ctx, inst, &c, nil); fail.CodeOf(err) != fail.Runtime {
 			t.Fatalf("%+v: %v", c, err)
 		}
-	}
-	r := Script{Runtime: "rust", ID: "x", Dir: "scripts/t/plain"}
-	argv, _, err := command(ctx, inst, &r, []string{"--flag"})
-	if err != nil || argv[0] != "cargo" || argv[len(argv)-1] != "--flag" {
-		t.Fatalf("rust argv %v %v", argv, err)
 	}
 	notGit := openInst(t, testutil.CopyFixture(t, "instance-basic"))
 	rel, _ := Find(notGit, "render-release-notes")
@@ -384,6 +380,15 @@ func TestScaffoldLintLifecycle(t *testing.T) {
 	}) {
 		t.Fatalf("python justification placeholder not flagged: %+v", fs)
 	}
+	rs, err := Scaffold(ctx, inst, NewOptions{Domain: "data", Name: "rank-hits", Runtime: "rust"})
+	if err != nil || !slices.Contains(rs, "scripts/lib/rust/src/out.rs") || !slices.Contains(rs, "scripts/data/rank-hits/Cargo.toml") {
+		t.Fatalf("rust scaffold %v %v", rs, err)
+	}
+	if fs := lintScript(t, inst, "rank-hits"); !slices.ContainsFunc(fs, func(f finding.Finding) bool {
+		return f.Rule == "script/placeholder" && strings.Contains(f.Message, "runtime_justification")
+	}) {
+		t.Fatalf("rust justification placeholder not flagged: %+v", fs)
+	}
 	if again, err := WriteLib(ctx, inst, []string{"go", "python", "rust"}); err != nil || len(again) != 0 {
 		t.Fatalf("WriteLib not idempotent: %v %v", again, err)
 	}
@@ -398,7 +403,7 @@ func TestScaffoldErrors(t *testing.T) {
 		{Domain: "data", Name: "Bad_Name"},
 		{Domain: "data", Name: "ab"},
 		{Domain: "data", Name: "check-migrations"},
-		{Domain: "data", Name: "rusty", Runtime: "rust"},
+		{Domain: "data", Name: "web-thing", Runtime: "typescript"},
 	} {
 		if _, err := Scaffold(ctx, inst, opt); fail.CodeOf(err) != fail.Usage {
 			t.Errorf("%+v: %v", opt, err)
@@ -438,5 +443,60 @@ func TestFromMetaDefaults(t *testing.T) {
 	}
 	if orNone(nil) != "(none declared)" {
 		t.Fatal("orNone")
+	}
+}
+
+// The default runtime's scaffold carries no justification TODO; another
+// runtime's does (D-041: the justification names the purpose served).
+func TestScaffoldJustifyFollowsDefault(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	testutil.WriteFile(t, dir, ".strata/config.toml", "[scripts]\ndefault_runtime = \"rust\"\n")
+	inst := openInst(t, dir)
+	ctx := context.Background()
+	for _, c := range []struct {
+		name, rt string
+		justify  bool
+	}{
+		{"fast-path", "", false}, {"glue-tool", "go", true}, {"fit-model", "python", true},
+	} {
+		if _, err := Scaffold(ctx, inst, NewOptions{Domain: "d", Name: c.name, Runtime: c.rt}); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, "scripts", "d", c.name, "script.yaml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(string(raw), "runtime_justification"); got != c.justify {
+			t.Errorf("%s (%q): justification present = %v, want %v", c.name, c.rt, got, c.justify)
+		}
+	}
+}
+
+// A scaffolded Rust script builds into the cache and runs through the
+// policy wrapper; a second run is a cache hit. Needs cargo on PATH.
+func TestRustScaffoldBuildsAndRuns(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("cargo"); err != nil {
+		t.Skip("cargo not on PATH")
+	}
+	inst := gitInstance(t, nil)
+	ctx := context.Background()
+	if _, err := Scaffold(ctx, inst, NewOptions{Domain: "d", Name: "emit-json", Runtime: "rust"}); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Find(inst, "emit-json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if _, err := Run(ctx, inst, s, RunOptions{Args: []string{"--format", "json"}, Stdout: &stdout, Stderr: &stderr}); err != nil {
+		t.Fatalf("run: %v\n%s", err, stderr.String())
+	}
+	if want := "{\n  \"status\": \"TODO: implement emit-json\"\n}\n"; stdout.String() != want {
+		t.Fatalf("output %q, want %q", stdout.String(), want)
+	}
+	if res, err := Build(ctx, inst, s, false); err != nil || res.Built {
+		t.Fatalf("second build should be a cache hit: %+v %v", res, err)
 	}
 }

@@ -1,0 +1,208 @@
+//! Stable machine (json) and human (text) output. Objects keep sorted keys,
+//! so the same value always renders to the same bytes.
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::io::{self, Write};
+
+use crate::cli::Format;
+
+/// A JSON-shaped value with deterministic rendering.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Value {
+    /// `null`.
+    Null,
+    /// `true`/`false`.
+    Bool(bool),
+    /// An integer.
+    Int(i64),
+    /// A finite float (non-finite renders as `null`).
+    Float(f64),
+    /// A string.
+    Str(String),
+    /// An array.
+    Arr(Vec<Value>),
+    /// An object with sorted keys.
+    Obj(BTreeMap<String, Value>),
+}
+
+impl From<&str> for Value {
+    fn from(s: &str) -> Self {
+        Self::Str(s.to_owned())
+    }
+}
+impl From<String> for Value {
+    fn from(s: String) -> Self {
+        Self::Str(s)
+    }
+}
+impl From<bool> for Value {
+    fn from(b: bool) -> Self {
+        Self::Bool(b)
+    }
+}
+impl From<i64> for Value {
+    fn from(n: i64) -> Self {
+        Self::Int(n)
+    }
+}
+impl From<f64> for Value {
+    fn from(n: f64) -> Self {
+        Self::Float(n)
+    }
+}
+impl<T: Into<Value>> From<Vec<T>> for Value {
+    fn from(v: Vec<T>) -> Self {
+        Self::Arr(v.into_iter().map(Into::into).collect())
+    }
+}
+
+/// Builds an object from `(key, value)` pairs.
+pub fn obj<K: Into<String>, V: Into<Value>>(pairs: impl IntoIterator<Item = (K, V)>) -> Value {
+    Value::Obj(
+        pairs
+            .into_iter()
+            .map(|(k, v)| (k.into(), v.into()))
+            .collect(),
+    )
+}
+
+/// Renders `v` as indented JSON (`Format::Json`) or as stable text: objects
+/// as `key: value` lines, arrays one element per line.
+///
+/// # Errors
+/// Any error writing to `w`.
+pub fn write(w: &mut impl Write, format: Format, v: &Value) -> io::Result<()> {
+    let mut s = String::new();
+    match format {
+        Format::Json => {
+            json(&mut s, v, 0);
+            s.push('\n');
+        }
+        Format::Text => match v {
+            Value::Obj(m) => {
+                for (k, x) in m {
+                    let _ = writeln!(s, "{k}: {}", scalar(x));
+                }
+            }
+            Value::Arr(a) => {
+                for x in a {
+                    let _ = writeln!(s, "{}", scalar(x));
+                }
+            }
+            other => {
+                let _ = writeln!(s, "{}", scalar(other));
+            }
+        },
+    }
+    w.write_all(s.as_bytes())
+}
+
+/// Text form of one value: strings bare, everything else as compact JSON.
+fn scalar(v: &Value) -> String {
+    if let Value::Str(s) = v {
+        return s.clone();
+    }
+    let mut s = String::new();
+    json(&mut s, v, usize::MAX);
+    s
+}
+
+/// Appends `v` as JSON; `indent == usize::MAX` means compact.
+fn json(s: &mut String, v: &Value, indent: usize) {
+    let compact = indent == usize::MAX;
+    let pad = |s: &mut String, n: usize| {
+        if !compact {
+            s.push('\n');
+            s.push_str(&"  ".repeat(n));
+        }
+    };
+    let inner = if compact { indent } else { indent + 1 };
+    match v {
+        Value::Bool(b) => s.push_str(if *b { "true" } else { "false" }),
+        Value::Int(n) => {
+            let _ = write!(s, "{n}");
+        }
+        Value::Float(n) if n.is_finite() => {
+            let _ = write!(s, "{n}");
+        }
+        Value::Null | Value::Float(_) => s.push_str("null"),
+        Value::Str(x) => string(s, x),
+        Value::Arr(a) if a.is_empty() => s.push_str("[]"),
+        Value::Arr(a) => {
+            s.push('[');
+            for (i, x) in a.iter().enumerate() {
+                if i > 0 {
+                    s.push(',');
+                }
+                pad(s, inner);
+                json(s, x, inner);
+            }
+            pad(s, indent);
+            s.push(']');
+        }
+        Value::Obj(m) if m.is_empty() => s.push_str("{}"),
+        Value::Obj(m) => {
+            s.push('{');
+            for (i, (k, x)) in m.iter().enumerate() {
+                if i > 0 {
+                    s.push(',');
+                }
+                pad(s, inner);
+                string(s, k);
+                s.push_str(if compact { ":" } else { ": " });
+                json(s, x, inner);
+            }
+            pad(s, indent);
+            s.push('}');
+        }
+    }
+}
+
+fn string(s: &mut String, x: &str) {
+    s.push('"');
+    for c in x.chars() {
+        match c {
+            '"' => s.push_str("\\\""),
+            '\\' => s.push_str("\\\\"),
+            '\n' => s.push_str("\\n"),
+            '\r' => s.push_str("\\r"),
+            '\t' => s.push_str("\\t"),
+            c if u32::from(c) < 0x20 => {
+                let _ = write!(s, "\\u{:04x}", u32::from(c));
+            }
+            c => s.push(c),
+        }
+    }
+    s.push('"');
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn render(f: Format, v: &Value) -> String {
+        let mut b = Vec::new();
+        write(&mut b, f, v).expect("write to vec");
+        String::from_utf8(b).expect("utf8")
+    }
+
+    #[test]
+    fn json_is_sorted_indented_and_escaped() {
+        let v = obj([
+            ("b", Value::from(vec![1_i64, 2])),
+            ("a", Value::from("q\"\n")),
+            ("c", obj::<&str, Value>([])),
+        ]);
+        assert_eq!(
+            render(Format::Json, &v),
+            "{\n  \"a\": \"q\\\"\\n\",\n  \"b\": [\n    1,\n    2\n  ],\n  \"c\": {}\n}\n"
+        );
+    }
+
+    #[test]
+    fn text_is_key_value_lines() {
+        let v = obj([("z", Value::from(true)), ("a", Value::from("x"))]);
+        assert_eq!(render(Format::Text, &v), "a: x\nz: true\n");
+    }
+}
