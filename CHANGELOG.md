@@ -13,23 +13,21 @@ Claude Code plugin are versioned together.
   that walks the tree (`gitleaks dir .`) also reads ignored files. Moving a gitignored `.env`
   out of the repo kept replaying its 16 secrets findings until `--no-cache`; worse, adding a
   secret to an ignored file would not invalidate a clean cached pass. The key now also covers
-  every ignored file the gate matches, found by walking the working tree (skipping `.git/`),
+  every other regular file under the gate's `workdir`, found by walking the working tree and
   keyed by path, size and mtime so large ignored trees (`.venv`, `node_modules`) stay cheap.
+  The walk ignores the gate's `applies_to`/`exclude`, because the tool reads those files
+  anyway and reports what it finds there; it skips only `.git/` and strata's derived data. It
+  runs at most once per workdir per check run, is shared by every repo-scope gate, and reads
+  directories with `getattrlistbulk` on macOS (about 0.4 s for a 225k-file tree).
 - **The secrets gate no longer flags strata's own derived data.** Shard-id sequences in
   `.strata/telemetry/*.jsonl` tripped `generic-api-key`. Repo-scope gates now drop findings
-  under every path of the generated `strata:local` `.gitignore` block (`.strata/cache/`,
-  `telemetry/`, `index.db*`, `session/`, `garden/`, `bin/`, `cargo-target/`, `worktrees/`, the
-  locks, `scripts/.venv/` and `scripts/**/target/`) and leave those paths out of the cache key. Strata
-  rewrites telemetry on every command and the hook session state on every Stop, so keying on
-  them would make the repo-scope secrets gate miss the cache on every Stop. User files such
-  as `.env` and `knowledge/_private/` are still scanned.
-- **The ignored-file walk is cheaper.** It prunes directories outside a gate's `workdir` and
-  directories an `exclude` glob such as `**/node_modules/**` rules out, and keys each file on
-  the size and mtime the walk already read instead of a second stat.
-- **Repo-scope gates honour `applies_to` and `exclude` in their findings.** The tool still
-  scans its whole `workdir`, but findings in files the gate does not match are dropped, so an
-  excluded ignored directory (`**/node_modules/**`) can no longer surface findings on a fresh
-  run that a cache hit (whose key skips it) would hide.
+  under every path of the generated `strata:local` `.gitignore` block except
+  `knowledge/_private/` (`.strata/index.db*`, `index.lock`, `knowledge.lock`, `garden.lock`,
+  `garden.lock.mu`, `telemetry/`, `session/`, `cache/`, `bin/`, `cargo-target/`, `garden/`,
+  `worktrees/`, `scripts/.venv/` and `scripts/**/target/`) and leave those paths out of the
+  cache key. A tool that exited non-zero never becomes a pass through this drop: if all its
+  findings were in derived data, the gate fails with a `tool-failed` finding (not cached).
+  User files such as `.env` and `knowledge/_private/` are still scanned.
 
 ## [0.1.21] - 2026-12-01
 

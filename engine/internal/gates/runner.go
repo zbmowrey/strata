@@ -46,12 +46,7 @@ type Runner struct {
 
 	derivedOnce sync.Once
 	derivedSet  derived
-}
-
-// derived returns the instance's derived-data matcher, built once per Runner.
-func (r *Runner) derived() derived {
-	r.derivedOnce.Do(func() { r.derivedSet = derivedFor(r.Inst.Config.Paths) })
-	return r.derivedSet
+	tree        treeCache // per-Run snapshot of the working tree (tree.go)
 }
 
 // Request selects what to run.
@@ -107,8 +102,10 @@ func (r *Runner) Run(ctx context.Context, req Request) (*Report, error) {
 	}
 	slices.SortFunc(fixes, func(a, b *Gate) int { return cmp.Compare(a.ID, b.ID) })
 	results := make([]GateResult, 0, len(fixes)+len(checks))
+	r.tree.reset()
 	for _, g := range fixes {
 		results = append(results, r.runGate(ctx, g, req))
+		r.tree.reset() // a fix gate may have rewritten files
 	}
 	checkResults := make([]GateResult, len(checks))
 	sem := make(chan struct{}, max(1, runtime.NumCPU()))
@@ -183,16 +180,6 @@ func (r *Runner) runGate(ctx context.Context, g *Gate, req Request) GateResult {
 		res.Status, fs = r.perModule(ctx, g, req, files)
 	} else {
 		res.Status, fs = r.executeIn(ctx, g, req, files)
-	}
-	if g.Scope == ScopeRepo {
-		// A repo-scope tool scans its whole workdir, so drop what the gate
-		// does not cover: strata's derived data, and files outside its
-		// applies_to/exclude. This keeps findings consistent with the cache
-		// key, which covers exactly the files the gate matches.
-		der := r.derived()
-		fs = slices.DeleteFunc(fs, func(f finding.Finding) bool {
-			return f.File != "" && (der.has(f.File) || !g.Matches(f.File))
-		})
 	}
 	for i := range fs {
 		fs[i].Gate = g.ID
@@ -299,6 +286,21 @@ func (r *Runner) invoke(ctx context.Context, g *Gate, argv []string) (string, []
 		return StatusError, []finding.Finding{{Rule: ruleCrashed, Severity: finding.Error, Message: err.Error()}}
 	}
 	fs, perr := ParseOutput(g.Parser, out, g)
+	if perr == nil && g.Scope == ScopeRepo {
+		// A repo-scope tool walks its whole workdir, strata's derived data
+		// included (tree.go). Drop those findings, but never let the drop
+		// turn a failing tool run into a pass: the key skips derived data,
+		// so this outcome is an error, never cached.
+		var dropped int
+		if fs, dropped = r.dropDerived(g, fs); dropped > 0 && len(fs) == 0 && out.Exit != 0 {
+			return StatusError, []finding.Finding{{
+				Rule: ruleCrashed, Severity: finding.Error,
+				Message: fmt.Sprintf("%s exited %d, and all %d of its findings are in strata's derived data (.strata/ and the other strata:local .gitignore paths), which repo-scope gates do not report; failing rather than passing",
+					filepath.Base(argv[0]), out.Exit, dropped),
+				FixHint: "run the tool by hand to see the findings, or allowlist strata's derived paths in the tool's own config",
+			}}
+		}
+	}
 	// A non-zero exit that explains itself with no finding is a tool failure
 	// (e.g. semgrep's exit 7 on a bad --config still prints valid, empty
 	// SARIF): fail closed rather than report a pass.

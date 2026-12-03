@@ -25,12 +25,13 @@ tree and ignores `.gitignore`.
 - Now: commit from a clean worktree, or allowlist the paths in `.gitleaks.toml`.
 - Engine: scan only `git ls-files -co --exclude-standard`, or generate the allowlist from
   `.gitignore`.
-- Engine (v0.1.22): the results-cache key of repo-scope gates now covers ignored files too (a
-  stale cached secrets result replayed findings for a removed `.env` in know, 2026-12-02), and
-  findings under strata's derived data (every path of the generated `strata:local` `.gitignore`
-  block: `.strata/cache/`, `telemetry/`, `index.db*`, `session/`, `garden/`, `bin/`,
-  `cargo-target/`, `worktrees/`, the locks, `scripts/.venv/`, `scripts/**/target/`) are
-  dropped. User files such as `.env` and `knowledge/_private/` are still scanned. Repo-scope
-  findings in files outside the gate's `applies_to`/`exclude` are dropped as well.
+- Engine (Unreleased): the results-cache key of repo-scope gates now covers every ignored file
+  under the gate's workdir, whatever its `applies_to`/`exclude` (a stale cached secrets result
+  replayed findings for a removed `.env` in know, 2026-12-02). Findings under strata's derived
+  data (the `strata:local` `.gitignore` block minus `knowledge/_private/`: `.strata/index.db*`,
+  the locks, `telemetry/`, `session/`, `cache/`, `bin/`, `cargo-target/`, `garden/`,
+  `worktrees/`, `scripts/.venv/`, `scripts/**/target/`) are dropped, but a non-zero exit whose
+  findings were all dropped still fails the gate (`tool-failed`). Findings are never filtered by
+  `applies_to`/`exclude`. User files such as `.env` and `knowledge/_private/` are still scanned.
 
 See also [[gitleaks-report-path-dash]].

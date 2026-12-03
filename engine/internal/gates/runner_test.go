@@ -5,10 +5,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/zbmowrey/strata/engine/internal/config"
 	"github.com/zbmowrey/strata/engine/internal/telemetry"
 	"github.com/zbmowrey/strata/engine/internal/testutil"
 )
@@ -320,9 +322,10 @@ parser = "lines"
 	expect(5, "a write to knowledge/_private/ did not invalidate the cache")
 }
 
-// TestCacheRepoScopeExcludedIgnored: a repo-scope tool reads files the gate
-// excludes (an ignored node_modules/), but the cache key skips them, so their
-// findings are dropped too; otherwise a cache hit and a fresh run disagree.
+// TestCacheRepoScopeExcludedIgnored: a repo-scope tool runs on its whole
+// workdir, so it reads (and reports) files in a gitignored directory the
+// gate excludes. The cache key must cover them too: adding one must miss
+// the cache so its finding is reported, never hidden behind a clean hit.
 func TestCacheRepoScopeExcludedIgnored(t *testing.T) {
 	t.Parallel()
 	inst, dir := repo(t, map[string]string{"a.txt": "ok\n"})
@@ -333,68 +336,169 @@ id = "bad"
 scope = "repo"
 cmd = ["`+bad+`", "-r", "{targets}"]
 parser = "lines"
-applies_to = ["**/*.txt"]
 exclude = ["**/node_modules/**"]
 `)
-	for _, noCache := range []bool{false, true} {
-		r := &Runner{Inst: inst, Cfg: cfg, NoCache: noCache}
+	run := func() *Report {
+		t.Helper()
+		r := &Runner{Inst: inst, Cfg: cfg}
 		rep, err := r.Run(context.Background(), Request{Stage: StageStop, Files: []string{"a.txt"}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(rep.Blocking) != 0 {
-			t.Fatalf("noCache=%v: clean tree has findings: %+v", noCache, rep.Blocking)
-		}
+		return rep
+	}
+	testutil.WriteFile(t, dir, "node_modules/p/ok.txt", "ok\n")
+	if rep := run(); len(rep.Blocking) != 0 {
+		t.Fatalf("clean tree has findings: %+v", rep.Blocking)
+	}
+	if rep := run(); rep.Gates[0].Status != StatusCached {
+		t.Fatalf("unchanged tree: status %s, want cached", rep.Gates[0].Status)
 	}
 	testutil.WriteFile(t, dir, "node_modules/x.txt", "BAD\n")
-	testutil.WriteFile(t, dir, "ignored.txt", "ok\n")
-	testutil.WriteFile(t, dir, "notes.md", "BAD\n")
-	for _, noCache := range []bool{false, true} {
-		r := &Runner{Inst: inst, Cfg: cfg, NoCache: noCache}
-		rep, err := r.Run(context.Background(), Request{Stage: StageStop, Files: []string{"a.txt"}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(rep.Blocking) != 0 {
-			t.Fatalf("noCache=%v: findings in files the gate excludes: %+v", noCache, rep.Blocking)
-		}
+	rep := run()
+	if got := runs(t, counter); got != 2 {
+		t.Fatalf("runs=%d want 2: a file added under an excluded, ignored node_modules/ did not change the key", got)
 	}
-	if got := runs(t, counter); got != 4 {
-		t.Fatalf("runs=%d want 4 (ignored.txt changes the key; node_modules/ and notes.md do not)", got)
+	if len(rep.Blocking) != 1 || rep.Blocking[0].File != "node_modules/x.txt" {
+		t.Fatalf("finding the tool reported in node_modules/: %+v", rep.Blocking)
 	}
-	testutil.WriteFile(t, dir, "ignored.txt", "BAD\n")
-	r := &Runner{Inst: inst, Cfg: cfg}
+}
+
+// TestRepoScopeKeepsFindingsOutsideAppliesTo: findings a repo-scope tool
+// reports are never filtered by applies_to/exclude, so a failing tool fails
+// the gate even when its only finding is in an excluded path.
+func TestRepoScopeKeepsFindingsOutsideAppliesTo(t *testing.T) {
+	t.Parallel()
+	inst, _ := repo(t, map[string]string{"a.txt": "ok\n"})
+	bin := tool(t, "fails", "printf '%s\\n' 'node_modules/x.txt:1: BAD'\nexit 2")
+	cfg := cfgOf(t, `
+[[gate]]
+id = "bad"
+scope = "repo"
+cmd = ["`+bin+`"]
+parser = "lines"
+exclude = ["**/node_modules/**"]
+`)
+	r := &Runner{Inst: inst, Cfg: cfg, NoCache: true}
 	rep, err := r.Run(context.Background(), Request{Stage: StageStop, Files: []string{"a.txt"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rep.Blocking) != 1 || rep.Blocking[0].File != "ignored.txt" {
-		t.Fatalf("finding in a matched ignored file: %+v", rep.Blocking)
+	if st := rep.Gates[0].Status; st == StatusPass || len(rep.Blocking) != 1 {
+		t.Fatalf("status=%s blocking=%+v: a failing tool passed", st, rep.Blocking)
 	}
 }
 
-// TestRepoContentPrunes: the ignored-file walk skips directories outside the
-// gate's workdir and directories an exclude glob rules out, yet still finds
-// ignored files the gate can read.
-func TestRepoContentPrunes(t *testing.T) {
+// TestRepoScopeDerivedFindings: findings in strata's derived data are
+// dropped, but a tool that exited non-zero never becomes a pass through the
+// drop: it fails with a tool-failed finding, and that result is not cached.
+func TestRepoScopeDerivedFindings(t *testing.T) {
+	t.Parallel()
+	inst, _ := repo(t, map[string]string{"a.txt": "ok\n"})
+	for _, tc := range []struct {
+		name, out string
+		exit      int
+		status    string
+		rule      string
+		file      string
+	}{
+		{"derived only, exit 1", ".strata/telemetry/2026-12.jsonl:1: BAD", 1, StatusError, ruleCrashed, ""},
+		{"derived only, exit 0", ".strata/telemetry/2026-12.jsonl:1: BAD", 0, StatusPass, "", ""},
+		{"derived and real, exit 1", ".strata/telemetry/2026-12.jsonl:1: BAD\nscripts/x/target/y:1: BAD\na.txt:1: BAD", 1, StatusFail, "", "a.txt"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			bin := tool(t, "t", "printf '%s\\n' '"+strings.ReplaceAll(tc.out, "\n", "' '")+"'\nexit "+strconv.Itoa(tc.exit))
+			cfg := cfgOf(t, `
+[[gate]]
+id = "g`+strconv.Itoa(len(tc.name))+`"
+scope = "repo"
+cmd = ["`+bin+`"]
+parser = "lines"
+`)
+			r := &Runner{Inst: inst, Cfg: cfg}
+			for range 2 { // a second run must not replay a cached pass
+				rep, err := r.Run(context.Background(), Request{Stage: StageStop, Files: []string{"a.txt"}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				res := rep.Gates[0]
+				if res.Status == StatusCached {
+					res.Status = StatusPass
+					if len(res.Findings) > 0 {
+						res.Status = StatusFail
+					}
+				}
+				if res.Status != tc.status {
+					t.Fatalf("status=%s want %s (%+v)", res.Status, tc.status, res.Findings)
+				}
+				switch {
+				case tc.rule != "" && (len(res.Findings) != 1 || res.Findings[0].Rule != tc.rule):
+					t.Fatalf("want one %s finding: %+v", tc.rule, res.Findings)
+				case tc.file != "" && (len(res.Findings) != 1 || res.Findings[0].File != tc.file):
+					t.Fatalf("want one finding in %s: %+v", tc.file, res.Findings)
+				case tc.rule == "" && tc.file == "" && len(res.Findings) != 0:
+					t.Fatalf("want no findings: %+v", res.Findings)
+				}
+			}
+		})
+	}
+}
+
+// TestRepoContent: the walk covers every ignored file under the workdir,
+// excluded ones included, skips .git and strata's derived data, and runs
+// once per workdir until reset.
+func TestRepoContent(t *testing.T) {
 	t.Parallel()
 	inst, dir := repo(t, map[string]string{"sub/a.txt": "ok\n", "b.txt": "ok\n"})
 	testutil.WriteFile(t, dir, "sub/ignored.txt", "x\n")
 	testutil.WriteFile(t, dir, "ignored.txt", "x\n")
-	testutil.WriteFile(t, dir, "sub/node_modules/p/ignored.txt", "x\n")
+	testutil.WriteFile(t, dir, "sub/node_modules/p/x.txt", "x\n")
+	testutil.WriteFile(t, dir, ".strata/telemetry/t.jsonl", "x\n")
 	g := &Gate{ID: "g", Scope: ScopeRepo, Workdir: "sub", Exclude: []string{"**/node_modules/**"}}
 	r := &Runner{Inst: inst}
 	tracked, ignored := r.repoContent(context.Background(), g)
-	if !slices.Equal(tracked, []string{"sub/a.txt"}) || len(ignored) != 1 || ignored[0].rel != "sub/ignored.txt" {
-		t.Fatalf("tracked=%v ignored=%+v", tracked, ignored)
+	var rels []string
+	for _, f := range ignored.ignored {
+		rels = append(rels, f.rel)
 	}
-	for rel, want := range map[string]bool{"other": true, "sub": false, "sub/x": false, "sub/node_modules": true, "su": true} {
-		if got := g.prunes(rel); got != want {
-			t.Errorf("prunes(%q)=%v want %v", rel, got, want)
+	if !slices.Equal(tracked, []string{"sub/a.txt"}) || !slices.Equal(rels, []string{"sub/ignored.txt", "sub/node_modules/p/x.txt"}) {
+		t.Fatalf("tracked=%v ignored=%v", tracked, rels)
+	}
+	_, all := r.repoContent(context.Background(), &Gate{ID: "h", Scope: ScopeRepo})
+	for _, f := range all.ignored {
+		if strings.HasPrefix(f.rel, ".strata/") || strings.HasPrefix(f.rel, ".git/") {
+			t.Errorf("walk keyed %s", f.rel)
 		}
 	}
-	if (&Gate{}).prunes("anything") {
-		t.Error("a gate with no workdir or excludes pruned a directory")
+	// The walk is shared: a file added mid-Run is not seen until reset.
+	testutil.WriteFile(t, dir, "sub/node_modules/late.txt", "x\n")
+	if _, again := r.repoContent(context.Background(), g); again != ignored {
+		t.Fatal("walk ran twice in one Run")
+	}
+	r.tree.reset()
+	if _, again := r.repoContent(context.Background(), g); len(again.ignored) != len(ignored.ignored)+1 || again.digest == ignored.digest {
+		t.Fatalf("reset did not re-walk: %d files", len(again.ignored))
+	}
+}
+
+func TestDerived(t *testing.T) {
+	t.Parallel()
+	d := derivedFor(config.Default().Paths)
+	for rel, want := range map[string]bool{
+		".strata/telemetry/x.jsonl": true, ".strata/index.db-wal": true, ".strata/index.lock": true,
+		"scripts/a/b/target/x": true, "scripts/.venv/lib/x.py": true, ".strata/worktrees/w/a": true,
+		"knowledge/_private/k.md": false, ".env": false, ".strata/config.toml": false, "target/x": false,
+		".strata/cachex/y": false,
+	} {
+		if got := d.has(rel); got != want {
+			t.Errorf("has(%q)=%v want %v", rel, got, want)
+		}
+	}
+	for rel, want := range map[string]bool{".strata/cache": true, "scripts/x/target": true, ".strata": false, "knowledge/_private": false} {
+		if got := d.isDir(rel); got != want {
+			t.Errorf("isDir(%q)=%v want %v", rel, got, want)
+		}
 	}
 }
 
