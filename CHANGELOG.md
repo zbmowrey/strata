@@ -6,6 +6,53 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Repo-scope gates no longer replay stale cached results when a gitignored file changes.**
+  The cache key hashed only the files of git's list (tracked plus untracked-not-ignored) that
+  the gate's `applies_to`/`exclude` matched, but a tool that walks the tree (`gitleaks dir .`)
+  also reads ignored files and files the gate does not match. Moving a gitignored `.env`
+  out of the repo kept replaying its 16 secrets findings until `--no-cache`; worse, adding a
+  secret to an ignored file would not invalidate a clean cached pass. The key now content-hashes
+  every git-listed file under the gate's `workdir` whatever `applies_to`/`exclude` say (an
+  edit to an excluded, tracked `vendor/v.txt` now invalidates the result), and also covers
+  every other regular file there, found by walking the working tree and
+  keyed by path, size and mtime so large ignored trees (`.venv`, `node_modules`) stay cheap.
+  Neither list honours `applies_to`/`exclude`, because the tool reads those files anyway and
+  reports what it finds there; only `.git/` and strata's derived data are skipped. Symlinks
+  are neither walked nor keyed. The snapshot (each git-listed file read once, plus the walk)
+  is taken at most once per workdir per check run and shared by every repo-scope gate; the
+  walk reads directories with `getattrlistbulk` on macOS. Measured key cost per check run:
+  about 40 ms on a 912-file repo with ~1k ignored files, about 0.5 s on a 775-file repo with
+  224k ignored files (node_modules), of which the walk is ~0.34 s and hashing ~16 ms.
+- **The secrets gate no longer flags strata's own derived data.** Shard-id sequences in
+  `.strata/telemetry/*.jsonl` tripped `generic-api-key`. The repo-scope cache key leaves out
+  strata's derived data (every path of the generated `strata:local` `.gitignore` block except
+  `knowledge/_private/`: `.strata/index.db*`, `index.lock`, `knowledge.lock`, `garden.lock`,
+  `garden.lock.mu`, `telemetry/`, `session/`, `cache/`, `bin/`, `cargo-target/`, `garden/`,
+  `worktrees/`, `scripts/.venv/` and `scripts/**/target/`), so repo-scope tools must not read it
+  either. `strata init` and `strata upgrade` now keep a managed `# >>> strata:derived` block in
+  `.gitleaks.toml` (created, extending gitleaks' default rules, when missing) with one
+  `[[allowlists]]` entry for exactly those paths, in the config file of every repo-scope gate
+  in `.strata/gates.toml` that runs gitleaks (the file its `--config`/`-c` names, else
+  `.gitleaks.toml`; a config outside the repository is reported, not edited). The regexes
+  assume the gate scans `.` from the repository root; a gitleaks gate with an absolute
+  `repo_target` or a non-empty `workdir` is not covered.
+  **Existing instances:** run `strata upgrade`. **A legacy top-level `[allowlist]` table is
+  migrated to `[[allowlists]]`** (same keys, with a comment marking the migration) before the
+  block is added, because gitleaks 8.25+ refuses a config that has both (`[allowlist] is
+  deprecated, it cannot be used alongside [[allowlists]]`) and the secrets gate would stop
+  scanning. An `[allowlist]` that cannot be migrated safely (unknown keys, dotted or inline
+  keys, a file that does not parse) is left untouched and `strata upgrade` prints a warning:
+  convert it by hand, then upgrade again. Any other repo-scope tool that walks the tree must
+  likewise be configured to skip those paths. The engine never removes a tool's findings for
+  being in derived data. User files such as `.env` and `knowledge/_private/` are still scanned.
+  A git-listed directory (a submodule's gitlink) is no longer content-hashed in the key; the
+  walk keys its files.
+- **Repo-scope gates run uncached when git cannot list the files**, instead of keying a
+  partial snapshot (every file treated as ignored). `workdir = "./sub"` (or `"sub/"`) is now
+  cleaned to `sub`, so its git-listed files are matched and content-hashed.
+
 ## [0.1.21] - 2026-12-01
 
 ### Changed

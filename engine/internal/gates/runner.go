@@ -43,6 +43,8 @@ type Runner struct {
 	Now     func() time.Time
 	Ratchet bool // shrink baselines when baselined findings disappear
 	NoCache bool
+
+	tree treeCache // per-Run snapshot of the working tree (tree.go)
 }
 
 // Request selects what to run.
@@ -98,8 +100,10 @@ func (r *Runner) Run(ctx context.Context, req Request) (*Report, error) {
 	}
 	slices.SortFunc(fixes, func(a, b *Gate) int { return cmp.Compare(a.ID, b.ID) })
 	results := make([]GateResult, 0, len(fixes)+len(checks))
+	r.tree.reset()
 	for _, g := range fixes {
 		results = append(results, r.runGate(ctx, g, req))
+		r.tree.reset() // a fix gate may have rewritten files
 	}
 	checkResults := make([]GateResult, len(checks))
 	sem := make(chan struct{}, max(1, runtime.NumCPU()))
@@ -237,8 +241,8 @@ func (r *Runner) execute(ctx context.Context, g *Gate, req Request, files []stri
 	argv := Argv(cmd, g.Targets(files))
 	var key string
 	if !fixing && !r.NoCache {
-		key = r.cacheKey(ctx, g, argv, files)
-		if c, ok := r.cacheGet(key); ok {
+		key = r.cacheKey(ctx, g, argv, files) // "" = uncacheable this run
+		if c, ok := r.cacheGet(key); key != "" && ok {
 			return StatusCached, c
 		}
 	}

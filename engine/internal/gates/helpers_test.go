@@ -9,6 +9,7 @@ import (
 
 	"github.com/zbmowrey/strata/engine/internal/config"
 	"github.com/zbmowrey/strata/engine/internal/finding"
+	"github.com/zbmowrey/strata/engine/internal/scaffold"
 	"github.com/zbmowrey/strata/engine/internal/testutil"
 )
 
@@ -31,7 +32,9 @@ func repo(t *testing.T, files map[string]string) (*config.Instance, string) {
 	t.Helper()
 	dir := t.TempDir()
 	testutil.WriteFile(t, dir, ".strata/config.toml", "")
-	testutil.WriteFile(t, dir, ".gitignore", ".strata/cache/\nignored.txt\n")
+	// The instance's real machine-local ignores, so strata's derived data is
+	// gitignored exactly as in an initialized instance.
+	testutil.WriteFile(t, dir, ".gitignore", scaffold.LocalIgnores(config.Default().Paths)+"ignored.txt\nnode_modules/\n")
 	for rel, content := range files {
 		testutil.WriteFile(t, dir, rel, content)
 	}

@@ -37,3 +37,32 @@ func readDirPortable(f *os.File) ([]entry, error) {
 	}
 	return out, nil
 }
+
+// DirStat is one entry of ReadDirStat.
+type DirStat struct {
+	Name    string
+	Size    int64
+	ModNS   int64
+	IsDir   bool
+	Regular bool
+}
+
+// ReadDirStat lists a directory with each regular file's size and mtime,
+// using the fastest reader for the platform (getattrlistbulk on darwin,
+// where a per-file lstat serializes). Symlinks are neither dirs nor regular.
+func ReadDirStat(dir string) ([]DirStat, error) {
+	f, err := os.Open(dir) //nolint:gosec // G304: callers walk their own instance
+	if err != nil {
+		return nil, err //nolint:wrapcheck // the caller treats any error as unreadable
+	}
+	defer func() { _ = f.Close() }()
+	es, err := readDirFile(f)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // the caller treats any error as unreadable
+	}
+	out := make([]DirStat, len(es))
+	for i, e := range es {
+		out[i] = DirStat{e.name, e.size, e.modNS, e.isDir, e.regular}
+	}
+	return out, nil
+}

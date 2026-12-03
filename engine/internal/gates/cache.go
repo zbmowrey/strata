@@ -23,6 +23,8 @@ const CacheDir = ".strata/cache/gates"
 // cacheKey hashes (gate config, argv, tool identity, config files, target
 // contents). The tool's identity is its resolved path, size and mtime —
 // a cheap stand-in for its version that changes whenever it is upgraded.
+// It returns "" (do not cache) when a repo-scope gate's tree snapshot is
+// incomplete because git could not list the files.
 func (r *Runner) cacheKey(ctx context.Context, g *Gate, argv, files []string) string {
 	h := sha256.New()
 	gj, _ := json.Marshal(g)
@@ -36,23 +38,26 @@ func (r *Runner) cacheKey(ctx context.Context, g *Gate, argv, files []string) st
 	for _, c := range g.ConfigFiles {
 		hashFile(h, r.Inst.Root, c)
 	}
-	for _, f := range r.contentSet(ctx, g, files) {
-		hashFile(h, r.Inst.Root, f)
+	if g.Scope == ScopeRepo {
+		tree := r.repoContent(ctx, g)
+		if tree.err != nil {
+			return ""
+		}
+		writeField(h, "tracked", tree.trackedDigest)
+		writeField(h, "ignored", tree.digest)
+	} else {
+		for _, f := range r.contentSet(g, files) {
+			hashFile(h, r.Inst.Root, f)
+		}
 	}
 	return g.ID + "-" + hex.EncodeToString(h.Sum(nil))[:32]
 }
 
-// contentSet lists every file whose content the gate may read: the files
-// themselves (file scope), every matched file in their directories (package
-// scope), or every matched file in the repository (repo scope).
-func (r *Runner) contentSet(ctx context.Context, g *Gate, files []string) []string {
+// contentSet lists every file whose content a file- or package-scope gate
+// may read: the files themselves (file scope) or every matched file in their
+// directories (package scope). Repo scope uses repoContent.
+func (r *Runner) contentSet(g *Gate, files []string) []string {
 	switch g.Scope {
-	case ScopeRepo:
-		all, err := Files(ctx, r.Inst.Root, SelectAll, nil)
-		if err != nil {
-			return files
-		}
-		return g.Select(all)
 	case ScopePackage:
 		dirs := map[string]bool{}
 		for _, f := range files {

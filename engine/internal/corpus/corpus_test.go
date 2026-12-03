@@ -114,3 +114,33 @@ func TestWalkManyDirsAndMissingRoots(t *testing.T) {
 		t.Fatalf("empty instance: %v %v", files, err)
 	}
 }
+
+func TestReadDirStat(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "f.txt"), []byte("abc"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "d"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	es, err := ReadDirStat(dir)
+	if err != nil || len(es) != 2 {
+		t.Fatalf("es=%+v err=%v", es, err)
+	}
+	for _, e := range es {
+		switch e.Name {
+		case "f.txt":
+			if !e.Regular || e.IsDir || e.Size != 3 || e.ModNS == 0 {
+				t.Errorf("file entry %+v", e)
+			}
+		case "d":
+			if !e.IsDir || e.Regular {
+				t.Errorf("dir entry %+v", e)
+			}
+		}
+	}
+	if _, err := ReadDirStat(filepath.Join(dir, "missing")); err == nil {
+		t.Error("missing directory read without error")
+	}
+}

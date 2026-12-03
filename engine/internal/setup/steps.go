@@ -213,6 +213,9 @@ func (r *run) gateFiles() error {
 	if err := r.semgrepRules(g); err != nil {
 		return err
 	}
+	if err := r.gitleaksConfig(g); err != nil {
+		return err
+	}
 	t, err := scaffold.RenderTools(profiles)
 	if err != nil {
 		return err
