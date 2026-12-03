@@ -12,9 +12,11 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/zbmowrey/strata/engine/internal/finding"
 	"github.com/zbmowrey/strata/engine/internal/fsutil"
+	"github.com/zbmowrey/strata/engine/internal/telemetry"
 )
 
 // CacheDir holds cached gate results (docs/spec/06-gates.md §8).
@@ -36,23 +38,27 @@ func (r *Runner) cacheKey(ctx context.Context, g *Gate, argv, files []string) st
 	for _, c := range g.ConfigFiles {
 		hashFile(h, r.Inst.Root, c)
 	}
-	for _, f := range r.contentSet(ctx, g, files) {
-		hashFile(h, r.Inst.Root, f)
+	if g.Scope == ScopeRepo {
+		tracked, ignored := r.repoContent(ctx, g)
+		for _, f := range tracked {
+			hashFile(h, r.Inst.Root, f)
+		}
+		for _, f := range ignored {
+			statFile(h, r.Inst.Root, f)
+		}
+	} else {
+		for _, f := range r.contentSet(g, files) {
+			hashFile(h, r.Inst.Root, f)
+		}
 	}
 	return g.ID + "-" + hex.EncodeToString(h.Sum(nil))[:32]
 }
 
-// contentSet lists every file whose content the gate may read: the files
-// themselves (file scope), every matched file in their directories (package
-// scope), or every matched file in the repository (repo scope).
-func (r *Runner) contentSet(ctx context.Context, g *Gate, files []string) []string {
+// contentSet lists every file whose content a file- or package-scope gate
+// may read: the files themselves (file scope) or every matched file in their
+// directories (package scope). Repo scope uses repoContent.
+func (r *Runner) contentSet(g *Gate, files []string) []string {
 	switch g.Scope {
-	case ScopeRepo:
-		all, err := Files(ctx, r.Inst.Root, SelectAll, nil)
-		if err != nil {
-			return files
-		}
-		return g.Select(all)
 	case ScopePackage:
 		dirs := map[string]bool{}
 		for _, f := range files {
@@ -75,6 +81,86 @@ func (r *Runner) contentSet(ctx context.Context, g *Gate, files []string) []stri
 	default:
 		return files
 	}
+}
+
+// derivedPrefixes are strata's own generated, gitignored data: the gate
+// cache, search/gate telemetry and the search index. A repo-scope tool that
+// walks the working tree (gitleaks dir .) reads them, but nothing in them is
+// the user's to fix: telemetry is rewritten by every strata command (the gate
+// run itself included) and holds shard-id sequences that look like keys to
+// generic-api-key. Repo-scope gates drop findings under these paths and the
+// cache key skips them, so the key stays stable across strata's own writes.
+// User files (.env, knowledge/_private/, ...) are never on this list.
+var derivedPrefixes = []string{".strata/cache/", telemetry.Dir + "/", ".strata/index.db"}
+
+// isDerived reports whether rel (repo-relative, slash-separated) is strata's
+// own derived data.
+func isDerived(rel string) bool {
+	for _, p := range derivedPrefixes {
+		if strings.HasPrefix(rel, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// repoContent lists every file a repo-scope gate's tool may read, split by
+// how the cache key covers it. A tool that walks the working tree (gitleaks
+// dir .) reads gitignored files too, so git's file list alone would let an
+// ignored .env change (or appear, or vanish) without invalidating a cached
+// result. tracked (tracked or untracked-not-ignored, content-hashed) comes
+// from git; ignored (everything else on disk, keyed by path, size and mtime)
+// from a walk that skips .git and strata's derived data. Both honour the
+// gate's applies_to/exclude/workdir.
+func (r *Runner) repoContent(ctx context.Context, g *Gate) (tracked, ignored []string) {
+	known := map[string]bool{}
+	if all, err := Files(ctx, r.Inst.Root, SelectAll, nil); err == nil {
+		for _, f := range g.Select(all) {
+			if !isDerived(f) {
+				tracked = append(tracked, f)
+				known[f] = true
+			}
+		}
+	}
+	root := r.Inst.Root
+	_ = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil //nolint:nilerr // an unreadable entry is one the tool cannot read either
+		}
+		rel, ok := relSlash(root, p)
+		if !ok || rel == "." {
+			return nil
+		}
+		if d.IsDir() {
+			if d.Name() == ".git" || isDerived(rel+"/") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.Type().IsRegular() && !known[rel] && !isDerived(rel) && g.Matches(rel) {
+			ignored = append(ignored, rel)
+		}
+		return nil
+	})
+	slices.Sort(tracked)
+	return tracked, ignored
+}
+
+// relSlash makes p root-relative and slash-separated.
+func relSlash(root, p string) (string, bool) {
+	rel, err := filepath.Rel(root, p)
+	return filepath.ToSlash(rel), err == nil
+}
+
+// statFile keys a file by path, size and modification time: cheap enough for
+// large ignored trees (.venv, node_modules), and any write moves the mtime.
+func statFile(h hash.Hash, root, rel string) {
+	fi, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel)))
+	if err != nil {
+		writeField(h, "missing", rel)
+		return
+	}
+	writeField(h, "stat", fmt.Sprintf("%s %d %d", rel, fi.Size(), fi.ModTime().UnixNano()))
 }
 
 func writeField(h hash.Hash, k, v string) {

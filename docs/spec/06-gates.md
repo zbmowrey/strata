@@ -186,7 +186,7 @@ The built-in `suppressions` gate rejects bare suppressions, suppressions without
 ## 8. Performance and caching
 
 - Edit-stage gates must keep their *typical* latency under 2 s; gates with no fast mode are stage-restricted (`stages` without `edit`).
-- Results cache: `(gate, tool version, config hash, target content hash)` → findings, stored in `.strata/cache/gates/`. The tool version is approximated by the resolved binary's path, size and mtime (no extra `--version` process per run); the config hash covers the gate definition, the expanded argv and `config_files`; repo-scope gates hash every file in the repository. Fix-mode runs are never cached. Unchanged inputs skip re-running (big win for Stop stage after edit stage already ran).
+- Results cache: `(gate, tool version, config hash, target content hash)` → findings, stored in `.strata/cache/gates/`. The tool version is approximated by the resolved binary's path, size and mtime (no extra `--version` process per run); the config hash covers the gate definition, the expanded argv and `config_files`; repo-scope gates key every file their tool can read: tracked and untracked-not-ignored files by content, gitignored files (found by walking the working tree, `.git/` skipped) by path, size and mtime. Strata's own derived data (`.strata/cache/`, `.strata/telemetry/`, `.strata/index.db*`) is left out of the key, and repo-scope gates drop findings under those paths, so a strata write never invalidates a result. Fix-mode runs are never cached. Unchanged inputs skip re-running (big win for Stop stage after edit stage already ran).
 - `strata check --changed|--staged|--all|<paths>` is the manual entry point and is exactly what hooks call.
 
 ## 9. Engine repo gates

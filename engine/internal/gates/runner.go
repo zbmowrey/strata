@@ -175,6 +175,9 @@ func (r *Runner) runGate(ctx context.Context, g *Gate, req Request) GateResult {
 	} else {
 		res.Status, fs = r.executeIn(ctx, g, req, files)
 	}
+	if g.Scope == ScopeRepo {
+		fs = slices.DeleteFunc(fs, func(f finding.Finding) bool { return isDerived(f.File) })
+	}
 	for i := range fs {
 		fs[i].Gate = g.ID
 		if fs[i].Docs == "" && g.Docs != "" {

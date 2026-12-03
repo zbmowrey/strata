@@ -6,6 +6,22 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Repo-scope gates no longer replay stale cached results when a gitignored file changes.**
+  The cache key hashed only git's file list (tracked plus untracked-not-ignored), but a tool
+  that walks the tree (`gitleaks dir .`) also reads ignored files. Moving a gitignored `.env`
+  out of the repo kept replaying its 16 secrets findings until `--no-cache`; worse, adding a
+  secret to an ignored file would not invalidate a clean cached pass. The key now also covers
+  every ignored file the gate matches, found by walking the working tree (skipping `.git/`),
+  keyed by path, size and mtime so large ignored trees (`.venv`, `node_modules`) stay cheap.
+- **The secrets gate no longer flags strata's own derived data.** Shard-id sequences in
+  `.strata/telemetry/*.jsonl` tripped `generic-api-key`. Repo-scope gates now drop findings
+  under `.strata/cache/`, `.strata/telemetry/` and `.strata/index.db*`, and leave those paths
+  out of the cache key (telemetry is rewritten by every strata command, the gate run included,
+  so keying on it would defeat the cache). User files such as `.env` and `knowledge/_private/`
+  are still scanned.
+
 ## [0.1.21] - 2026-12-01
 
 ### Changed

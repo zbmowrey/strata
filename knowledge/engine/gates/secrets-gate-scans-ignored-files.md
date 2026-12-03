@@ -7,7 +7,7 @@ tags: [engine, gates, gitleaks, secrets]
 status: active
 trust: observed
 created: 2026-11-28
-updated: 2026-11-28
+updated: 2026-12-02
 sources:
   - { kind: session, ref: "a097b4df-26bb-4df3-b101-cb4e18673675", at: 2026-11-15 }
   - { kind: file, ref: "engine/internal/scaffold/templates/gates/security.toml", at: 2026-11-28 }
@@ -25,5 +25,9 @@ tree and ignores `.gitignore`.
 - Now: commit from a clean worktree, or allowlist the paths in `.gitleaks.toml`.
 - Engine: scan only `git ls-files -co --exclude-standard`, or generate the allowlist from
   `.gitignore`.
+- Engine (v0.1.22): the results-cache key of repo-scope gates now covers ignored files too (a
+  stale cached secrets result replayed findings for a removed `.env` in know, 2026-12-02), and
+  findings under strata's derived data (`.strata/cache/`, `.strata/telemetry/`,
+  `.strata/index.db*`) are dropped.
 
 See also [[gitleaks-report-path-dash]].

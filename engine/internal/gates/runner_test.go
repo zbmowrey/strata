@@ -226,6 +226,62 @@ config_files = ["rules/"]
 	}
 }
 
+// A repo-scope tool that walks the working tree reads gitignored files, so
+// they must key the cache; strata's own cache and telemetry writes must not.
+func TestCacheRepoScopeIgnoredFiles(t *testing.T) {
+	t.Parallel()
+	inst, dir := repo(t, map[string]string{"a.txt": "ok\n"})
+	bad, counter := countingGrep(t, "BAD")
+	cfg := cfgOf(t, `
+[[gate]]
+id = "bad"
+scope = "repo"
+cmd = ["`+bad+`", "-r", "{targets}"]
+parser = "lines"
+`)
+	r := &Runner{Inst: inst, Cfg: cfg}
+	run := func() *Report {
+		t.Helper()
+		rep, err := r.Run(context.Background(), Request{Stage: StageStop, Files: []string{"a.txt"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rep
+	}
+	expect := func(n int, why string) {
+		t.Helper()
+		if got := runs(t, counter); got != n {
+			t.Fatalf("%s: runs=%d want %d", why, got, n)
+		}
+	}
+	run()
+	run()
+	expect(1, "unchanged tree (after the gate wrote its own cache entry) missed the cache")
+	testutil.WriteFile(t, dir, "ignored.txt", "BAD\n")
+	if rep := run(); len(rep.Blocking) != 1 {
+		t.Fatalf("finding in an added ignored file: %+v", rep.Blocking)
+	}
+	expect(2, "an added ignored file did not invalidate the cache")
+	testutil.WriteFile(t, dir, "ignored.txt", "BAD\nBAD\n")
+	run()
+	expect(3, "a changed ignored file did not invalidate the cache")
+	if err := os.Remove(filepath.Join(dir, "ignored.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if rep := run(); len(rep.Blocking) != 0 {
+		t.Fatalf("stale finding replayed after the ignored file was removed: %+v", rep.Blocking)
+	}
+	// Removal restores the first run's tree, so its clean cached result is the right answer.
+	expect(3, "the original tree did not hit its cached result")
+	testutil.WriteFile(t, dir, ".strata/cache/other/x.json", "BAD\n")
+	testutil.WriteFile(t, dir, ".strata/telemetry/2026-12.jsonl", `{"ids":["BAD"]}`+"\n")
+	testutil.WriteFile(t, dir, ".strata/index.db", "BAD\n")
+	if rep := run(); len(rep.Blocking) != 0 {
+		t.Fatalf("findings in strata's derived data: %+v", rep.Blocking)
+	}
+	expect(3, "a write to strata's derived data invalidated the cache")
+}
+
 func TestBaselineRatchet(t *testing.T) {
 	t.Parallel()
 	inst, dir := repo(t, map[string]string{"a.go": "package a\n\nfunc F() {\n\tBAD one\n\tBAD two\n}\n"})
