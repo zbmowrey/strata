@@ -114,6 +114,7 @@ type gitSnapshot struct {
 	once  sync.Once
 	files []string
 	set   map[string]bool
+	err   error // git could not list the files: no repo-scope cache key this Run
 }
 
 type walkSnapshot struct {
@@ -122,6 +123,7 @@ type walkSnapshot struct {
 	trackedDigest string     // hash of tracked contents, for the cache key
 	ignored       []diskFile // files under the workdir that git does not list
 	digest        string     // hash of ignored (path, size, mtime), for the cache key
+	err           error      // the git listing failed: the snapshot is incomplete
 }
 
 func (t *treeCache) reset() {
@@ -139,7 +141,7 @@ func (r *Runner) gitFiles(ctx context.Context) *gitSnapshot {
 	s := r.tree.git
 	r.tree.mu.Unlock()
 	s.once.Do(func() {
-		s.files, _ = Files(ctx, r.Inst.Root, SelectAll, nil)
+		s.files, s.err = Files(ctx, r.Inst.Root, SelectAll, nil)
 		s.set = make(map[string]bool, len(s.files))
 		for _, f := range s.files {
 			s.set[f] = true
@@ -165,6 +167,12 @@ func (r *Runner) workdirFiles(ctx context.Context, workdir string) *walkSnapshot
 	r.tree.mu.Unlock()
 	s.once.Do(func() {
 		git := r.gitFiles(ctx)
+		if git.err != nil {
+			// Without git's list every file would look ignored and tracked
+			// content would be keyed by size and mtime only: fail closed.
+			s.err = git.err
+			return
+		}
 		der := derivedFor(r.Inst.Config.Paths)
 		th := sha256.New()
 		for _, f := range git.files { // sorted
@@ -289,8 +297,10 @@ func readDir(root, dir string, der derived) (files []diskFile, dirs []string) {
 // (the tool must be configured not to read the latter). Files outside the
 // workdir are not keyed: a tool that reads above its workdir must list
 // those files in config_files. Symlinks are neither followed nor keyed.
-// Both lists and their digests are computed once per workdir per Run and
-// shared by every repo-scope gate. A same-size rewrite of an ignored file
+// Both lists and their digests are computed once per workdir per Run (at
+// its start, and again after a fix gate) and shared by every repo-scope
+// gate. If git cannot list the files, the snapshot carries the error and
+// the gate runs uncached (a miss, never a stale hit). A same-size rewrite of an ignored file
 // that also keeps its mtime (cp -p, touch -r, rsync -t) is not seen: a
 // documented trade-off for the walk's cost.
 func (r *Runner) repoContent(ctx context.Context, g *Gate) *walkSnapshot {

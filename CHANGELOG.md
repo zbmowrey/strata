@@ -33,13 +33,25 @@ Claude Code plugin are versioned together.
   `worktrees/`, `scripts/.venv/` and `scripts/**/target/`), so repo-scope tools must not read it
   either. `strata init` and `strata upgrade` now keep a managed `# >>> strata:derived` block in
   `.gitleaks.toml` (created, extending gitleaks' default rules, when missing) with one
-  `[[allowlists]]` entry for exactly those paths, whenever `.strata/gates.toml` runs gitleaks.
-  **Existing instances:** run `strata upgrade`. If your secrets gate passes gitleaks a different
-  `--config`, copy the block into that file; any other repo-scope tool that walks the tree must
+  `[[allowlists]]` entry for exactly those paths, in the config file of every repo-scope gate
+  in `.strata/gates.toml` that runs gitleaks (the file its `--config`/`-c` names, else
+  `.gitleaks.toml`; a config outside the repository is reported, not edited). The regexes
+  assume the gate scans `.` from the repository root; a gitleaks gate with an absolute
+  `repo_target` or a non-empty `workdir` is not covered.
+  **Existing instances:** run `strata upgrade`. **A legacy top-level `[allowlist]` table is
+  migrated to `[[allowlists]]`** (same keys, with a comment marking the migration) before the
+  block is added, because gitleaks 8.25+ refuses a config that has both (`[allowlist] is
+  deprecated, it cannot be used alongside [[allowlists]]`) and the secrets gate would stop
+  scanning. An `[allowlist]` that cannot be migrated safely (unknown keys, dotted or inline
+  keys, a file that does not parse) is left untouched and `strata upgrade` prints a warning:
+  convert it by hand, then upgrade again. Any other repo-scope tool that walks the tree must
   likewise be configured to skip those paths. The engine never removes a tool's findings for
   being in derived data. User files such as `.env` and `knowledge/_private/` are still scanned.
   A git-listed directory (a submodule's gitlink) is no longer content-hashed in the key; the
   walk keys its files.
+- **Repo-scope gates run uncached when git cannot list the files**, instead of keying a
+  partial snapshot (every file treated as ignored). `workdir = "./sub"` (or `"sub/"`) is now
+  cleaned to `sub`, so its git-listed files are matched and content-hashed.
 
 ## [0.1.21] - 2026-12-01
 

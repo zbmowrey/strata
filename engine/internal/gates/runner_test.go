@@ -533,6 +533,60 @@ func TestRepoContentTrackedDigest(t *testing.T) {
 	}
 }
 
+// TestWorkdirCleaned: workdir = "./sub/" is the same directory as "sub",
+// so the gate matches sub's files and the repo-scope key content-hashes
+// the files git lists there (not size and mtime as if they were ignored).
+func TestWorkdirCleaned(t *testing.T) {
+	t.Parallel()
+	inst, _ := repo(t, map[string]string{"sub/a.txt": "ok\n", "b.txt": "ok\n"})
+	for _, w := range []string{"./sub", "./sub/", "sub/./", "sub//"} {
+		cfg := cfgOf(t, "[[gate]]\nid = \"g\"\nscope = \"repo\"\ncmd = [\"true\"]\nworkdir = \""+w+"\"\n")
+		g := &cfg.Gates[0]
+		if g.Workdir != "sub" || !g.Matches("sub/a.txt") {
+			t.Fatalf("workdir %q -> %q", w, g.Workdir)
+		}
+		s := (&Runner{Inst: inst}).repoContent(context.Background(), g)
+		if !slices.Equal(s.tracked, []string{"sub/a.txt"}) || len(s.ignored) != 0 {
+			t.Fatalf("workdir %q: tracked=%v ignored=%+v", w, s.tracked, s.ignored)
+		}
+	}
+}
+
+// TestRepoScopeGitFailureSkipsCache: when git cannot list the files, the
+// snapshot would key tracked content by size and mtime only, so the gate
+// runs uncached every time (fail closed to a miss) instead of degrading.
+func TestRepoScopeGitFailureSkipsCache(t *testing.T) {
+	t.Parallel()
+	inst, dir := repo(t, map[string]string{"a.txt": "ok\n"})
+	if err := os.RemoveAll(filepath.Join(dir, ".git")); err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteFile(t, dir, ".git", "gitdir: "+filepath.Join(dir, "missing")+"\n")
+	bad, counter := countingGrep(t, "BAD")
+	cfg := cfgOf(t, `
+[[gate]]
+id = "bad"
+scope = "repo"
+cmd = ["`+bad+`", "-r", "--exclude-dir=.strata", "{targets}"]
+parser = "lines"
+`)
+	r := &Runner{Inst: inst, Cfg: cfg}
+	if s := r.repoContent(context.Background(), &cfg.Gates[0]); s.err == nil {
+		t.Fatal("a failed git listing left no error on the snapshot")
+	}
+	for range 2 {
+		if _, err := r.Run(context.Background(), Request{Stage: StageStop, Files: []string{"a.txt"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := runs(t, counter); got != 2 {
+		t.Fatalf("runs=%d want 2: a failed git listing must not cache", got)
+	}
+	if entries, _ := os.ReadDir(filepath.Join(dir, filepath.FromSlash(CacheDir))); len(entries) != 0 {
+		t.Fatalf("cached a result keyed without git: %d entries", len(entries))
+	}
+}
+
 func TestDerived(t *testing.T) {
 	t.Parallel()
 	d := derivedFor(config.Default().Paths)

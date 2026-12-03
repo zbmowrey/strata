@@ -79,10 +79,15 @@ const GitleaksHeader = "[extend]\nuseDefault = true\n\n"
 // GitleaksAllowlist renders the managed .gitleaks.toml block: one
 // [[allowlists]] entry whose paths are DerivedPaths as regexes anchored at
 // the scan target (gitleaks dir . reports paths relative to it). User files
-// such as .env and <knowledge>/_private/ are never on it.
+// such as .env and <knowledge>/_private/ are never on it. The regexes
+// assume the gate scans "." from the repository root: a gitleaks gate with
+// an absolute repo_target or a non-empty workdir reports other paths, which
+// the block does not cover (docs/spec/06-gates.md §8).
 func GitleaksAllowlist(p config.Paths) string {
 	dirs, files := DerivedPaths(p)
 	var b strings.Builder
+	b.WriteString("# Paths are relative to the repository root: this assumes the gate runs `gitleaks dir .`\n")
+	b.WriteString("# from there (an absolute repo_target or a non-empty workdir is not covered).\n")
 	b.WriteString("[[allowlists]]\n")
 	b.WriteString("description = \"strata's derived data (the strata:local .gitignore block, user-owned paths left out), which repo-scope cache keys skip\"\n")
 	b.WriteString("paths = [\n")

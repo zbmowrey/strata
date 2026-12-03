@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -94,13 +95,13 @@ func (g *Gate) IsBlocking() bool { return g.Blocking == nil || *g.Blocking }
 func (g *Gate) InStage(stage string) bool { return slices.Contains(g.Stages, stage) }
 
 // Matches reports whether a repo-relative slash path is in the gate's scope.
-func (g *Gate) Matches(path string) bool {
-	if g.Workdir != "" && !strings.HasPrefix(path, g.Workdir+"/") {
+func (g *Gate) Matches(rel string) bool {
+	if g.Workdir != "" && !strings.HasPrefix(rel, g.Workdir+"/") {
 		return false
 	}
 	in := len(g.AppliesTo) == 0
 	for _, p := range g.AppliesTo {
-		if ok, _ := doublestar.Match(p, path); ok {
+		if ok, _ := doublestar.Match(p, rel); ok {
 			in = true
 			break
 		}
@@ -109,7 +110,7 @@ func (g *Gate) Matches(path string) bool {
 		return false
 	}
 	for _, p := range g.Exclude {
-		if ok, _ := doublestar.Match(p, path); ok {
+		if ok, _ := doublestar.Match(p, rel); ok {
 			return false
 		}
 	}
@@ -185,7 +186,9 @@ func (g *Gate) defaults() {
 	if len(g.Stages) == 0 {
 		g.Stages = []string{StageStop, StageCommit, StageCI}
 	}
-	g.Workdir = strings.Trim(filepath.ToSlash(g.Workdir), "/")
+	// Clean so "./sub" and "sub/" match git's "sub/..." paths (Matches and
+	// the repo-scope cache key compare by prefix).
+	g.Workdir = strings.Trim(path.Clean(filepath.ToSlash(g.Workdir)), "/")
 	if g.Workdir == "." {
 		g.Workdir = ""
 	}

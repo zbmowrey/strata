@@ -23,6 +23,8 @@ const CacheDir = ".strata/cache/gates"
 // cacheKey hashes (gate config, argv, tool identity, config files, target
 // contents). The tool's identity is its resolved path, size and mtime —
 // a cheap stand-in for its version that changes whenever it is upgraded.
+// It returns "" (do not cache) when a repo-scope gate's tree snapshot is
+// incomplete because git could not list the files.
 func (r *Runner) cacheKey(ctx context.Context, g *Gate, argv, files []string) string {
 	h := sha256.New()
 	gj, _ := json.Marshal(g)
@@ -38,6 +40,9 @@ func (r *Runner) cacheKey(ctx context.Context, g *Gate, argv, files []string) st
 	}
 	if g.Scope == ScopeRepo {
 		tree := r.repoContent(ctx, g)
+		if tree.err != nil {
+			return ""
+		}
 		writeField(h, "tracked", tree.trackedDigest)
 		writeField(h, "ignored", tree.digest)
 	} else {
