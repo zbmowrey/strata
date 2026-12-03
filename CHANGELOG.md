@@ -9,24 +9,31 @@ Claude Code plugin are versioned together.
 ### Fixed
 
 - **Repo-scope gates no longer replay stale cached results when a gitignored file changes.**
-  The cache key hashed only git's file list (tracked plus untracked-not-ignored), but a tool
-  that walks the tree (`gitleaks dir .`) also reads ignored files. Moving a gitignored `.env`
+  The cache key hashed only the files of git's list (tracked plus untracked-not-ignored) that
+  the gate's `applies_to`/`exclude` matched, but a tool that walks the tree (`gitleaks dir .`)
+  also reads ignored files and files the gate does not match. Moving a gitignored `.env`
   out of the repo kept replaying its 16 secrets findings until `--no-cache`; worse, adding a
-  secret to an ignored file would not invalidate a clean cached pass. The key now also covers
-  every other regular file under the gate's `workdir`, found by walking the working tree and
+  secret to an ignored file would not invalidate a clean cached pass. The key now content-hashes
+  every git-listed file under the gate's `workdir` whatever `applies_to`/`exclude` say (an
+  edit to an excluded, tracked `vendor/v.txt` now invalidates the result), and also covers
+  every other regular file there, found by walking the working tree and
   keyed by path, size and mtime so large ignored trees (`.venv`, `node_modules`) stay cheap.
-  The walk ignores the gate's `applies_to`/`exclude`, because the tool reads those files
-  anyway and reports what it finds there; it skips only `.git/` and strata's derived data. It
-  runs at most once per workdir per check run, is shared by every repo-scope gate, and reads
-  directories with `getattrlistbulk` on macOS (about 0.4 s for a 225k-file tree).
+  Neither list honours `applies_to`/`exclude`, because the tool reads those files anyway and
+  reports what it finds there; only `.git/` and strata's derived data are skipped. Symlinks
+  are neither walked nor keyed. The snapshot (each git-listed file read once, plus the walk)
+  is taken at most once per workdir per check run and shared by every repo-scope gate; the
+  walk reads directories with `getattrlistbulk` on macOS. Measured key cost per check run:
+  about 40 ms on a 912-file repo with ~1k ignored files, about 0.5 s on a 775-file repo with
+  224k ignored files (node_modules), of which the walk is ~0.34 s and hashing ~16 ms.
 - **The secrets gate no longer flags strata's own derived data.** Shard-id sequences in
   `.strata/telemetry/*.jsonl` tripped `generic-api-key`. Repo-scope gates now drop findings
   under every path of the generated `strata:local` `.gitignore` block except
   `knowledge/_private/` (`.strata/index.db*`, `index.lock`, `knowledge.lock`, `garden.lock`,
   `garden.lock.mu`, `telemetry/`, `session/`, `cache/`, `bin/`, `cargo-target/`, `garden/`,
   `worktrees/`, `scripts/.venv/` and `scripts/**/target/`) and leave those paths out of the
-  cache key. A tool that exited non-zero never becomes a pass through this drop: if all its
-  findings were in derived data, the gate fails with a `tool-failed` finding (not cached).
+  cache key. A tool that exited non-zero never becomes a pass through this drop: if any finding
+  was dropped and none of the rest blocks, the gate fails with a `tool-failed` finding (not
+  cached). Relative finding paths are matched against derived data from the gate's workdir.
   User files such as `.env` and `knowledge/_private/` are still scanned.
 
 ## [0.1.21] - 2026-12-01

@@ -405,6 +405,9 @@ func TestRepoScopeDerivedFindings(t *testing.T) {
 		{"derived only, exit 1", ".strata/telemetry/2026-12.jsonl:1: BAD", 1, StatusError, ruleCrashed, ""},
 		{"derived only, exit 0", ".strata/telemetry/2026-12.jsonl:1: BAD", 0, StatusPass, "", ""},
 		{"derived and real, exit 1", ".strata/telemetry/2026-12.jsonl:1: BAD\nscripts/x/target/y:1: BAD\na.txt:1: BAD", 1, StatusFail, "", "a.txt"},
+		// The dropped error was the failure; the info finding left over must
+		// not let the gate pass.
+		{"derived error and non-blocking elsewhere, exit 1", ".strata/telemetry/2026-12.jsonl:1: error: BAD\na.txt:1: info: style", 1, StatusError, ruleCrashed, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -433,13 +436,92 @@ parser = "lines"
 					t.Fatalf("status=%s want %s (%+v)", res.Status, tc.status, res.Findings)
 				}
 				switch {
-				case tc.rule != "" && (len(res.Findings) != 1 || res.Findings[0].Rule != tc.rule):
-					t.Fatalf("want one %s finding: %+v", tc.rule, res.Findings)
+				case tc.rule != "" && (res.Blocking != 1 || !slices.ContainsFunc(res.Findings, func(f findingT) bool { return f.Rule == tc.rule })):
+					t.Fatalf("want one blocking %s finding: %+v", tc.rule, res.Findings)
+				case slices.ContainsFunc(res.Findings, func(f findingT) bool { return strings.HasPrefix(f.File, ".strata/") }):
+					t.Fatalf("finding in derived data kept: %+v", res.Findings)
 				case tc.file != "" && (len(res.Findings) != 1 || res.Findings[0].File != tc.file):
 					t.Fatalf("want one finding in %s: %+v", tc.file, res.Findings)
 				case tc.rule == "" && tc.file == "" && len(res.Findings) != 0:
 					t.Fatalf("want no findings: %+v", res.Findings)
 				}
+			}
+		})
+	}
+}
+
+// TestRepoScopeDerivedRelativeToWorkdir: a relative path a tool reports is
+// relative to the gate's workdir, so <workdir>/.strata/cache/x is a user
+// file and its finding stands, even though the root has .strata/cache/x.
+func TestRepoScopeDerivedRelativeToWorkdir(t *testing.T) {
+	t.Parallel()
+	inst, dir := repo(t, map[string]string{"sub/a.txt": "ok\n"})
+	testutil.WriteFile(t, dir, ".strata/cache/x", "x\n")
+	testutil.WriteFile(t, dir, "sub/.strata/cache/x", "BAD\n")
+	bin := tool(t, "t", "printf '%s\\n' '.strata/cache/x:1: BAD'\nexit 1")
+	cfg := cfgOf(t, `
+[[gate]]
+id = "g"
+scope = "repo"
+workdir = "sub"
+cmd = ["`+bin+`"]
+parser = "lines"
+`)
+	r := &Runner{Inst: inst, Cfg: cfg, NoCache: true}
+	rep, err := r.Run(context.Background(), Request{Stage: StageStop, Files: []string{"sub/a.txt"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st := rep.Gates[0].Status; st != StatusFail || len(rep.Blocking) != 1 || rep.Blocking[0].Rule == ruleCrashed {
+		t.Fatalf("status=%s blocking=%+v: a user file under the workdir was taken for derived data", st, rep.Blocking)
+	}
+}
+
+// TestCacheRepoScopeUnmatchedGitFiles: the tool reads every git-listed file
+// in its workdir, so files applies_to or exclude leave out still key the
+// result: editing one must re-run the tool, never replay a cached pass.
+func TestCacheRepoScopeUnmatchedGitFiles(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, filter, req, edit string
+	}{
+		{"excluded tracked file", `exclude = ["vendor/**"]`, "a.txt", "vendor/v.txt"},
+		{"file outside applies_to", `applies_to = ["**/*.go"]`, "main.go", "a.txt"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			inst, dir := repo(t, map[string]string{"a.txt": "ok\n", "main.go": "package main\n", "vendor/v.txt": "ok\n"})
+			bad, counter := countingGrep(t, "BAD")
+			cfg := cfgOf(t, `
+[[gate]]
+id = "bad"
+scope = "repo"
+cmd = ["`+bad+`", "-r", "{targets}"]
+parser = "lines"
+`+tc.filter+`
+`)
+			run := func() *Report {
+				t.Helper()
+				r := &Runner{Inst: inst, Cfg: cfg}
+				rep, err := r.Run(context.Background(), Request{Stage: StageStop, Files: []string{tc.req}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return rep
+			}
+			if rep := run(); len(rep.Blocking) != 0 {
+				t.Fatalf("clean tree has findings: %+v", rep.Blocking)
+			}
+			if rep := run(); rep.Gates[0].Status != StatusCached {
+				t.Fatalf("unchanged tree: status %s, want cached", rep.Gates[0].Status)
+			}
+			testutil.WriteFile(t, dir, tc.edit, "BAD\n")
+			rep := run()
+			if got := runs(t, counter); got != 2 {
+				t.Fatalf("runs=%d want 2: an edit to %s replayed the cached pass", got, tc.edit)
+			}
+			if len(rep.Blocking) != 1 || rep.Blocking[0].File != tc.edit {
+				t.Fatalf("finding the tool reported in %s: %+v", tc.edit, rep.Blocking)
 			}
 		})
 	}
@@ -457,7 +539,8 @@ func TestRepoContent(t *testing.T) {
 	testutil.WriteFile(t, dir, ".strata/telemetry/t.jsonl", "x\n")
 	g := &Gate{ID: "g", Scope: ScopeRepo, Workdir: "sub", Exclude: []string{"**/node_modules/**"}}
 	r := &Runner{Inst: inst}
-	tracked, ignored := r.repoContent(context.Background(), g)
+	ignored := r.repoContent(context.Background(), g)
+	tracked := ignored.tracked
 	var rels []string
 	for _, f := range ignored.ignored {
 		rels = append(rels, f.rel)
@@ -465,7 +548,7 @@ func TestRepoContent(t *testing.T) {
 	if !slices.Equal(tracked, []string{"sub/a.txt"}) || !slices.Equal(rels, []string{"sub/ignored.txt", "sub/node_modules/p/x.txt"}) {
 		t.Fatalf("tracked=%v ignored=%v", tracked, rels)
 	}
-	_, all := r.repoContent(context.Background(), &Gate{ID: "h", Scope: ScopeRepo})
+	all := r.repoContent(context.Background(), &Gate{ID: "h", Scope: ScopeRepo})
 	for _, f := range all.ignored {
 		if strings.HasPrefix(f.rel, ".strata/") || strings.HasPrefix(f.rel, ".git/") {
 			t.Errorf("walk keyed %s", f.rel)
@@ -473,11 +556,11 @@ func TestRepoContent(t *testing.T) {
 	}
 	// The walk is shared: a file added mid-Run is not seen until reset.
 	testutil.WriteFile(t, dir, "sub/node_modules/late.txt", "x\n")
-	if _, again := r.repoContent(context.Background(), g); again != ignored {
+	if again := r.repoContent(context.Background(), g); again != ignored {
 		t.Fatal("walk ran twice in one Run")
 	}
 	r.tree.reset()
-	if _, again := r.repoContent(context.Background(), g); len(again.ignored) != len(ignored.ignored)+1 || again.digest == ignored.digest {
+	if again := r.repoContent(context.Background(), g); len(again.ignored) != len(ignored.ignored)+1 || again.digest == ignored.digest {
 		t.Fatalf("reset did not re-walk: %d files", len(again.ignored))
 	}
 }

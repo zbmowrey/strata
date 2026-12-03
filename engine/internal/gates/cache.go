@@ -37,11 +37,9 @@ func (r *Runner) cacheKey(ctx context.Context, g *Gate, argv, files []string) st
 		hashFile(h, r.Inst.Root, c)
 	}
 	if g.Scope == ScopeRepo {
-		tracked, ignored := r.repoContent(ctx, g)
-		for _, f := range tracked {
-			hashFile(h, r.Inst.Root, f)
-		}
-		writeField(h, "ignored", ignored.digest)
+		tree := r.repoContent(ctx, g)
+		writeField(h, "tracked", tree.trackedDigest)
+		writeField(h, "ignored", tree.digest)
 	} else {
 		for _, f := range r.contentSet(g, files) {
 			hashFile(h, r.Inst.Root, f)

@@ -112,14 +112,26 @@ func (d derived) has(rel string) bool {
 func hasMeta(p string) bool { return strings.ContainsAny(p, "*?[{") }
 
 // dropDerived removes findings in strata's derived data from a repo-scope
-// tool's output and reports how many it removed.
+// tool's output and reports how many it removed. A relative path is the
+// tool's, so it resolves against the gate's workdir (where the tool ran),
+// never the repository root: <workdir>/.strata/cache/x is a user file even
+// when the root also has .strata/cache/x.
 func (r *Runner) dropDerived(g *Gate, fs []finding.Finding) ([]finding.Finding, int) {
 	der := r.derived()
 	n := len(fs)
 	fs = slices.DeleteFunc(fs, func(f finding.Finding) bool {
-		return f.File != "" && der.has(r.normalize(g, f.File))
+		return f.File != "" && der.has(r.workdirRel(g, f.File))
 	})
 	return fs, n - len(fs)
+}
+
+// workdirRel makes a tool-reported path repo-relative, resolving a relative
+// path against the gate's workdir.
+func (r *Runner) workdirRel(g *Gate, p string) string {
+	if filepath.IsAbs(filepath.FromSlash(p)) {
+		return r.normalize(g, p)
+	}
+	return path.Join(g.Workdir, filepath.ToSlash(p))
 }
 
 // diskFile is a file on disk keyed by path, size and mtime.
@@ -146,9 +158,11 @@ type gitSnapshot struct {
 }
 
 type walkSnapshot struct {
-	once    sync.Once
-	ignored []diskFile // files under the workdir that git does not list
-	digest  string     // hash of ignored (path, size, mtime), for the cache key
+	once          sync.Once
+	tracked       []string   // files under the workdir that git lists, derived data skipped
+	trackedDigest string     // hash of tracked contents, for the cache key
+	ignored       []diskFile // files under the workdir that git does not list
+	digest        string     // hash of ignored (path, size, mtime), for the cache key
 }
 
 func (t *treeCache) reset() {
@@ -175,9 +189,11 @@ func (r *Runner) gitFiles(ctx context.Context) *gitSnapshot {
 	return s
 }
 
-// ignoredFiles walks workdir once per Run and returns the regular files git
-// does not list (skipping .git and strata's derived data) and their digest.
-func (r *Runner) ignoredFiles(ctx context.Context, workdir string) *walkSnapshot {
+// workdirFiles snapshots workdir once per Run: the files git lists there and
+// their content digest, then a walk for the regular files git does not list
+// (skipping .git and strata's derived data) and their digest. Every
+// repo-scope gate with that workdir shares it, so each file is read once.
+func (r *Runner) workdirFiles(ctx context.Context, workdir string) *walkSnapshot {
 	r.tree.mu.Lock()
 	if r.tree.walks == nil {
 		r.tree.walks = map[string]*walkSnapshot{}
@@ -190,6 +206,15 @@ func (r *Runner) ignoredFiles(ctx context.Context, workdir string) *walkSnapshot
 	r.tree.mu.Unlock()
 	s.once.Do(func() {
 		git := r.gitFiles(ctx)
+		der := r.derived()
+		th := sha256.New()
+		for _, f := range git.files { // sorted
+			if (workdir == "" || strings.HasPrefix(f, workdir+"/")) && !der.has(f) {
+				s.tracked = append(s.tracked, f)
+				hashFile(th, r.Inst.Root, f)
+			}
+		}
+		s.trackedDigest = hex.EncodeToString(th.Sum(nil))
 		h := sha256.New()
 		for _, f := range walkTree(r.Inst.Root, workdir, r.derived()) {
 			if !git.set[f.rel] {
@@ -275,25 +300,19 @@ func readDir(root, dir string, der derived) (files []diskFile, dirs []string) {
 }
 
 // repoContent lists every file a repo-scope gate's tool may read, split by
-// how the cache key covers it. tracked: git's files (tracked or
-// untracked-not-ignored) that the gate matches, content-hashed as before.
-// ignored: every other regular file under the gate's workdir, keyed by
-// path, size and mtime (cheap enough for large ignored trees such as .venv
-// and node_modules). The tool runs in its workdir and reads everything
-// there, so the walk deliberately ignores applies_to and exclude: an
-// excluded, gitignored node_modules/ still keys the result, because the tool
-// still reports what it finds there. Only .git/ and strata's derived data
-// are skipped. The walk, and the digest of its ignored files, are computed
-// once per workdir per Run and shared by every repo-scope gate. A same-size
-// rewrite of an ignored file that also keeps its mtime (cp -p, touch -r,
-// rsync -t) is not seen: a documented trade-off for the walk's cost.
-func (r *Runner) repoContent(ctx context.Context, g *Gate) (tracked []string, ignored *walkSnapshot) {
-	der := r.derived()
-	for _, f := range g.Select(r.gitFiles(ctx).files) {
-		if !der.has(f) {
-			tracked = append(tracked, f)
-		}
-	}
-	slices.Sort(tracked)
-	return tracked, r.ignoredFiles(ctx, g.Workdir)
+// how the cache key covers it. tracked: every file git lists (tracked or
+// untracked-not-ignored) under the gate's workdir, content-hashed. ignored:
+// every other regular file under the workdir, keyed by path, size and mtime
+// (cheap enough for large ignored trees such as .venv and node_modules).
+// The tool runs in its workdir and reads everything there, so neither list
+// honours applies_to or exclude: those choose when the gate runs, not what
+// the tool reads. An excluded vendor/ or a .txt file next to a gate that
+// applies to **/*.go still keys the result, because the tool still reports
+// what it finds there. Only .git/ and strata's derived data are skipped.
+// Symlinks are neither followed nor keyed. Both lists and their digests are
+// computed once per workdir per Run and shared by every repo-scope gate. A same-size rewrite of an ignored file that also keeps
+// its mtime (cp -p, touch -r, rsync -t) is not seen: a documented trade-off
+// for the walk's cost.
+func (r *Runner) repoContent(ctx context.Context, g *Gate) *walkSnapshot {
+	return r.workdirFiles(ctx, g.Workdir)
 }
