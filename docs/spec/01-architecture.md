@@ -72,6 +72,7 @@ All paths are configurable in `.strata/config.toml`; these are defaults.
 ```
 <repo>/
 ├── CLAUDE.md                     # user content + <!-- strata:begin --> managed block <!-- strata:end -->
+├── .gitleaks.toml                # user content + # >>> strata:derived managed allowlist (06 §8)
 ├── knowledge/                    # Obsidian-compatible vault (open this folder or the repo root)
 │   ├── <domain>/<topic>/<id>.md  # shards; filename stem == id (globally unique)
 │   ├── _hubs/hub-<domain>.md     # GENERATED domain maps (hand-written intro above marker preserved)

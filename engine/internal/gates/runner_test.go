@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -230,6 +229,8 @@ config_files = ["rules/"]
 
 // A repo-scope tool that walks the working tree reads gitignored files, so
 // they must key the cache; strata's own cache and telemetry writes must not.
+// The tool is configured not to read strata's derived data (as the managed
+// .gitleaks.toml block does for gitleaks): the engine never drops findings.
 func TestCacheRepoScopeIgnoredFiles(t *testing.T) {
 	t.Parallel()
 	inst, dir := repo(t, map[string]string{"a.txt": "ok\n"})
@@ -238,7 +239,7 @@ func TestCacheRepoScopeIgnoredFiles(t *testing.T) {
 [[gate]]
 id = "bad"
 scope = "repo"
-cmd = ["`+bad+`", "-r", "{targets}"]
+cmd = ["`+bad+`", "-r", "--exclude-dir=.strata", "--exclude-dir=.venv", "--exclude-dir=target", "{targets}"]
 parser = "lines"
 `)
 	r := &Runner{Inst: inst, Cfg: cfg}
@@ -389,91 +390,27 @@ exclude = ["**/node_modules/**"]
 	}
 }
 
-// TestRepoScopeDerivedFindings: findings in strata's derived data are
-// dropped, but a tool that exited non-zero never becomes a pass through the
-// drop: it fails with a tool-failed finding, and that result is not cached.
-func TestRepoScopeDerivedFindings(t *testing.T) {
+// TestRepoScopeKeepsDerivedFindings: the engine never drops a tool's
+// findings for being in strata's derived data; keeping the tool out of it
+// is the tool's config (the managed .gitleaks.toml block).
+func TestRepoScopeKeepsDerivedFindings(t *testing.T) {
 	t.Parallel()
 	inst, _ := repo(t, map[string]string{"a.txt": "ok\n"})
-	for _, tc := range []struct {
-		name, out string
-		exit      int
-		status    string
-		rule      string
-		file      string
-	}{
-		{"derived only, exit 1", ".strata/telemetry/2026-12.jsonl:1: BAD", 1, StatusError, ruleCrashed, ""},
-		{"derived only, exit 0", ".strata/telemetry/2026-12.jsonl:1: BAD", 0, StatusPass, "", ""},
-		{"derived and real, exit 1", ".strata/telemetry/2026-12.jsonl:1: BAD\nscripts/x/target/y:1: BAD\na.txt:1: BAD", 1, StatusFail, "", "a.txt"},
-		// The dropped error was the failure; the info finding left over must
-		// not let the gate pass.
-		{"derived error and non-blocking elsewhere, exit 1", ".strata/telemetry/2026-12.jsonl:1: error: BAD\na.txt:1: info: style", 1, StatusError, ruleCrashed, ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			bin := tool(t, "t", "printf '%s\\n' '"+strings.ReplaceAll(tc.out, "\n", "' '")+"'\nexit "+strconv.Itoa(tc.exit))
-			cfg := cfgOf(t, `
-[[gate]]
-id = "g`+strconv.Itoa(len(tc.name))+`"
-scope = "repo"
-cmd = ["`+bin+`"]
-parser = "lines"
-`)
-			r := &Runner{Inst: inst, Cfg: cfg}
-			for range 2 { // a second run must not replay a cached pass
-				rep, err := r.Run(context.Background(), Request{Stage: StageStop, Files: []string{"a.txt"}})
-				if err != nil {
-					t.Fatal(err)
-				}
-				res := rep.Gates[0]
-				if res.Status == StatusCached {
-					res.Status = StatusPass
-					if len(res.Findings) > 0 {
-						res.Status = StatusFail
-					}
-				}
-				if res.Status != tc.status {
-					t.Fatalf("status=%s want %s (%+v)", res.Status, tc.status, res.Findings)
-				}
-				switch {
-				case tc.rule != "" && (res.Blocking != 1 || !slices.ContainsFunc(res.Findings, func(f findingT) bool { return f.Rule == tc.rule })):
-					t.Fatalf("want one blocking %s finding: %+v", tc.rule, res.Findings)
-				case slices.ContainsFunc(res.Findings, func(f findingT) bool { return strings.HasPrefix(f.File, ".strata/") }):
-					t.Fatalf("finding in derived data kept: %+v", res.Findings)
-				case tc.file != "" && (len(res.Findings) != 1 || res.Findings[0].File != tc.file):
-					t.Fatalf("want one finding in %s: %+v", tc.file, res.Findings)
-				case tc.rule == "" && tc.file == "" && len(res.Findings) != 0:
-					t.Fatalf("want no findings: %+v", res.Findings)
-				}
-			}
-		})
-	}
-}
-
-// TestRepoScopeDerivedRelativeToWorkdir: a relative path a tool reports is
-// relative to the gate's workdir, so <workdir>/.strata/cache/x is a user
-// file and its finding stands, even though the root has .strata/cache/x.
-func TestRepoScopeDerivedRelativeToWorkdir(t *testing.T) {
-	t.Parallel()
-	inst, dir := repo(t, map[string]string{"sub/a.txt": "ok\n"})
-	testutil.WriteFile(t, dir, ".strata/cache/x", "x\n")
-	testutil.WriteFile(t, dir, "sub/.strata/cache/x", "BAD\n")
-	bin := tool(t, "t", "printf '%s\\n' '.strata/cache/x:1: BAD'\nexit 1")
+	bin := tool(t, "t", "printf '%s\\n' '.strata/telemetry/2026-12.jsonl:1: BAD'\nexit 1")
 	cfg := cfgOf(t, `
 [[gate]]
 id = "g"
 scope = "repo"
-workdir = "sub"
 cmd = ["`+bin+`"]
 parser = "lines"
 `)
 	r := &Runner{Inst: inst, Cfg: cfg, NoCache: true}
-	rep, err := r.Run(context.Background(), Request{Stage: StageStop, Files: []string{"sub/a.txt"}})
+	rep, err := r.Run(context.Background(), Request{Stage: StageStop, Files: []string{"a.txt"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st := rep.Gates[0].Status; st != StatusFail || len(rep.Blocking) != 1 || rep.Blocking[0].Rule == ruleCrashed {
-		t.Fatalf("status=%s blocking=%+v: a user file under the workdir was taken for derived data", st, rep.Blocking)
+	if st := rep.Gates[0].Status; st != StatusFail || len(rep.Blocking) != 1 || rep.Blocking[0].File != ".strata/telemetry/2026-12.jsonl" {
+		t.Fatalf("status=%s blocking=%+v", st, rep.Blocking)
 	}
 }
 
@@ -562,6 +499,37 @@ func TestRepoContent(t *testing.T) {
 	r.tree.reset()
 	if again := r.repoContent(context.Background(), g); len(again.ignored) != len(ignored.ignored)+1 || again.digest == ignored.digest {
 		t.Fatalf("reset did not re-walk: %d files", len(again.ignored))
+	}
+}
+
+// TestRepoContentTrackedDigest: the content digest of git-listed files
+// skips strata's derived data even when it is force-tracked, and skips a
+// git-listed directory (a nested repository's gitlink), whose files the
+// walk keys instead.
+func TestRepoContentTrackedDigest(t *testing.T) {
+	t.Parallel()
+	inst, dir := repo(t, map[string]string{"a.txt": "ok\n"})
+	testutil.WriteFile(t, dir, ".strata/telemetry/t.jsonl", "x\n")
+	sh(t, dir, "git", "add", "-f", ".strata/telemetry/t.jsonl")
+	testutil.WriteFile(t, dir, "nested/n.txt", "n\n")
+	sh(t, filepath.Join(dir, "nested"), "git", "init", "-q")
+	sh(t, filepath.Join(dir, "nested"), "git", "add", "-A")
+	sh(t, filepath.Join(dir, "nested"), "git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "n")
+	sh(t, dir, "git", "add", "nested")
+	r := &Runner{Inst: inst}
+	g := &Gate{ID: "g", Scope: ScopeRepo}
+	s := r.repoContent(context.Background(), g)
+	if slices.Contains(s.tracked, ".strata/telemetry/t.jsonl") || slices.Contains(s.tracked, "nested") {
+		t.Fatalf("tracked digest covers derived data or a gitlink: %v", s.tracked)
+	}
+	if !slices.ContainsFunc(s.ignored, func(f diskFile) bool { return f.rel == "nested/n.txt" }) {
+		t.Fatalf("walk did not key the nested repository's files: %+v", s.ignored)
+	}
+	// Rewriting the force-tracked derived file leaves the key unchanged.
+	testutil.WriteFile(t, dir, ".strata/telemetry/t.jsonl", "changed\n")
+	r.tree.reset()
+	if again := r.repoContent(context.Background(), g); again.trackedDigest != s.trackedDigest || again.digest != s.digest {
+		t.Fatal("a write to force-tracked derived data changed the key")
 	}
 }
 

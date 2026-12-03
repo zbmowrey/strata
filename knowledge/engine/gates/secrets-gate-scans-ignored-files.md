@@ -12,6 +12,7 @@ sources:
   - { kind: session, ref: "a097b4df-26bb-4df3-b101-cb4e18673675", at: 2026-11-15 }
   - { kind: file, ref: "engine/internal/scaffold/templates/gates/security.toml", at: 2026-11-28 }
   - { kind: file, ref: ".strata/garden/runs/20261122-1033/salvage-a3.patch", at: 2026-11-28 }
+  - { kind: file, ref: "engine/internal/scaffold/instance.go", at: 2026-12-02 }
 ---
 ## Symptom
 - hockey-pool (2026-11-15): the gate took 3m43s over `.venv` and data dirs and timed out.
@@ -28,12 +29,11 @@ tree and ignores `.gitignore`.
 - Engine (Unreleased): the results-cache key of repo-scope gates now covers every file under the
   gate's workdir, git-listed (by content) and ignored (by path, size, mtime) alike, whatever
   its `applies_to`/`exclude`; symlinks are neither walked nor keyed (a stale cached secrets result
-  replayed findings for a removed `.env` in know, 2026-12-02). Findings under strata's derived
-  data (the `strata:local` `.gitignore` block minus `knowledge/_private/`: `.strata/index.db*`,
-  the locks, `telemetry/`, `session/`, `cache/`, `bin/`, `cargo-target/`, `garden/`,
-  `worktrees/`, `scripts/.venv/`, `scripts/**/target/`) are dropped, but a non-zero exit with a
-  dropped finding and no other blocking finding still fails the gate (`tool-failed`). Relative
-  finding paths resolve against the gate's workdir before that match. Findings are never filtered by
-  `applies_to`/`exclude`. User files such as `.env` and `knowledge/_private/` are still scanned.
+  replayed findings for a removed `.env` in know, 2026-12-02). The key skips strata's derived
+  data (the `strata:local` `.gitignore` block minus `knowledge/_private/`), so the tool must not
+  read it either: `strata init`/`upgrade` keep a managed `# >>> strata:derived` `[[allowlists]]`
+  block in `.gitleaks.toml` for it. The engine itself never drops findings (three review rounds
+  of PR #49 each found a fail-open edge in an engine-side drop, so it was removed). User files
+  such as `.env` and `knowledge/_private/` are still scanned.
 
 See also [[gitleaks-report-path-dash]].

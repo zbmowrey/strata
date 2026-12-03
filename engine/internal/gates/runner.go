@@ -44,9 +44,7 @@ type Runner struct {
 	Ratchet bool // shrink baselines when baselined findings disappear
 	NoCache bool
 
-	derivedOnce sync.Once
-	derivedSet  derived
-	tree        treeCache // per-Run snapshot of the working tree (tree.go)
+	tree treeCache // per-Run snapshot of the working tree (tree.go)
 }
 
 // Request selects what to run.
@@ -286,24 +284,6 @@ func (r *Runner) invoke(ctx context.Context, g *Gate, argv []string) (string, []
 		return StatusError, []finding.Finding{{Rule: ruleCrashed, Severity: finding.Error, Message: err.Error()}}
 	}
 	fs, perr := ParseOutput(g.Parser, out, g)
-	if perr == nil && g.Scope == ScopeRepo {
-		// A repo-scope tool walks its whole workdir, strata's derived data
-		// included (tree.go). Drop those findings, but never let the drop
-		// turn a failing tool run into a pass: if the tool exited non-zero
-		// and nothing it still reports blocks, the dropped findings were the
-		// failure. The key skips derived data, so that outcome is an error,
-		// never cached.
-		var dropped int
-		fs, dropped = r.dropDerived(g, fs)
-		if dropped > 0 && out.Exit != 0 && !slices.ContainsFunc(fs, g.blocks) {
-			return StatusError, append(fs, finding.Finding{
-				Rule: ruleCrashed, Severity: finding.Error,
-				Message: fmt.Sprintf("%s exited %d with %d finding(s) in strata's derived data (.strata/ and the other strata:local .gitignore paths), which repo-scope gates do not report, and none of its other findings block; failing rather than passing",
-					filepath.Base(argv[0]), out.Exit, dropped),
-				FixHint: "run the tool by hand to see the findings, or allowlist strata's derived paths in the tool's own config",
-			})
-		}
-	}
 	// A non-zero exit that explains itself with no finding is a tool failure
 	// (e.g. semgrep's exit 7 on a bad --config still prints valid, empty
 	// SARIF): fail closed rather than report a pass.

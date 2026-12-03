@@ -26,15 +26,20 @@ Claude Code plugin are versioned together.
   about 40 ms on a 912-file repo with ~1k ignored files, about 0.5 s on a 775-file repo with
   224k ignored files (node_modules), of which the walk is ~0.34 s and hashing ~16 ms.
 - **The secrets gate no longer flags strata's own derived data.** Shard-id sequences in
-  `.strata/telemetry/*.jsonl` tripped `generic-api-key`. Repo-scope gates now drop findings
-  under every path of the generated `strata:local` `.gitignore` block except
-  `knowledge/_private/` (`.strata/index.db*`, `index.lock`, `knowledge.lock`, `garden.lock`,
+  `.strata/telemetry/*.jsonl` tripped `generic-api-key`. The repo-scope cache key leaves out
+  strata's derived data (every path of the generated `strata:local` `.gitignore` block except
+  `knowledge/_private/`: `.strata/index.db*`, `index.lock`, `knowledge.lock`, `garden.lock`,
   `garden.lock.mu`, `telemetry/`, `session/`, `cache/`, `bin/`, `cargo-target/`, `garden/`,
-  `worktrees/`, `scripts/.venv/` and `scripts/**/target/`) and leave those paths out of the
-  cache key. A tool that exited non-zero never becomes a pass through this drop: if any finding
-  was dropped and none of the rest blocks, the gate fails with a `tool-failed` finding (not
-  cached). Relative finding paths are matched against derived data from the gate's workdir.
-  User files such as `.env` and `knowledge/_private/` are still scanned.
+  `worktrees/`, `scripts/.venv/` and `scripts/**/target/`), so repo-scope tools must not read it
+  either. `strata init` and `strata upgrade` now keep a managed `# >>> strata:derived` block in
+  `.gitleaks.toml` (created, extending gitleaks' default rules, when missing) with one
+  `[[allowlists]]` entry for exactly those paths, whenever `.strata/gates.toml` runs gitleaks.
+  **Existing instances:** run `strata upgrade`. If your secrets gate passes gitleaks a different
+  `--config`, copy the block into that file; any other repo-scope tool that walks the tree must
+  likewise be configured to skip those paths. The engine never removes a tool's findings for
+  being in derived data. User files such as `.env` and `knowledge/_private/` are still scanned.
+  A git-listed directory (a submodule's gitlink) is no longer content-hashed in the key; the
+  walk keys its files.
 
 ## [0.1.21] - 2026-12-01
 

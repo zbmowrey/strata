@@ -213,6 +213,9 @@ func (r *run) gateFiles() error {
 	if err := r.semgrepRules(g); err != nil {
 		return err
 	}
+	if err := r.gitleaksConfig(g); err != nil {
+		return err
+	}
 	t, err := scaffold.RenderTools(profiles)
 	if err != nil {
 		return err
@@ -239,6 +242,31 @@ func (r *run) semgrepRules(rendered []byte) error {
 		return nil
 	}
 	return r.createFile(scaffold.SemgrepRulesFile, scaffold.SemgrepRules())
+}
+
+// GitleaksConfig is the gitleaks config gitleaks dir finds in its target.
+const GitleaksConfig = ".gitleaks.toml"
+
+// gitleaksConfig keeps the managed strata:derived allowlist in .gitleaks.toml
+// when the instance's gates run gitleaks. Repo-scope cache keys skip
+// strata's derived data, so the secrets gate must not read it either, or a
+// cached result could go stale (docs/spec/06-gates.md §8). A missing file is
+// created extending gitleaks' default rules; an existing one only gets the
+// block. rendered stands in for gates.toml when it does not exist yet.
+func (r *run) gitleaksConfig(rendered []byte) error {
+	raw, err := os.ReadFile(r.inst.Path(".strata", "gates.toml"))
+	if err != nil {
+		raw = rendered
+	}
+	if !bytes.Contains(raw, []byte("gitleaks")) {
+		return nil
+	}
+	block := scaffold.GitleaksAllowlist(r.inst.Config.Paths)
+	if _, err := os.Stat(r.inst.Path(GitleaksConfig)); errors.Is(err, os.ErrNotExist) {
+		out, _ := fsutil.ReplaceBlock([]byte(scaffold.GitleaksHeader), scaffold.GitleaksMarkers, block)
+		return r.createFile(GitleaksConfig, out)
+	}
+	return r.ensureBlock(GitleaksConfig, "strata:derived allowlist", scaffold.GitleaksMarkers, block)
 }
 
 // scriptsLib creates the scripts modules and shared lib starters.

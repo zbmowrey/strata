@@ -217,3 +217,43 @@ func TestSemgrepRulesStarter(t *testing.T) {
 		t.Fatalf("no sast gate, no rules: %v %v", err, res.Changed())
 	}
 }
+
+// Repo-scope cache keys skip strata's derived data, so the secrets gate's
+// gitleaks must not read it: init writes the managed allowlist into a new
+// .gitleaks.toml (extending the default rules), upgrade adds it to an
+// existing one without touching the user's content, and an instance whose
+// gates do not run gitleaks gets nothing.
+func TestGitleaksDerivedAllowlist(t *testing.T) {
+	t.Parallel()
+	dir := gitRepo(t)
+	if _, err := Init(context.Background(), dir, Options{Now: now}); err != nil {
+		t.Fatal(err)
+	}
+	got := read(t, dir, ".gitleaks.toml")
+	if !strings.HasPrefix(got, "[extend]\nuseDefault = true\n") || !strings.Contains(got, `'''^(?:\./)?\.strata/telemetry/'''`) {
+		t.Fatalf("init .gitleaks.toml:\n%s", got)
+	}
+	if strings.Contains(got, "_private") || strings.Contains(got, ".env") {
+		t.Fatalf("allowlist covers user files:\n%s", got)
+	}
+	user := "title = \"mine\"\n[extend]\nuseDefault = true\n"
+	testutil.WriteFile(t, dir, ".gitleaks.toml", user)
+	inst, err := config.Open(dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Upgrade(context.Background(), inst, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, dir, ".gitleaks.toml"); !strings.HasPrefix(got, user) || !strings.Contains(got, "# >>> strata:derived") {
+		t.Fatalf("upgrade .gitleaks.toml:\n%s", got)
+	}
+	if res, err := Upgrade(context.Background(), inst, Options{}); err != nil || slices.Contains(res.Changed(), ".gitleaks.toml") {
+		t.Fatalf("second upgrade rewrote a current block: %v %v", err, res.Changed())
+	}
+	other := gitRepo(t)
+	testutil.WriteFile(t, other, ".strata/gates.toml", "")
+	if _, err := Init(context.Background(), other, Options{Now: now}); err != nil || exists(filepath.Join(other, ".gitleaks.toml")) {
+		t.Fatalf("no gitleaks gate, no config: %v", err)
+	}
+}

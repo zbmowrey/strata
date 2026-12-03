@@ -13,3 +13,24 @@ paths = ['''engine/testdata/secrets/.*''']
 description = "Go module checksums (go.sum lines)"
 regexTarget = "line"
 regexes = ['''(?:^|[\s+])\S+ v[0-9]\S* h1:[A-Za-z0-9+/]{43}=(?:\s|$)''']
+
+# >>> strata:derived (GENERATED — strata's derived data, which gitleaks must not read; see docs/spec/06-gates.md §8)
+[[allowlists]]
+description = "strata's derived data (the strata:local .gitignore block, user-owned paths left out), which repo-scope cache keys skip"
+paths = [
+  '''^(?:\./)?\.strata/telemetry/''',
+  '''^(?:\./)?\.strata/session/''',
+  '''^(?:\./)?\.strata/cache/''',
+  '''^(?:\./)?\.strata/bin/''',
+  '''^(?:\./)?\.strata/cargo-target/''',
+  '''^(?:\./)?\.strata/garden/''',
+  '''^(?:\./)?\.strata/worktrees/''',
+  '''^(?:\./)?scripts/\.venv/''',
+  '''^(?:\./)?scripts/(?:.*/)?target/''',
+  '''^(?:\./)?\.strata/index\.db[^/]*$''',
+  '''^(?:\./)?\.strata/index\.lock$''',
+  '''^(?:\./)?\.strata/knowledge\.lock$''',
+  '''^(?:\./)?\.strata/garden\.lock$''',
+  '''^(?:\./)?\.strata/garden\.lock\.mu$''',
+]
+# <<< strata:derived

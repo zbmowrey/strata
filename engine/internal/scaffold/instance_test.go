@@ -4,10 +4,13 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/pelletier/go-toml/v2"
 
 	"github.com/zbmowrey/strata/engine/internal/config"
 	"github.com/zbmowrey/strata/engine/internal/testutil"
@@ -63,5 +66,39 @@ func TestClaudeBlockMatchesSpec(t *testing.T) {
 	}
 	if got != want {
 		t.Errorf("docs/spec/08 §2 differs from templates/instance/claude-block.md.tmpl rendered for a default instance:\n%s", cmp.Diff(want, got))
+	}
+}
+
+// The managed gitleaks allowlist parses as TOML and matches exactly
+// strata's derived data, relative to the scan target.
+func TestGitleaksAllowlist(t *testing.T) {
+	t.Parallel()
+	p := config.Default().Paths
+	var doc struct {
+		Allowlists []struct {
+			Paths []string `toml:"paths"`
+		} `toml:"allowlists"`
+	}
+	if err := toml.Unmarshal([]byte(GitleaksHeader+GitleaksAllowlist(p)), &doc); err != nil || len(doc.Allowlists) != 1 {
+		t.Fatalf("%v %+v", err, doc)
+	}
+	var res []*regexp.Regexp
+	for _, s := range doc.Allowlists[0].Paths {
+		res = append(res, regexp.MustCompile(s))
+	}
+	for path, want := range map[string]bool{
+		".strata/telemetry/2026-12.jsonl": true, "./.strata/cache/gates/x.json": true, ".strata/index.db-wal": true,
+		".strata/index.lock": true, ".strata/session/a.json": true, ".strata/garden/l.jsonl": true, ".strata/bin/t": true,
+		".strata/worktrees/w/a.txt": true, "scripts/.venv/lib/x.py": true, "scripts/a/b/target/x": true, "scripts/target/x": true,
+		".env": false, "knowledge/_private/k.md": false, ".strata/config.toml": false, ".strata/index.lockx": false,
+		".strata/cachex/y": false, "sub/.strata/cache/x": false, "target/x": false, ".strata/index.db/x": false,
+	} {
+		if got := slices.ContainsFunc(res, func(re *regexp.Regexp) bool { return re.MatchString(path) }); got != want {
+			t.Errorf("%s: allowlisted=%v want %v", path, got, want)
+		}
+	}
+	dirs, files := DerivedPaths(p)
+	if slices.Contains(dirs, "knowledge/_private") || !slices.Contains(dirs, ".strata/cache") || !slices.Contains(files, ".strata/index.db*") {
+		t.Fatalf("dirs=%v files=%v", dirs, files)
 	}
 }

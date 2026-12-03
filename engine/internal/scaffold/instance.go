@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"embed"
 	"fmt"
+	"regexp"
+	"strings"
 	"text/template"
 
 	"github.com/zbmowrey/strata/engine/internal/config"
@@ -39,6 +41,81 @@ func LocalIgnores(p config.Paths) string {
 	return "/.strata/index.db*\n/.strata/index.lock\n/.strata/knowledge.lock\n/.strata/garden.lock\n/.strata/garden.lock.mu\n/.strata/telemetry/\n/.strata/session/\n" +
 		"/.strata/cache/\n/.strata/bin/\n/.strata/cargo-target/\n/.strata/garden/\n/.strata/worktrees/\n/" + p.Knowledge + "/_private/\n" +
 		"/" + p.Scripts + "/.venv/\n/" + p.Scripts + "/**/target/\n"
+}
+
+// DerivedPaths lists strata's own derived, machine-local data: every path of
+// LocalIgnores except the user-owned <knowledge>/_private/, repo-relative
+// and without the leading slash. dirs are directories whose whole subtree is
+// derived (trailing slash dropped, e.g. ".strata/cache", "scripts/**/target");
+// files are single-file globs (".strata/index.db*", ".strata/index.lock").
+// Repo-scope gate cache keys skip these paths (docs/spec/06-gates.md §8), so
+// a repo-scope tool must be configured not to read them either.
+func DerivedPaths(p config.Paths) (dirs, files []string) {
+	private := p.Knowledge + "/_private"
+	for _, line := range strings.Split(LocalIgnores(p), "\n") {
+		line = strings.TrimPrefix(strings.TrimSpace(line), "/")
+		switch dir, isDir := strings.CutSuffix(line, "/"); {
+		case line == "" || dir == private:
+		case isDir:
+			dirs = append(dirs, dir)
+		default:
+			files = append(files, line)
+		}
+	}
+	return dirs, files
+}
+
+// GitleaksMarkers delimit the managed allowlist block in .gitleaks.toml.
+var GitleaksMarkers = fsutil.Markers{
+	Begin:       "# >>> strata:derived (GENERATED — strata's derived data, which gitleaks must not read; see docs/spec/06-gates.md §8)",
+	End:         "# <<< strata:derived",
+	BeginPrefix: "# >>> strata:derived",
+}
+
+// GitleaksHeader starts a .gitleaks.toml that strata creates: without
+// [extend] useDefault, a config file replaces gitleaks' default rules.
+const GitleaksHeader = "[extend]\nuseDefault = true\n\n"
+
+// GitleaksAllowlist renders the managed .gitleaks.toml block: one
+// [[allowlists]] entry whose paths are DerivedPaths as regexes anchored at
+// the scan target (gitleaks dir . reports paths relative to it). User files
+// such as .env and <knowledge>/_private/ are never on it.
+func GitleaksAllowlist(p config.Paths) string {
+	dirs, files := DerivedPaths(p)
+	var b strings.Builder
+	b.WriteString("[[allowlists]]\n")
+	b.WriteString("description = \"strata's derived data (the strata:local .gitignore block, user-owned paths left out), which repo-scope cache keys skip\"\n")
+	b.WriteString("paths = [\n")
+	for _, d := range dirs {
+		b.WriteString("  '''" + globRegex(d) + "/''',\n")
+	}
+	for _, f := range files {
+		b.WriteString("  '''" + globRegex(f) + "$''',\n")
+	}
+	b.WriteString("]\n")
+	return b.String()
+}
+
+// globRegex turns a .gitignore-style glob into a Go regexp anchored at the
+// scan target: "**/" matches zero or more directories, "*" and "?" stay
+// within one path segment.
+func globRegex(glob string) string {
+	var b strings.Builder
+	b.WriteString(`^(?:\./)?`)
+	for i := 0; i < len(glob); i++ {
+		switch {
+		case strings.HasPrefix(glob[i:], "**/"):
+			b.WriteString(`(?:.*/)?`)
+			i += 2
+		case glob[i] == '*':
+			b.WriteString(`[^/]*`)
+		case glob[i] == '?':
+			b.WriteString(`[^/]`)
+		default:
+			b.WriteString(regexp.QuoteMeta(glob[i : i+1]))
+		}
+	}
+	return b.String()
 }
 
 // Vars are the values substituted into instance templates.
