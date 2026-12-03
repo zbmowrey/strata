@@ -17,10 +17,15 @@ Claude Code plugin are versioned together.
   keyed by path, size and mtime so large ignored trees (`.venv`, `node_modules`) stay cheap.
 - **The secrets gate no longer flags strata's own derived data.** Shard-id sequences in
   `.strata/telemetry/*.jsonl` tripped `generic-api-key`. Repo-scope gates now drop findings
-  under `.strata/cache/`, `.strata/telemetry/` and `.strata/index.db*`, and leave those paths
-  out of the cache key (telemetry is rewritten by every strata command, the gate run included,
-  so keying on it would defeat the cache). User files such as `.env` and `knowledge/_private/`
-  are still scanned.
+  under every path of the generated `strata:local` `.gitignore` block (`.strata/cache/`,
+  `telemetry/`, `index.db*`, `session/`, `garden/`, `bin/`, `cargo-target/`, `worktrees/`, the
+  scripts `.venv/` and `**/target/`) and leave those paths out of the cache key. Strata
+  rewrites telemetry on every command and the hook session state on every Stop, so keying on
+  them would make the repo-scope secrets gate miss the cache on every Stop. User files such
+  as `.env` and `knowledge/_private/` are still scanned.
+- **The ignored-file walk is cheaper.** It prunes directories outside a gate's `workdir` and
+  directories an `exclude` glob such as `**/node_modules/**` rules out, and keys each file on
+  the size and mtime the walk already read instead of a second stat.
 
 ## [0.1.21] - 2026-12-01
 

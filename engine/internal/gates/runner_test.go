@@ -264,22 +264,85 @@ parser = "lines"
 	expect(2, "an added ignored file did not invalidate the cache")
 	testutil.WriteFile(t, dir, "ignored.txt", "BAD\nBAD\n")
 	run()
-	expect(3, "a changed ignored file did not invalidate the cache")
-	if err := os.Remove(filepath.Join(dir, "ignored.txt")); err != nil {
+	expect(3, "a resized ignored file did not invalidate the cache")
+	// A same-size rewrite is seen through the mtime alone.
+	ign := filepath.Join(dir, "ignored.txt")
+	fi, err := os.Stat(ign)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteFile(t, dir, "ignored.txt", "BAD\nBAX\n")
+	later := fi.ModTime().Add(time.Second)
+	if err := os.Chtimes(ign, later, later); err != nil {
+		t.Fatal(err)
+	}
+	if rep := run(); len(rep.Blocking) != 1 {
+		t.Fatalf("same-size rewrite replayed stale findings: %+v", rep.Blocking)
+	}
+	expect(4, "a same-size rewrite with a new mtime did not invalidate the cache")
+	if err := os.Remove(ign); err != nil {
 		t.Fatal(err)
 	}
 	if rep := run(); len(rep.Blocking) != 0 {
 		t.Fatalf("stale finding replayed after the ignored file was removed: %+v", rep.Blocking)
 	}
 	// Removal restores the first run's tree, so its clean cached result is the right answer.
-	expect(3, "the original tree did not hit its cached result")
-	testutil.WriteFile(t, dir, ".strata/cache/other/x.json", "BAD\n")
-	testutil.WriteFile(t, dir, ".strata/telemetry/2026-12.jsonl", `{"ids":["BAD"]}`+"\n")
-	testutil.WriteFile(t, dir, ".strata/index.db", "BAD\n")
-	if rep := run(); len(rep.Blocking) != 0 {
-		t.Fatalf("findings in strata's derived data: %+v", rep.Blocking)
+	expect(4, "the original tree did not hit its cached result")
+	// Everything strata writes during a hook-driven gate cycle, all gitignored
+	// as in a real instance: cache, telemetry, index, Stop/Bash hook session
+	// state, garden lapses, built scripts, worktrees.
+	for i, rel := range []string{
+		".strata/cache/other/x.json",
+		".strata/telemetry/2026-12.jsonl",
+		".strata/index.db",
+		".strata/index.db-wal",
+		".strata/session/abc.json",
+		".strata/garden/lapses.jsonl",
+		".strata/bin/tool",
+		".strata/cargo-target/debug/x",
+		".strata/worktrees/w/a.txt",
+		"scripts/.venv/lib/x.py",
+		"scripts/media/arr/target/x",
+	} {
+		for range 2 {
+			testutil.WriteFile(t, dir, rel, strings.Repeat("BAD\n", i+1))
+			if rep := run(); len(rep.Blocking) != 0 {
+				t.Fatalf("findings in strata's derived data %s: %+v", rel, rep.Blocking)
+			}
+			expect(4, "a write to strata's derived data "+rel+" invalidated the cache")
+		}
 	}
-	expect(3, "a write to strata's derived data invalidated the cache")
+	// The user's private notes stay scanned and keyed.
+	testutil.WriteFile(t, dir, "knowledge/_private/k.md", "BAD\n")
+	if rep := run(); len(rep.Blocking) != 1 {
+		t.Fatalf("knowledge/_private/ not scanned: %+v", rep.Blocking)
+	}
+	expect(5, "a write to knowledge/_private/ did not invalidate the cache")
+}
+
+// TestRepoContentPrunes: the ignored-file walk skips directories outside the
+// gate's workdir and directories an exclude glob rules out, yet still finds
+// ignored files the gate can read.
+func TestRepoContentPrunes(t *testing.T) {
+	t.Parallel()
+	inst, dir := repo(t, map[string]string{"sub/a.txt": "ok\n", "b.txt": "ok\n"})
+	testutil.WriteFile(t, dir, "sub/ignored.txt", "x\n")
+	testutil.WriteFile(t, dir, "ignored.txt", "x\n")
+	testutil.WriteFile(t, dir, "sub/node_modules/p/ignored.txt", "x\n")
+	g := &Gate{ID: "g", Scope: ScopeRepo, Workdir: "sub", Exclude: []string{"**/node_modules/**"}}
+	r := &Runner{Inst: inst}
+	tracked, ignored := r.repoContent(context.Background(), g)
+	if !slices.Equal(tracked, []string{"sub/a.txt"}) || len(ignored) != 1 || ignored[0].rel != "sub/ignored.txt" {
+		t.Fatalf("tracked=%v ignored=%+v", tracked, ignored)
+	}
+	for rel, want := range map[string]bool{"other": true, "sub": false, "sub/x": false, "sub/node_modules": true, "su": true} {
+		if got := g.prunes(rel); got != want {
+			t.Errorf("prunes(%q)=%v want %v", rel, got, want)
+		}
+	}
+	if (&Gate{}).prunes("anything") {
+		t.Error("a gate with no workdir or excludes pruned a directory")
+	}
 }
 
 func TestBaselineRatchet(t *testing.T) {

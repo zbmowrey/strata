@@ -14,9 +14,12 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/bmatcuk/doublestar/v4"
+
+	"github.com/zbmowrey/strata/engine/internal/config"
 	"github.com/zbmowrey/strata/engine/internal/finding"
 	"github.com/zbmowrey/strata/engine/internal/fsutil"
-	"github.com/zbmowrey/strata/engine/internal/telemetry"
+	"github.com/zbmowrey/strata/engine/internal/scaffold"
 )
 
 // CacheDir holds cached gate results (docs/spec/06-gates.md §8).
@@ -44,7 +47,7 @@ func (r *Runner) cacheKey(ctx context.Context, g *Gate, argv, files []string) st
 			hashFile(h, r.Inst.Root, f)
 		}
 		for _, f := range ignored {
-			statFile(h, r.Inst.Root, f)
+			writeField(h, "stat", fmt.Sprintf("%s %d %d", f.rel, f.size, f.mtime))
 		}
 	} else {
 		for _, f := range r.contentSet(g, files) {
@@ -83,25 +86,54 @@ func (r *Runner) contentSet(g *Gate, files []string) []string {
 	}
 }
 
-// derivedPrefixes are strata's own generated, gitignored data: the gate
-// cache, search/gate telemetry and the search index. A repo-scope tool that
-// walks the working tree (gitleaks dir .) reads them, but nothing in them is
-// the user's to fix: telemetry is rewritten by every strata command (the gate
-// run itself included) and holds shard-id sequences that look like keys to
-// generic-api-key. Repo-scope gates drop findings under these paths and the
-// cache key skips them, so the key stays stable across strata's own writes.
-// User files (.env, knowledge/_private/, ...) are never on this list.
-var derivedPrefixes = []string{".strata/cache/", telemetry.Dir + "/", ".strata/index.db"}
+// derived matches strata's own machine-local, gitignored data: the paths
+// scaffold.LocalIgnores writes to .gitignore (gate cache, telemetry, search
+// index, hook session state, garden lapses, built script binaries and
+// venvs, worktrees) minus the user-owned knowledge/_private/. A repo-scope
+// tool that walks the working tree (gitleaks dir .) reads them, but nothing
+// in them is the user's to fix, and strata rewrites several of them during
+// every hook-driven gate cycle (telemetry on every command, session state on
+// every Stop and strata Bash command, garden lapses). Repo-scope gates drop
+// findings under these paths and the cache key skips them, so the key stays
+// stable across strata's own writes. User files (.env, knowledge/_private/,
+// ...) are never on this list.
+type derived []string
 
-// isDerived reports whether rel (repo-relative, slash-separated) is strata's
-// own derived data.
-func isDerived(rel string) bool {
-	for _, p := range derivedPrefixes {
-		if strings.HasPrefix(rel, p) {
+// derivedFor builds the matcher from the instance's LocalIgnores block.
+func derivedFor(p config.Paths) derived {
+	private := p.Knowledge + "/_private/"
+	var out derived
+	for _, line := range strings.Split(scaffold.LocalIgnores(p), "\n") {
+		line = strings.TrimPrefix(strings.TrimSpace(line), "/")
+		if line == "" || line == private {
+			continue
+		}
+		if strings.HasSuffix(line, "/") {
+			line += "**"
+		}
+		out = append(out, line)
+	}
+	return out
+}
+
+// has reports whether rel (repo-relative, slash-separated) is derived data.
+func (d derived) has(rel string) bool {
+	for _, p := range d {
+		if ok, _ := doublestar.Match(p, rel); ok {
 			return true
 		}
 	}
 	return false
+}
+
+// hasDir reports whether everything under directory rel is derived data.
+func (d derived) hasDir(rel string) bool { return d.has(rel + "/\x00") }
+
+// ignoredFile is a gitignored file keyed by path, size and mtime.
+type ignoredFile struct {
+	rel   string
+	size  int64
+	mtime int64
 }
 
 // repoContent lists every file a repo-scope gate's tool may read, split by
@@ -109,20 +141,33 @@ func isDerived(rel string) bool {
 // dir .) reads gitignored files too, so git's file list alone would let an
 // ignored .env change (or appear, or vanish) without invalidating a cached
 // result. tracked (tracked or untracked-not-ignored, content-hashed) comes
-// from git; ignored (everything else on disk, keyed by path, size and mtime)
-// from a walk that skips .git and strata's derived data. Both honour the
-// gate's applies_to/exclude/workdir.
-func (r *Runner) repoContent(ctx context.Context, g *Gate) (tracked, ignored []string) {
+// from git; ignored (everything else on disk, keyed by path, size and mtime:
+// cheap enough for large ignored trees such as .venv and node_modules) from
+// a walk that skips .git and strata's derived data. Both honour the gate's
+// applies_to/exclude/workdir; the walk prunes directories outside the
+// workdir and directories an exclude glob rules out entirely. A same-size
+// rewrite of an ignored file that also keeps its mtime (cp -p, touch -r,
+// rsync -t) is not seen: a documented trade-off for the walk's cost.
+func (r *Runner) repoContent(ctx context.Context, g *Gate) (tracked []string, ignored []ignoredFile) {
+	der := derivedFor(r.Inst.Config.Paths)
 	known := map[string]bool{}
 	if all, err := Files(ctx, r.Inst.Root, SelectAll, nil); err == nil {
 		for _, f := range g.Select(all) {
-			if !isDerived(f) {
+			if !der.has(f) {
 				tracked = append(tracked, f)
 				known[f] = true
 			}
 		}
 	}
-	root := r.Inst.Root
+	ignored = walkIgnored(r.Inst.Root, g, der, known)
+	slices.Sort(tracked)
+	return tracked, ignored
+}
+
+// walkIgnored lists the regular files under root that git does not report
+// (not in known), are not derived data and that the gate matches.
+func walkIgnored(root string, g *Gate, der derived, known map[string]bool) []ignoredFile {
+	var out []ignoredFile
 	_ = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
 			return nil //nolint:nilerr // an unreadable entry is one the tool cannot read either
@@ -132,35 +177,43 @@ func (r *Runner) repoContent(ctx context.Context, g *Gate) (tracked, ignored []s
 			return nil
 		}
 		if d.IsDir() {
-			if d.Name() == ".git" || isDerived(rel+"/") {
+			if d.Name() == ".git" || der.hasDir(rel) || g.prunes(rel) {
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		if d.Type().IsRegular() && !known[rel] && !isDerived(rel) && g.Matches(rel) {
-			ignored = append(ignored, rel)
+		if !d.Type().IsRegular() || known[rel] || der.has(rel) || !g.Matches(rel) {
+			return nil
+		}
+		if fi, err := d.Info(); err == nil {
+			out = append(out, ignoredFile{rel, fi.Size(), fi.ModTime().UnixNano()})
 		}
 		return nil
 	})
-	slices.Sort(tracked)
-	return tracked, ignored
+	return out
+}
+
+// prunes reports whether no file under directory rel can match the gate:
+// the directory lies outside its workdir, or an exclude glob of the form
+// "<dir-glob>/**" covers it.
+func (g *Gate) prunes(rel string) bool {
+	if g.Workdir != "" && !strings.HasPrefix(rel+"/", g.Workdir+"/") && !strings.HasPrefix(g.Workdir+"/", rel+"/") {
+		return true
+	}
+	for _, p := range g.Exclude {
+		if dir, ok := strings.CutSuffix(p, "/**"); ok {
+			if m, _ := doublestar.Match(dir, rel); m {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // relSlash makes p root-relative and slash-separated.
 func relSlash(root, p string) (string, bool) {
 	rel, err := filepath.Rel(root, p)
 	return filepath.ToSlash(rel), err == nil
-}
-
-// statFile keys a file by path, size and modification time: cheap enough for
-// large ignored trees (.venv, node_modules), and any write moves the mtime.
-func statFile(h hash.Hash, root, rel string) {
-	fi, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel)))
-	if err != nil {
-		writeField(h, "missing", rel)
-		return
-	}
-	writeField(h, "stat", fmt.Sprintf("%s %d %d", rel, fi.Size(), fi.ModTime().UnixNano()))
 }
 
 func writeField(h hash.Hash, k, v string) {
