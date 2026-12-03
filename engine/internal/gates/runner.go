@@ -43,6 +43,15 @@ type Runner struct {
 	Now     func() time.Time
 	Ratchet bool // shrink baselines when baselined findings disappear
 	NoCache bool
+
+	derivedOnce sync.Once
+	derivedSet  derived
+}
+
+// derived returns the instance's derived-data matcher, built once per Runner.
+func (r *Runner) derived() derived {
+	r.derivedOnce.Do(func() { r.derivedSet = derivedFor(r.Inst.Config.Paths) })
+	return r.derivedSet
 }
 
 // Request selects what to run.
@@ -176,8 +185,14 @@ func (r *Runner) runGate(ctx context.Context, g *Gate, req Request) GateResult {
 		res.Status, fs = r.executeIn(ctx, g, req, files)
 	}
 	if g.Scope == ScopeRepo {
-		der := derivedFor(r.Inst.Config.Paths)
-		fs = slices.DeleteFunc(fs, func(f finding.Finding) bool { return der.has(f.File) })
+		// A repo-scope tool scans its whole workdir, so drop what the gate
+		// does not cover: strata's derived data, and files outside its
+		// applies_to/exclude. This keeps findings consistent with the cache
+		// key, which covers exactly the files the gate matches.
+		der := r.derived()
+		fs = slices.DeleteFunc(fs, func(f finding.Finding) bool {
+			return f.File != "" && (der.has(f.File) || !g.Matches(f.File))
+		})
 	}
 	for i := range fs {
 		fs[i].Gate = g.ID

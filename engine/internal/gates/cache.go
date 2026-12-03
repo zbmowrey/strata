@@ -145,11 +145,13 @@ type ignoredFile struct {
 // cheap enough for large ignored trees such as .venv and node_modules) from
 // a walk that skips .git and strata's derived data. Both honour the gate's
 // applies_to/exclude/workdir; the walk prunes directories outside the
-// workdir and directories an exclude glob rules out entirely. A same-size
+// workdir and directories an exclude glob rules out entirely. runGate drops
+// repo-scope findings in files the gate does not match, so an excluded file
+// the tool still reads can neither change the key nor surface a finding. A same-size
 // rewrite of an ignored file that also keeps its mtime (cp -p, touch -r,
 // rsync -t) is not seen: a documented trade-off for the walk's cost.
 func (r *Runner) repoContent(ctx context.Context, g *Gate) (tracked []string, ignored []ignoredFile) {
-	der := derivedFor(r.Inst.Config.Paths)
+	der := r.derived()
 	known := map[string]bool{}
 	if all, err := Files(ctx, r.Inst.Root, SelectAll, nil); err == nil {
 		for _, f := range g.Select(all) {

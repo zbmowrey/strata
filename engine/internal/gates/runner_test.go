@@ -320,6 +320,59 @@ parser = "lines"
 	expect(5, "a write to knowledge/_private/ did not invalidate the cache")
 }
 
+// TestCacheRepoScopeExcludedIgnored: a repo-scope tool reads files the gate
+// excludes (an ignored node_modules/), but the cache key skips them, so their
+// findings are dropped too; otherwise a cache hit and a fresh run disagree.
+func TestCacheRepoScopeExcludedIgnored(t *testing.T) {
+	t.Parallel()
+	inst, dir := repo(t, map[string]string{"a.txt": "ok\n"})
+	bad, counter := countingGrep(t, "BAD")
+	cfg := cfgOf(t, `
+[[gate]]
+id = "bad"
+scope = "repo"
+cmd = ["`+bad+`", "-r", "{targets}"]
+parser = "lines"
+applies_to = ["**/*.txt"]
+exclude = ["**/node_modules/**"]
+`)
+	for _, noCache := range []bool{false, true} {
+		r := &Runner{Inst: inst, Cfg: cfg, NoCache: noCache}
+		rep, err := r.Run(context.Background(), Request{Stage: StageStop, Files: []string{"a.txt"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rep.Blocking) != 0 {
+			t.Fatalf("noCache=%v: clean tree has findings: %+v", noCache, rep.Blocking)
+		}
+	}
+	testutil.WriteFile(t, dir, "node_modules/x.txt", "BAD\n")
+	testutil.WriteFile(t, dir, "ignored.txt", "ok\n")
+	testutil.WriteFile(t, dir, "notes.md", "BAD\n")
+	for _, noCache := range []bool{false, true} {
+		r := &Runner{Inst: inst, Cfg: cfg, NoCache: noCache}
+		rep, err := r.Run(context.Background(), Request{Stage: StageStop, Files: []string{"a.txt"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rep.Blocking) != 0 {
+			t.Fatalf("noCache=%v: findings in files the gate excludes: %+v", noCache, rep.Blocking)
+		}
+	}
+	if got := runs(t, counter); got != 4 {
+		t.Fatalf("runs=%d want 4 (ignored.txt changes the key; node_modules/ and notes.md do not)", got)
+	}
+	testutil.WriteFile(t, dir, "ignored.txt", "BAD\n")
+	r := &Runner{Inst: inst, Cfg: cfg}
+	rep, err := r.Run(context.Background(), Request{Stage: StageStop, Files: []string{"a.txt"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Blocking) != 1 || rep.Blocking[0].File != "ignored.txt" {
+		t.Fatalf("finding in a matched ignored file: %+v", rep.Blocking)
+	}
+}
+
 // TestRepoContentPrunes: the ignored-file walk skips directories outside the
 // gate's workdir and directories an exclude glob rules out, yet still finds
 // ignored files the gate can read.

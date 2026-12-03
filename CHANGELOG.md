@@ -19,13 +19,17 @@ Claude Code plugin are versioned together.
   `.strata/telemetry/*.jsonl` tripped `generic-api-key`. Repo-scope gates now drop findings
   under every path of the generated `strata:local` `.gitignore` block (`.strata/cache/`,
   `telemetry/`, `index.db*`, `session/`, `garden/`, `bin/`, `cargo-target/`, `worktrees/`, the
-  scripts `.venv/` and `**/target/`) and leave those paths out of the cache key. Strata
+  locks, `scripts/.venv/` and `scripts/**/target/`) and leave those paths out of the cache key. Strata
   rewrites telemetry on every command and the hook session state on every Stop, so keying on
   them would make the repo-scope secrets gate miss the cache on every Stop. User files such
   as `.env` and `knowledge/_private/` are still scanned.
 - **The ignored-file walk is cheaper.** It prunes directories outside a gate's `workdir` and
   directories an `exclude` glob such as `**/node_modules/**` rules out, and keys each file on
   the size and mtime the walk already read instead of a second stat.
+- **Repo-scope gates honour `applies_to` and `exclude` in their findings.** The tool still
+  scans its whole `workdir`, but findings in files the gate does not match are dropped, so an
+  excluded ignored directory (`**/node_modules/**`) can no longer surface findings on a fresh
+  run that a cache hit (whose key skips it) would hide.
 
 ## [0.1.21] - 2026-12-01
 
