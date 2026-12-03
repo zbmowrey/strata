@@ -6,6 +6,8 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.1.21] - 2026-12-02
+
 ### Fixed
 
 - **Repo-scope gates no longer replay stale cached results when a gitignored file changes.**
@@ -52,8 +54,6 @@ Claude Code plugin are versioned together.
 - **Repo-scope gates run uncached when git cannot list the files**, instead of keying a
   partial snapshot (every file treated as ignored). `workdir = "./sub"` (or `"sub/"`) is now
   cleaned to `sub`, so its git-listed files are matched and content-hashed.
-
-## [0.1.21] - 2026-12-01
 
 ### Changed
 
