@@ -1,10 +1,15 @@
 package search
 
 import (
+	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/zbmowrey/strata/engine/internal/config"
+	"github.com/zbmowrey/strata/engine/internal/index"
 	"github.com/zbmowrey/strata/engine/internal/testutil"
 )
 
@@ -32,6 +37,54 @@ func TestDenseNoOverlapQuery(t *testing.T) {
 	}
 	if res.Hits[0].Score != 1 || len(res.Hits) != 5 || res.Total < 5 {
 		t.Fatalf("scores/limit: %+v total %d", res.Hits[0], res.Total)
+	}
+}
+
+// A superseded near-duplicate must not ride the dense list next to the
+// current shard (R-30, found by know's L-012): status scales the dense
+// contribution to the fused score too.
+func TestDenseDemotesSuperseded(t *testing.T) {
+	t.Parallel()
+	dir := testutil.CopyFixture(t, "instance-basic")
+	src := filepath.Join(dir, "knowledge", "infra", "deploy", "rollback-procedure.md")
+	b, err := os.ReadFile(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	twin := strings.Replace(string(b), "id: rollback-procedure", "id: rollback-procedure-v0", 1)
+	twin = regexp.MustCompile("(?m)^status: .*$").ReplaceAllString(twin, "status: superseded")
+	if !strings.Contains(twin, "status: superseded") {
+		twin = strings.Replace(twin, "id: rollback-procedure-v0", "id: rollback-procedure-v0\nstatus: superseded", 1)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "knowledge", "infra", "deploy", "rollback-procedure-v0.md"), []byte(twin), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	inst, err := config.Open(dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ix, _, err := index.Open(t.Context(), inst, index.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ix.Close() })
+	emb := &testutil.FakeEmbedder{}
+	if _, err := ix.SyncVectors(t.Context(), emb, nil); err != nil {
+		t.Fatal(err)
+	}
+	s := New(ix).WithEmbedder(emb)
+	parsed, err := Parse("undo previous")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := s.Search(t.Context(), Request{Query: parsed, Raw: "undo previous", Limit: 10, Explain: true, Scope: Scope{Today: today}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := ids(res.Hits)
+	cur, old := slices.Index(got, "rollback-procedure"), slices.Index(got, "rollback-procedure-v0")
+	if cur < 0 || cur > 2 || (old >= 0 && old < 3) {
+		t.Fatalf("superseded twin not demoted: current at %d, twin at %d (%v)", cur, old, got)
 	}
 }
 
