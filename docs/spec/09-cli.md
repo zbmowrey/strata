@@ -32,7 +32,7 @@ Binary: `strata`. All commands run from anywhere inside an instance (repo root d
 ### Retrieval
 | Command | Synopsis |
 |---|---|
-| `search` | `strata search <query…> [--kind K]… [--type T] [--tag T]… [--limit N] [--explain] [--private] [--archived] [--scope local\|fleet]` |
+| `search` | `strata search <query…> [--kind K]… [--type T] [--tag T]… [--limit N] [--also Q]… [--explain] [--private] [--archived] [--scope local\|fleet]` |
 | `show` | `strata show <id[#section]>… [--stdin] [--links 0-2] [--budget TOKENS] [--meta\|--body\|--brief]` |
 | `related` | `strata related <id> [--depth 1\|2] [--limit N]` |
 | `context` | `strata context <path>… [--limit N]` |

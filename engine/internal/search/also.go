@@ -1,0 +1,47 @@
+package search
+
+// MaxAlso caps --also: each extra wording costs one more ranked search.
+const MaxAlso = 4
+
+// Interleave merges the results of several wordings of one question (strata
+// search --also, R-29 in know): ids interleave round-robin across the
+// rankings, the first wording first, without duplicates, and the merged list
+// is cut to limit (no cut when limit <= 0). Each hit keeps its own score and
+// explanation; Via names the wording that found it first. Dense and
+// suggestions come from the first result; latencies add up.
+func Interleave(rs []*Result, queries []string, limit int) *Result {
+	if len(rs) == 0 {
+		return &Result{}
+	}
+	out := &Result{Query: rs[0].Query, Dense: rs[0].Dense, Also: queries[1:]}
+	seen := map[string]bool{}
+	for i, more := 0, true; more; i++ {
+		more = false
+		for j, r := range rs {
+			if i >= len(r.Hits) {
+				continue
+			}
+			more = true
+			h := r.Hits[i]
+			if seen[h.ID] {
+				continue
+			}
+			seen[h.ID] = true
+			h.Via = queries[j]
+			out.Hits = append(out.Hits, h)
+		}
+	}
+	out.Total = len(out.Hits)
+	for _, r := range rs {
+		out.Total = max(out.Total, r.Total)
+		out.Stale = max(out.Stale, r.Stale)
+		out.MS += r.MS
+	}
+	if limit > 0 && len(out.Hits) > limit {
+		out.Hits = out.Hits[:limit]
+	}
+	if len(out.Hits) == 0 {
+		out.Suggestions = rs[0].Suggestions
+	}
+	return out
+}

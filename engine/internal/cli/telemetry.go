@@ -25,8 +25,14 @@ func (a *app) emitSearch(inst *config.Instance, raw string, q search.Query, res 
 		filters = append(filters, f.Key+":"+f.Value)
 	}
 	fields := map[string]any{"filters": filters, "n_results": res.Total, "top_ids": top, "zero": len(res.Hits) == 0, "ms": res.MS}
+	if len(res.Also) > 0 {
+		fields["n_also"] = len(res.Also)
+	}
 	if inst.Config.Telemetry.StoreQueries {
 		fields["query"] = raw
+		if len(res.Also) > 0 {
+			fields["also"] = res.Also
+		}
 	}
 	_ = a.tel(inst).Emit("search", fields)
 }

@@ -127,7 +127,7 @@ Syntax: whitespace = AND; `OR` (uppercase) between terms; `"…"` phrases; `-ter
 
 ### 6.1 `strata search <query…>`
 
-Flags: `--limit N` (default 10, max 200), `--format line|table|json|jsonl|md`, `--explain`, `--private`, `--archived`, `--scope local|fleet`, `--no-refresh`, `--strict-fresh`.
+Flags: `--limit N` (default 10, max 200), `--also '<wording>'` (repeatable, max 4; below), `--format line|table|json|jsonl|md`, `--explain`, `--private`, `--archived`, `--scope local|fleet`, `--no-refresh`, `--strict-fresh`.
 
 Default `line` format (one hit per line, terminal-width aware; never wraps):
 
@@ -142,6 +142,8 @@ ci-flake:log#2026-11-07   project        0.52  tried: pytest -x --timeout … fa
 Script rows show the side-effect class abbreviation (`ro`, `wl`, `net`, `DESTR`). Normative shards with insufficient trust show `[proposed]`; expired shards show `(expired YYYY-MM-DD)` (and `show` marks them `[expired YYYY-MM-DD]`).
 
 `json` emits `{"query":…, "results":[{"id","kind","type","score","title","summary","path","status","trust","stale","side_effect","expires","expired"}], "total":N, "ms":N}`.
+
+`--also` runs other wordings of the same question in the same process and index handle (D-043). Every wording gets the flag filters and the first query's inline filters. The rankings interleave round-robin, the first query first, without duplicates, and the merged list is cut to `--limit`. Each hit keeps its own score; in `json` it carries `via` (the wording that found it first) and the result carries `also`. `--explain` prints `via "…"` under each hit. Telemetry records `n_also` (and the wordings when queries are stored).
 
 Zero results print suggestions (nearest ids by trigram, and "try removing filter X") and log a `zero` telemetry event (gap tracking).
 

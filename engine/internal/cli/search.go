@@ -21,6 +21,7 @@ type searchFlags struct {
 	domain, topic, status, trust, side       string
 	runtime, updated, created, verified, pth string
 	project, stale, scope                    string
+	also                                     []string
 	limit                                    int
 	explain, private, archived               bool
 }
@@ -33,7 +34,12 @@ func newSearchCmd(a *app) *cobra.Command {
 		Long: `Search the instance. Query syntax: whitespace = AND, OR between terms, "phrases",
 -term excludes, term* prefix. Inline filters: kind: type: tag: -tag: domain: topic: status:
 trust:(>=x) side:(<=x) runtime: updated:/created:/verified:(>DATE, <DATE, A..B, >30d)
-stale: path:(glob) project: meta.<key>:`,
+stale: path:(glob) project: meta.<key>:
+
+--also runs another wording of the same question in the same call (repeatable, at most 4).
+Every wording gets the flag filters and the first query's inline filters; the rankings
+interleave round-robin, the first query first, without duplicates, cut to --limit. Keep the
+question as written first and add rewrites in the words the notes probably use.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return a.runSearch(cmd.Context(), strings.Join(args, " "), f)
 		},
@@ -52,6 +58,7 @@ stale: path:(glob) project: meta.<key>:`,
 		fl.StringVar(p, name, "", name+" filter (same syntax as the inline "+name+": filter)")
 	}
 	fl.StringVar(&f.scope, "scope", "local", "local | fleet")
+	fl.StringArrayVar(&f.also, "also", nil, "another wording of the same question, merged round-robin (repeatable, max 4)")
 	fl.IntVar(&f.limit, "limit", 0, "maximum results (default from config, max 200)")
 	fl.BoolVar(&f.explain, "explain", false, "print the score breakdown per hit")
 	fl.BoolVar(&f.private, "private", false, "include the private tier")
@@ -111,7 +118,11 @@ func (a *app) runSearch(ctx context.Context, raw string, f searchFlags) error {
 	if f.scope != "local" && f.scope != "fleet" {
 		return fail.New(fail.Usage, "use --scope local|fleet", "unknown scope %q", f.scope)
 	}
-	res, inst, err := a.execSearch(ctx, raw, q, f)
+	alsos, err := parseAlso(f.also, q.Filters)
+	if err != nil {
+		return err
+	}
+	res, inst, err := a.execSearch(ctx, raw, q, alsos, f)
 	if err != nil {
 		return err
 	}
@@ -129,7 +140,33 @@ func sortFilters(fs []search.Filter) []search.Filter {
 	return fs
 }
 
-func (a *app) execSearch(ctx context.Context, raw string, q search.Query, f searchFlags) (*search.Result, *config.Instance, error) {
+// wording is one --also query: its raw text and parsed form.
+type wording struct {
+	raw string
+	q   search.Query
+}
+
+// parseAlso parses the --also wordings; each inherits the main query's filters.
+func parseAlso(raws []string, filters []search.Filter) ([]wording, error) {
+	if len(raws) > search.MaxAlso {
+		return nil, fail.New(fail.Usage, fmt.Sprintf("pass at most %d --also wordings", search.MaxAlso), "%d --also wordings", len(raws))
+	}
+	out := make([]wording, 0, len(raws))
+	for _, raw := range raws {
+		q, err := search.Parse(raw)
+		if err != nil {
+			return nil, fail.Wrap(fail.Usage, "see `strata search --help` for query syntax", err)
+		}
+		if len(q.Groups) == 0 {
+			return nil, fail.New(fail.Usage, "give each --also search terms", "empty --also %q", raw)
+		}
+		q.Filters = append(q.Filters, filters...)
+		out = append(out, wording{raw: raw, q: q})
+	}
+	return out, nil
+}
+
+func (a *app) execSearch(ctx context.Context, raw string, q search.Query, alsos []wording, f searchFlags) (*search.Result, *config.Instance, error) {
 	inst, err := a.instance()
 	if err != nil {
 		return nil, nil, err
@@ -138,35 +175,70 @@ func (a *app) execSearch(ctx context.Context, raw string, q search.Query, f sear
 	if err != nil {
 		return nil, nil, fmt.Errorf("synonyms: %w", err)
 	}
-	req := search.Request{
-		Query: q, Raw: raw, Limit: f.limit, Explain: f.explain, Synonyms: syn,
-		Scope: search.Scope{Today: a.now(), Private: f.private, Archived: f.archived},
+	reqs := make([]search.Request, 0, 1+len(alsos))
+	for _, w := range append([]wording{{raw: raw, q: q}}, alsos...) {
+		reqs = append(reqs, search.Request{
+			Query: w.q, Raw: w.raw, Limit: f.limit, Explain: f.explain, Synonyms: syn,
+			Scope: search.Scope{Today: a.now(), Private: f.private, Archived: f.archived},
+		})
 	}
+	run, done, err := a.searchRunner(ctx, inst, f.scope)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer done()
+	results := make([]*search.Result, 0, len(reqs))
+	for _, req := range reqs {
+		res, err := run(req)
+		if err != nil {
+			return nil, inst, err
+		}
+		results = append(results, res)
+	}
+	if len(results) == 1 {
+		return results[0], inst, nil
+	}
+	queries := make([]string, 0, len(reqs))
+	for _, r := range reqs {
+		queries = append(queries, r.Raw)
+	}
+	limit := f.limit
+	if limit <= 0 {
+		limit = inst.Config.Search.DefaultLimit
+	}
+	return search.Interleave(results, queries, limit), inst, nil
+}
+
+// searchRunner opens the index once and returns a function that runs one
+// request against it (full scan when the index is unavailable, fleet when
+// asked, dense fusion when an embedder loads), plus its cleanup.
+func (a *app) searchRunner(ctx context.Context, inst *config.Instance, scope string) (func(search.Request) (*search.Result, error), func(), error) {
 	_, ix, err := a.openIndex(ctx)
 	if err != nil {
 		if fail.CodeOf(err) == fail.Locked {
 			return nil, nil, err
 		}
 		a.warnf("index unavailable (%v); falling back to a full scan without BM25 statistics", err)
-		res, err := search.Fallback(ctx, inst, req)
-		return res, inst, err
+		return func(req search.Request) (*search.Result, error) { return search.Fallback(ctx, inst, req) }, func() {}, nil
 	}
-	defer func() { _ = ix.Close() }()
-	if f.scope == "fleet" {
-		res, err := search.Fleet(ctx, inst, ix, req)
-		return res, inst, err
+	closeIx := func() { _ = ix.Close() }
+	if scope == "fleet" {
+		return func(req search.Request) (*search.Result, error) { return search.Fleet(ctx, inst, ix, req) }, closeIx, nil
 	}
 	s := search.New(ix)
+	done := closeIx
 	if m := a.denseEmbedder(ctx, inst, ix); m != nil {
-		defer func() { _ = m.Close() }()
 		s.WithEmbedder(m)
+		done = func() { _ = m.Close(); closeIx() }
 	}
-	var res *search.Result
-	healed, err := ix.Healed(ctx, func() (e error) { res, e = s.Search(ctx, req); return e })
-	if healed {
-		a.warnf("index was corrupt; rebuilt it from the markdown")
-	}
-	return res, inst, err
+	return func(req search.Request) (*search.Result, error) {
+		var res *search.Result
+		healed, err := ix.Healed(ctx, func() (e error) { res, e = s.Search(ctx, req); return e })
+		if healed {
+			a.warnf("index was corrupt; rebuilt it from the markdown")
+		}
+		return res, err
+	}, done, nil
 }
 
 func (a *app) printSearch(res *search.Result, format string, explain bool) error {
@@ -237,6 +309,20 @@ func (a *app) printHitExplain(e *search.Explain, dense bool) error {
 	return a.printf("    lexical rank %s · dense rank %s cosine=%.4f · fused=%.4f\n", rankText(e.LexRank), rankText(e.DenseRank), e.Cosine, e.Fused)
 }
 
+// printHitDetail is --explain's per-hit block: the score breakdown and, with
+// --also, the wording that found the hit.
+func (a *app) printHitDetail(h search.Hit, res *search.Result) error {
+	if h.Explain != nil {
+		if err := a.printHitExplain(h.Explain, res.Dense != nil); err != nil {
+			return err
+		}
+	}
+	if len(res.Also) == 0 {
+		return nil
+	}
+	return a.printf("    via %q\n", h.Via)
+}
+
 func rankText(r int) string {
 	if r == 0 {
 		return "—"
@@ -277,8 +363,8 @@ func (a *app) searchLines(res *search.Result, table, explain bool) error {
 		if err := a.printf("%s\n", strings.TrimRight(line, " ")); err != nil {
 			return err
 		}
-		if explain && h.Explain != nil {
-			if err := a.printHitExplain(h.Explain, res.Dense != nil); err != nil {
+		if explain {
+			if err := a.printHitDetail(h, res); err != nil {
 				return err
 			}
 		}
