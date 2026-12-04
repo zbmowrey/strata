@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -168,7 +169,25 @@ type Garden struct {
 	DebtInboxDays int `toml:"debt_inbox_days"`
 	DebtTasks     int `toml:"debt_tasks"`
 	DebtDays      int `toml:"debt_days"`
+	// Checks are instance-defined commands run when the plan is written
+	// (`[[garden.checks]]`, 07 §2); a failing one becomes an instance-check task.
+	Checks []Check `toml:"checks"`
 }
+
+// Check is one `[[garden.checks]]` entry: a command run with `sh -c` in the
+// instance root. A non-zero exit or a timeout plans an instance-check task.
+type Check struct {
+	Name     string   `toml:"name"`     // slug, unique
+	Run      string   `toml:"run"`      // shell command
+	Priority string   `toml:"priority"` // low | medium | high (the task's risk)
+	Note     string   `toml:"note"`     // what the gardener should do when it fails
+	Timeout  Duration `toml:"timeout"`
+}
+
+// DefaultCheckTimeout bounds a garden check that sets no timeout.
+var DefaultCheckTimeout = Duration{Seconds: 600}
+
+var checkName = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
 // Telemetry holds local telemetry settings.
 type Telemetry struct {
@@ -298,6 +317,7 @@ func Parse(raw []byte) (Config, []string, error) {
 		}
 		sort.Strings(warnings)
 	}
+	cfg.Garden.defaultChecks()
 	if err := cfg.Validate(); err != nil {
 		return Config{}, nil, err
 	}
@@ -374,6 +394,42 @@ func (g *Garden) validate() []error {
 	}
 	if !oneOf(g.Forge, "auto", "github", "forgejo") {
 		errs = append(errs, fmt.Errorf("garden.forge must be auto|github|forgejo, got %q", g.Forge))
+	}
+	return append(errs, g.validateChecks()...)
+}
+
+// defaultChecks fills each check's timeout and priority when unset.
+func (g *Garden) defaultChecks() {
+	for i := range g.Checks {
+		c := &g.Checks[i]
+		if c.Timeout.Seconds == 0 {
+			c.Timeout = DefaultCheckTimeout
+		}
+		if c.Priority == "" {
+			c.Priority = "medium"
+		}
+	}
+}
+
+// validateChecks checks the [[garden.checks]] entries.
+func (g *Garden) validateChecks() []error {
+	var errs []error
+	seen := map[string]bool{}
+	for i, c := range g.Checks {
+		at := fmt.Sprintf("garden.checks[%d]", i)
+		switch {
+		case !checkName.MatchString(c.Name):
+			errs = append(errs, fmt.Errorf("%s.name must be a slug (a-z, 0-9, -), got %q", at, c.Name))
+		case seen[c.Name]:
+			errs = append(errs, fmt.Errorf("%s.name %q is not unique", at, c.Name))
+		}
+		seen[c.Name] = true
+		if strings.TrimSpace(c.Run) == "" {
+			errs = append(errs, fmt.Errorf("%s.run is required", at))
+		}
+		if !oneOf(c.Priority, "low", "medium", "high") {
+			errs = append(errs, fmt.Errorf("%s.priority must be low|medium|high, got %q", at, c.Priority))
+		}
 	}
 	return errs
 }

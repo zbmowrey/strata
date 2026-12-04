@@ -175,6 +175,13 @@ debt_inbox_days = 3          # debt is due when any threshold is crossed (07 §9
 debt_tasks = 10
 debt_days = 7
 
+# [[garden.checks]]           # instance checks run when the plan is written (07 §2, D-042); repeatable
+# name = "retrieval-gates"    # required, unique slug → task instance-check:check:<name>
+# run = "strata bench retrieval --suite gates"   # required; `sh -c` in the instance root
+# timeout = "10m"             # default 10m; a timeout fails the check
+# priority = "medium"         # low | medium | high → the task's risk
+# note = "what the gardener should do when it fails"
+
 [telemetry]
 enabled = true
 retention = "180d"

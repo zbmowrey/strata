@@ -129,6 +129,9 @@ func TestPlanGoldenEveryTaskType(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, typ := range TaskTypes {
+		if typ == InstanceCheck {
+			continue // runs only when the plan is written with fixes applied (checks_test.go)
+		}
 		if p.Counts[typ] == 0 {
 			t.Errorf("no %s task", typ)
 		}

@@ -85,6 +85,7 @@ func (r *run) analyze() error {
 	for _, a := range []func() error{
 		r.inbox, r.duplicates, r.oversize, r.orphans, r.drift, r.stale, r.cold, r.retire, r.gaps, r.projects,
 		r.promotions, r.scriptify, r.brokenLinks, r.conflicts, r.answers, r.deprecatedScripts, r.benchGrow,
+		r.instanceChecks,
 	} {
 		if err := a(); err != nil {
 			return err

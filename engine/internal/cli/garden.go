@@ -202,6 +202,17 @@ func (a *app) printGarden(p *garden.Plan, opt garden.Options) error {
 	if !opt.Plan {
 		return nil
 	}
+	for _, c := range p.Checks {
+		line := "check  " + c.Name + ": " + c.Status
+		if c.Status == garden.CheckNotRun {
+			line = "check  " + c.Name + ": not run (runs with --plan)"
+		} else if c.Duration != "" {
+			line += " (" + c.Duration + ")"
+		}
+		if err := a.printf("%s\n", line); err != nil {
+			return err
+		}
+	}
 	if len(p.Tasks) == 0 {
 		return a.printf("garden is tidy\n")
 	}
