@@ -6,6 +6,21 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.1.23] - 2026-12-04
+
+### Added
+
+- **`strata search --also '<wording>'` (D-043).** Runs up to 4 other wordings of the same
+  question in one call (one process, one index handle and embedder) and interleaves the
+  rankings round-robin, the question as written first, without duplicates, cut to `--limit`.
+  Every wording gets the flag filters and the first query's inline filters. JSON hits carry
+  `via` (the wording that found them first) and the result carries `also`; `--explain` prints
+  `via`; telemetry records `n_also`. In know's R-29 experiment, agent rewrites searched as extra
+  subqueries raised vocabulary-mismatch nDCG@10 from 0.20 to 0.54; this makes the tactic one
+  call instead of three. On know's 322-question suite the merged top 5 equals the three-call
+  merge on every question; at the same listing size answers found are identical and wall time
+  per question falls 37% (68 → 43 ms p50). The strata-search skill shows it.
+
 ## [0.1.22] - 2026-12-03
 
 ### Added

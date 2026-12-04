@@ -78,6 +78,7 @@ type Hit struct {
 	Expired    bool     `json:"expired,omitempty"` // past its expires date (de-ranked like deprecated)
 	Proposed   bool     `json:"proposed,omitempty"`
 	Exact      bool     `json:"exact,omitempty"`
+	Via        string   `json:"via,omitempty"` // with --also: the wording that found it first
 	rowid      int64
 	relaxed    bool // reached only through the relaxed (any-term) stage
 }
@@ -91,6 +92,7 @@ type Result struct {
 	Total       int      `json:"total"`
 	MS          int64    `json:"ms"`
 	Stale       int      `json:"stale"`
+	Also        []string `json:"also,omitempty"` // the extra wordings merged in (--also)
 }
 
 // Searcher runs queries against one index.

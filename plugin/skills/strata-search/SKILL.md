@@ -36,6 +36,11 @@ Whitespace = AND · `OR` (uppercase) · `"exact phrase"` · `-term` excludes · 
 
 Every filter has a flag (`--kind`, `--tag`, …); `--explain` shows scoring; `--limit N`.
 
+**Different words than the notes?** Keep the question as written and add 1–2 rewrites in the
+notes' likely vocabulary (tool names, technical terms, config keys) in the same call:
+`strata search 'how do I stop the box sleeping' --also 'macos pmset sleep disable'`. Hits
+interleave round-robin; the question as written always ranks first.
+
 ## Recipes
 
 ```
