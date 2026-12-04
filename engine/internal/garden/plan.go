@@ -32,6 +32,7 @@ const (
 	FixOrphan         = "fix-orphan"
 	ReverifyDrift     = "reverify-drift"
 	ReverifyStale     = "reverify-stale"
+	InstanceCheck     = "instance-check"
 	ArchiveCold       = "archive-cold"
 	ArchiveExpired    = "archive-expired"
 	ArchiveSuperseded = "archive-superseded"
@@ -51,7 +52,7 @@ const (
 
 // TaskTypes lists every task type in plan order.
 var TaskTypes = []string{
-	FileInbox, MergeDuplicates, SplitOversize, FixOrphan, ReverifyDrift, ReverifyStale, ArchiveCold,
+	FileInbox, MergeDuplicates, SplitOversize, FixOrphan, ReverifyDrift, ReverifyStale, InstanceCheck, ArchiveCold,
 	ArchiveExpired, ArchiveSuperseded, AgingDraft, AgingDeprecated, FillGap, DistillProject,
 	Promote, Scriptify, FixBrokenLink, ResolveConflict, ApplyAnswer, StaleProject, DeprecatedScript, BenchGrow,
 }
@@ -73,7 +74,7 @@ var Classes = []string{ClassRetirement, ClassValidation, ClassReconciliation, Cl
 // taskClass maps every task type to its class.
 var taskClass = map[string]string{
 	ArchiveExpired: ClassRetirement, ArchiveSuperseded: ClassRetirement, AgingDraft: ClassRetirement, AgingDeprecated: ClassRetirement,
-	ReverifyDrift: ClassValidation, ReverifyStale: ClassValidation, ResolveConflict: ClassValidation, FixBrokenLink: ClassValidation,
+	ReverifyDrift: ClassValidation, ReverifyStale: ClassValidation, InstanceCheck: ClassValidation, ResolveConflict: ClassValidation, FixBrokenLink: ClassValidation,
 	MergeDuplicates: ClassReconciliation, ApplyAnswer: ClassReconciliation,
 	Promote: ClassPatterns, Scriptify: ClassPatterns, FillGap: ClassPatterns, BenchGrow: ClassPatterns, ArchiveCold: ClassPatterns,
 	StaleProject: ClassHousekeeping, DeprecatedScript: ClassHousekeeping, DistillProject: ClassHousekeeping,
@@ -113,6 +114,7 @@ type Plan struct {
 	Generated string         `json:"generated"` // YYYY-MM-DD
 	Fixes     []Fix          `json:"fixes"`
 	Tasks     []Task         `json:"tasks"`
+	Checks    []CheckResult  `json:"checks,omitempty"` // [[garden.checks]] outcomes (07 §2)
 	Warnings  []string       `json:"warnings,omitempty"`
 	V         int            `json:"v"`
 	Applied   bool           `json:"applied"` // fixes were applied (false: reported only)

@@ -20,6 +20,46 @@ func TestDefaultsValid(t *testing.T) {
 	}
 }
 
+func TestParseGardenChecks(t *testing.T) {
+	t.Parallel()
+	cfg, warns, err := Parse([]byte(`
+[[garden.checks]]
+name = "retrieval-gates"
+run = "strata bench retrieval --suite gates"
+timeout = "20m"
+priority = "high"
+note = "a content change degraded search"
+[[garden.checks]]
+name = "lint-labels"
+run = "make labels"
+`))
+	if err != nil || len(warns) != 0 {
+		t.Fatal(err, warns)
+	}
+	c := cfg.Garden.Checks
+	if len(c) != 2 || c[0].Name != "retrieval-gates" || c[0].Timeout.String() != "20m" || c[0].Priority != "high" || c[0].Note == "" {
+		t.Fatalf("checks %+v", c)
+	}
+	if c[1].Timeout != DefaultCheckTimeout || c[1].Timeout.String() != "10m" || c[1].Priority != "medium" || c[1].Note != "" {
+		t.Errorf("defaults %+v", c[1])
+	}
+	if len(Default().Garden.Checks) != 0 {
+		t.Error("checks default to none")
+	}
+	for raw, want := range map[string]string{
+		"[[garden.checks]]\nrun = \"true\"\n":                                                          "name must be a slug",
+		"[[garden.checks]]\nname = \"Bad Name\"\nrun = \"true\"\n":                                     "name must be a slug",
+		"[[garden.checks]]\nname = \"a\"\n":                                                            "run is required",
+		"[[garden.checks]]\nname = \"a\"\nrun = \"true\"\npriority = \"urgent\"\n":                     "priority must be low|medium|high",
+		"[[garden.checks]]\nname = \"a\"\nrun = \"x\"\n[[garden.checks]]\nname = \"a\"\nrun = \"y\"\n": "not unique",
+		"[[garden.checks]]\nname = \"a\"\nrun = \"x\"\ntimeout = \"soon\"\n":                           "invalid duration",
+	} {
+		if _, _, err := Parse([]byte(raw)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: err %v, want %q", raw, err, want)
+		}
+	}
+}
+
 func TestParseOverridesAndWarnings(t *testing.T) {
 	t.Parallel()
 	cfg, warns, err := Parse([]byte(`

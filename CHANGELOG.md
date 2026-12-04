@@ -6,6 +6,22 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.1.22] - 2026-12-03
+
+### Added
+
+- **Instance-defined garden checks (D-042).** `[[garden.checks]]` entries in
+  `.strata/config.toml` (`name`, `run`, `timeout` default 10m, `priority` low|medium|high
+  default medium, `note`) are run with `sh -c` in the instance root when the plan is written
+  (`strata garden --plan`, `garden start`/`launch`), with `STRATA_GARDEN=1` and
+  `STRATA_NO_AUTOLAUNCH=1` set. A non-zero exit or a timeout plans one `instance-check` task
+  (class validation, planned right after `reverify-stale`, risk = priority) whose evidence carries
+  the command, exit code (or `"timeout"`), duration, the last 4 KB of combined output and the
+  note. `--auto` never runs them, and plain `strata garden` lists them as "not run (runs with
+  --plan)". The plan gains a `checks` list of outcomes. Lets an instance run, say, its retrieval
+  gate suite while gardening, so a content change that degrades search is caught. The
+  strata-garden skill has the `instance-check` recipe.
+
 ### Fixed
 
 - **Repo-scope gates no longer replay stale cached results when a gitignored file changes.**

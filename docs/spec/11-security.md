@@ -43,6 +43,7 @@ Rules:
 
 - Side-effect classes and their enforcement: [04](04-scriptorium.md) §4.
 - `strata run` executes with an explicit argv (no shell), a timeout, the repo root as cwd, and environment passthrough limited to the manifest's `env` names plus `PATH`, `HOME`, locale, and toolchain variables (`GOPATH`, `GOCACHE`, `UV_*`, …).
+- Instance garden checks (`[[garden.checks]]`, [07](07-gardener.md) §2, D-042) are the one place the engine runs a shell (`sh -c` in the instance root): the command is written by whoever controls `.strata/config.toml`, the same trust as gate commands in `.strata/gates.toml`, and the engine interpolates nothing into it. They run only when the garden plan is written, never from a hook.
 - `writes-local` scripts: the engine snapshots `git status --porcelain` before/after and fails the run if paths outside declared `writes` globs changed.
 - `destructive` scripts require `--yes` and print a pre-flight summary; they are never auto-allowed.
 
