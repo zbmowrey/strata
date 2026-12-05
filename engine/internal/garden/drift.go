@@ -33,10 +33,19 @@ type fileRef struct {
 	Repo, Rev, Path string
 }
 
-var lineSuffix = regexp.MustCompile(`:\d+(-\d+)?$`)
+var (
+	lineSuffix = regexp.MustCompile(`:\d+(-\d+)?$`)
+	// shaRev is a commit sha used as a rev ("<dir>@<sha>:<path>" or
+	// "<dir> <sha>:<path>"). A pinned commit says nothing about whether the
+	// claim still holds, so such a ref reads the working-tree file instead.
+	shaRev = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
+	atSha  = regexp.MustCompile(`^([^@\s]+)@([0-9a-f]{7,40}):(.+)$`)
+)
 
 // parseFileRef resolves a file source ref (docs/spec/02-knowledge.md §2.1):
 // a path relative to root, an absolute or "~/" path, or "<dir> <rev>:<path>".
+// A commit sha as the rev ("<dir> <sha>:<path>", or the legacy
+// "<dir>@<sha>:<path>") is ignored: the working-tree file at <dir>/<path> is read.
 // A trailing " (…)" annotation, a "#anchor" and a ":N"/":N-M" line suffix
 // are stripped. ok is false for refs it cannot resolve to one file: globs,
 // brace lists, placeholders and free text.
@@ -49,6 +58,9 @@ func parseFileRef(ref, root, home string) (fileRef, bool) {
 	}
 	if s == "" || strings.ContainsAny(s, "*{<") {
 		return fileRef{}, false
+	}
+	if m := atSha.FindStringSubmatch(s); m != nil {
+		return workTreeRef(m[1], m[3], root, home)
 	}
 	if dir, rest, spaced := strings.Cut(s, " "); spaced {
 		return parseRevRef(dir, rest, root, home)
@@ -68,11 +80,27 @@ func parseRevRef(dir, rest, root, home string) (fileRef, bool) {
 	if !hasRev || rev == "" || p == "" || strings.ContainsAny(rev+p, " \t") {
 		return fileRef{}, false
 	}
+	if shaRev.MatchString(rev) {
+		return workTreeRef(dir, p, root, home)
+	}
 	repo, ok := expandPath(dir, root, home)
 	if !ok {
 		return fileRef{}, false
 	}
 	return fileRef{Repo: repo, Rev: rev, Path: filepath.ToSlash(filepath.Clean(p))}, true
+}
+
+// workTreeRef resolves <dir>/<path> in the working tree.
+func workTreeRef(dir, p, root, home string) (fileRef, bool) {
+	p = strings.TrimPrefix(stripLocator(p), "./")
+	if p == "" {
+		return fileRef{}, false
+	}
+	repo, ok := expandPath(dir, root, home)
+	if !ok {
+		return fileRef{}, false
+	}
+	return fileRef{Path: filepath.Join(repo, p)}, true
 }
 
 // stripLocator drops a "#anchor" and a ":N" / ":N-M" line suffix.

@@ -78,7 +78,8 @@ blocking gate whose findings can't be fixed mechanically; low confidence.
 Tasks with `escalate: true` are always questions.
 
 ```
-strata questions ask "merge a + b? both user-stated and they disagree on X" --blocking a,b
+strata questions ask "merge a + b? both user-stated and they disagree on X" --blocking a,b \
+  --option "keep a" --option "keep b" --option "merge, keeping X from a"
 ```
 
 ## Commits

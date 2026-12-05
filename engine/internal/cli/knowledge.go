@@ -357,7 +357,7 @@ func questionsShowCmd(a *app) *cobra.Command {
 }
 
 func questionsAskCmd(a *app) *cobra.Command {
-	var blocking []string
+	var blocking, options []string
 	ask := &cobra.Command{
 		Use: `ask "<question>"`, Short: "Raise a question for the human", Args: cobra.MinimumNArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
@@ -365,7 +365,7 @@ func questionsAskCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			rel, err := st.Ask(strings.Join(args, " "), blocking, "claude")
+			rel, err := st.Ask(strings.Join(args, " "), blocking, options, "claude")
 			if err != nil {
 				return err
 			}
@@ -373,6 +373,7 @@ func questionsAskCmd(a *app) *cobra.Command {
 		},
 	}
 	ask.Flags().StringSliceVar(&blocking, "blocking", nil, "ids waiting on the answer")
+	ask.Flags().StringArrayVar(&options, "option", nil, "a choice for the human, listed under ## Options (repeat for each)")
 	return ask
 }
 

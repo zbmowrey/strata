@@ -76,7 +76,7 @@ as `distinct_from`, so the pair is never flagged again). `--force` is a last res
 
 A shard is wrong → correct it now: fix the claim, add the evidence to `sources`, bump
 `updated` (and `verified_at` if you confirmed it). Never overwrite `trust: user-stated` —
-`strata questions ask "<question>" --blocking <id>` and tell the user. Precedence:
+`strata questions ask "<question>" --blocking <id> --option "…" --option "…"` and tell the user. Precedence:
 user-stated > verified > observed > inferred. When the user corrects a shard: fix it (if
 not user-stated), capture `--type correction --shard <id>`, then file that `--into <id>`.
 
@@ -87,8 +87,9 @@ not user-stated), capture `--type correction --shard <id>`, then file that `--in
 created, updated`; `sources` (kind ∈ user/url/file/commit/session/script/doc, `ref`, `at`)
   for trust ≥ observed. Prefer existing tags (`tag/new` warns on a new one).
 - Cite the `file` that backs each concrete value (version, size, count, IP, setting). A value
-  with no file behind it can't be re-checked. When you re-verify a shard, bump that source's
-  `at`. The garden's `reverify-drift` task flags file sources that changed after their `at`.
+  with no file behind it can't be re-checked. Cite the working-tree path
+  (`~/code/k8s/docs/cnpg.md`), not a commit: a pinned sha never drifts, so it hides staleness,
+  and git may delete it. When you re-verify a shard, bump that source's `at`. The garden's `reverify-drift` task flags file sources that changed after their `at`.
 - Useful: `aliases` (other names people search), `applies_to` (code globs → pre-edit
   advisory), `scripts:`/`gates:` (enforcement), `verify: {script: …}`, `review_after`,
   `expires: YYYY-MM-DD` (a dated claim; archived after that day).

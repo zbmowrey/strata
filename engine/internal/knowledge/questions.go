@@ -87,8 +87,10 @@ func (s *Store) ShowQuestion(id string) (string, error) {
 	return string(raw), nil
 }
 
-// Ask raises a question (raised_by claude) and returns its path.
-func (s *Store) Ask(text string, blocking []string, raisedBy string) (string, error) {
+// Ask raises a question (raised_by claude) and returns its path. options are
+// the choices the asker sees, numbered under ## Options; with none, the
+// section says so and the human answers in their own words.
+func (s *Store) Ask(text string, blocking, options []string, raisedBy string) (string, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return "", fail.New(fail.Usage, `strata questions ask "<question>"`, "empty question")
@@ -106,7 +108,7 @@ func (s *Store) Ask(text string, blocking []string, raisedBy string) (string, er
 		id = fmt.Sprintf("q-%s-%s-%d", s.now().Format("20060102"), Slugify(text, 40), i)
 	}
 	content := "---\nid: " + id + "\nstatus: open\nraised_by: " + raisedBy + "\nraised: " + s.today() +
-		"\nblocking: " + Value(blocking) + "\n---\n## Question\n" + text + "\n## Options\n1. TODO\n## Answer\n" +
+		"\nblocking: " + Value(blocking) + "\n---\n## Question\n" + text + "\n## Options\n" + optionList(options) + "## Answer\n" +
 		answerPlaceholder + id + " -->\n"
 	rel := s.questionPath(id)
 	if err := s.writeFile(rel, []byte(content)); err != nil {
@@ -156,4 +158,20 @@ func (s *Store) Apply(id string) (string, error) {
 		return "", err
 	}
 	return rel, nil
+}
+
+// optionList numbers the non-empty options, one per line.
+func optionList(options []string) string {
+	var b strings.Builder
+	n := 0
+	for _, o := range options {
+		if o = strings.TrimSpace(o); o != "" {
+			n++
+			fmt.Fprintf(&b, "%d. %s\n", n, o)
+		}
+	}
+	if n == 0 {
+		return "None proposed: answer in your own words.\n"
+	}
+	return b.String()
 }
