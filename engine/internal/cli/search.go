@@ -358,7 +358,7 @@ func (a *app) searchLines(res *search.Result, table, explain bool) error {
 		}
 	}
 	for _, h := range res.Hits {
-		prefix := fmt.Sprintf("%s  %s  %4.2f  ", render.Pad(h.ID, idW), render.Pad(kindLabel(h), kindW), h.Score)
+		prefix := fmt.Sprintf("%s  %s  %4.2f  ", render.PadKeep(h.ID, idW), render.Pad(kindLabel(h), kindW), h.Score)
 		line := prefix + render.Truncate(hitText(h), width-render.Runes(prefix))
 		if err := a.printf("%s\n", strings.TrimRight(line, " ")); err != nil {
 			return err

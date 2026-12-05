@@ -131,7 +131,7 @@ func (a *app) printScripts(rows []scriptRow, format string) error {
 		idW = max(idW, render.Runes(r.ID))
 	}
 	for _, r := range rows {
-		prefix := fmt.Sprintf("%s  %s  %s  ", render.Pad(r.ID, min(idW, 40)), render.Pad(r.SideEffect, 12), render.Pad(r.Runtime, 6))
+		prefix := fmt.Sprintf("%s  %s  %s  ", render.PadKeep(r.ID, min(idW, 40)), render.Pad(r.SideEffect, 12), render.Pad(r.Runtime, 6))
 		text := r.Summary
 		if r.Status == "deprecated" || r.Status == "draft" {
 			text = "(" + r.Status + ") " + text

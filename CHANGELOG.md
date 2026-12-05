@@ -6,6 +6,16 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.1.25] - 2026-12-05
+
+### Fixed
+
+- **Listings never cut an id.** `search`, `related`, `scripts` and `project list` padded the id column
+  to 40 runes and truncated longer ids with "…", so a reader could not pass the id to `show`. In
+  know, 17 documents have ids over 40 runes, and an L-020 verifier lost two hits this way. Ids now
+  overflow their column instead (`render.PadKeep`); the title or summary is shortened to fit the
+  line width.
+
 ## [0.1.24] - 2026-12-04
 
 ### Fixed
