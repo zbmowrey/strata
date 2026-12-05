@@ -6,6 +6,20 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.1.24] - 2026-12-04
+
+### Fixed
+
+- **Superseded, deprecated and expired documents are demoted in dense fusion too.** The
+  status multiplier (superseded 0.3, deprecated 0.5, draft 0.8, expired capped at 0.5)
+  applied only to the lexical score. The dense list ranks raw cosine, so a superseded
+  near-duplicate of the current shard took dense rank 2 and, at the relaxed-gate dense weight 5,
+  fused into the top 3. Each document's dense RRF term is now scaled by its status multiplier.
+  In know's L-012/R-30 (40 planted superseded twins, 49 affected questions), twins in the top 5
+  fell from 31 questions to 3 and nDCG@10 rose +0.022 (p 0.0001). The live 322-question suite
+  was unchanged (+0.001, p 0.55). Scaling the cosine instead was tried and rejected: cosines sit
+  in a narrow band, so it over-demoted drafts.
+
 ## [0.1.23] - 2026-12-04
 
 ### Added

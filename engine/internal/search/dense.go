@@ -101,17 +101,27 @@ func (s *Searcher) fuse(ctx context.Context, req Request, w *where, text string,
 		fused[lex[i].rowid] += info.LexWeight / float64(rrfK+i+1)
 	}
 	extra := map[int64]*candidate{}
-	for i, d := range dense {
+	for _, d := range dense {
 		if _, ok := byRow[d.rowid]; !ok {
 			if _, seen := extra[d.rowid]; !seen {
 				order = append(order, d.rowid)
 				extra[d.rowid] = &candidate{}
 			}
 		}
-		fused[d.rowid] += info.DenseWeight / float64(rrfK+i+1)
 	}
 	if err := s.hydrateExtra(ctx, extra, w, req, byRow); err != nil {
 		return nil, nil, err
+	}
+	// The dense list is raw cosine, so a superseded near-duplicate ranks
+	// beside the current shard. Scale each dense contribution by the status
+	// multiplier the lexical score already carries (R-30, found by know's
+	// L-012); on the cosine itself it over-demotes drafts.
+	for i, d := range dense {
+		m := 1.0
+		if h, ok := byRow[d.rowid]; ok {
+			m = statusOf(h)
+		}
+		fused[d.rowid] += info.DenseWeight * m / float64(rrfK+i+1)
 	}
 	out := assemble(order, len(lex), byRow, fused, dense, req.Explain)
 	return out, info, nil
