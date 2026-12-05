@@ -45,6 +45,15 @@ func Pad(s string, n int) string {
 	return s
 }
 
+// PadKeep right-pads s with spaces to n runes and never cuts it. Use it for ids and other
+// handles a reader copies into the next command: a longer value overflows its column.
+func PadKeep(s string, n int) string {
+	if k := utf8.RuneCountInString(s); k < n {
+		return s + strings.Repeat(" ", n-k)
+	}
+	return s
+}
+
 // OneLine collapses whitespace runs (including newlines) into single spaces.
 func OneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 

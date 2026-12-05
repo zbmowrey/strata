@@ -123,7 +123,7 @@ func (a *app) projectLines(sums []projects.Summary) error {
 		if s.Stale {
 			flag = "  ⚠ stale — pause or close?"
 		}
-		line := fmt.Sprintf("%s  %-8s  %s  %s%s", render.Pad(s.Slug, min(w, 40)), status, s.LastActivity, s.Title, flag)
+		line := fmt.Sprintf("%s  %-8s  %s  %s%s", render.PadKeep(s.Slug, min(w, 40)), status, s.LastActivity, s.Title, flag)
 		if err := a.printf("%s\n", render.Truncate(line, a.width())); err != nil {
 			return err
 		}
