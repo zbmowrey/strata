@@ -6,6 +6,23 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.1.26] - 2026-12-05
+
+### Added
+
+- **`strata questions ask --option "<choice>"`** (repeatable) lists the choices under `## Options`,
+  numbered. With none, the section says to answer in your own words; it no longer writes a
+  `1. TODO` placeholder that the completeness lint then flags. The garden's poison-task questions
+  now offer their three choices.
+
+### Fixed
+
+- **File sources pinned to a commit now resolve.** `<dir>@<sha>:<path>` (written by agents in
+  know: 1,024 of 1,043 drifting sources) was read as a working-tree path and reported missing on
+  every garden run, and `<dir> <sha>:<path>` could never drift. A commit sha as the rev is now
+  ignored and the working-tree file `<dir>/<path>` is checked. The capture skill, scribe and
+  spec say to cite the working-tree path instead of a commit.
+
 ## [0.1.25] - 2026-12-05
 
 ### Fixed

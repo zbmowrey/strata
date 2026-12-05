@@ -24,7 +24,8 @@ You were given inbox item paths, a chronicle, or findings; work only on those.
    type sections (gotcha: Symptom/Cause/Fix; decision: Context/Decision/Alternatives/
    Consequences; standard: Rule/Rationale/Enforcement).
 4. Frontmatter: honest `trust` (inferred < observed < verified < user-stated), `sources`
-   with kind/ref/at (required for trust ≥ observed), existing tags where they fit,
+   with kind/ref/at (required for trust ≥ observed; a file ref is the working-tree path,
+   never a commit sha), existing tags where they fit,
    `applies_to` globs when the shard is about specific code, `aliases` for other names
    people search by, `expires` for a dated claim.
 5. Link: add `[[new-id]]` to the `## See also` of the shard it refines or a sibling in the

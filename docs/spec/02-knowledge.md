@@ -47,7 +47,7 @@ sensitive: false                       # optional; true only valid under knowled
 
 `kind` ∈ `user` (the human said so; `ref` = short quote or context), `url`, `file` (repo path + optional line/anchor), `commit` (sha), `session` (project log anchor), `script` (script id + invocation that verified it), `doc` (external doc title/version). `at` is the date observed. Sources are what make correction possible: a shard without a source can't be re-verified.
 
-A `file` ref takes one of three forms: a path relative to the instance root (`engine/internal/x.go`); an absolute path or one starting `~/` (`~/code/nas/CLAUDE.md`); or `<dir> <rev>:<path>`, the path as of a git revision in the repository at `<dir>` (`~/code/k8s origin/main:docs/nas.md`). A trailing ` (…)` annotation, a `#anchor` and a `:N` / `:N-M` line suffix may follow and are ignored when the file is resolved. Refs with glob, brace or placeholder characters (`*`, `{`, `<`) are allowed but cannot be checked. The gardener compares each resolvable file's last change (git commit date, else mtime) with `at` and plans `reverify-drift` when the file changed later or is gone ([07](07-gardener.md) §2). So **bump a source's `at` whenever you re-verify the claim against that file**, as you bump `verified_at`; an `at` left at the first observation makes every later edit to the file look like drift.
+A `file` ref takes one of three forms: a path relative to the instance root (`engine/internal/x.go`); an absolute path or one starting `~/` (`~/code/nas/CLAUDE.md`); or `<dir> <rev>:<path>`, the path as of a git revision in the repository at `<dir>` (`~/code/k8s origin/main:docs/nas.md`), for a branch the working tree does not hold. Cite the working-tree path rather than a commit: a commit sha as the rev (`<dir> <sha>:<path>`, or the legacy `<dir>@<sha>:<path>`) is ignored and `<dir>/<path>` is read, because a pinned commit never changes and so cannot show drift. A trailing ` (…)` annotation, a `#anchor` and a `:N` / `:N-M` line suffix may follow and are ignored when the file is resolved. Refs with glob, brace or placeholder characters (`*`, `{`, `<`) are allowed but cannot be checked. The gardener compares each resolvable file's last change (git commit date, else mtime) with `at` and plans `reverify-drift` when the file changed later or is gone ([07](07-gardener.md) §2). So **bump a source's `at` whenever you re-verify the claim against that file**, as you bump `verified_at`; an `at` left at the first observation makes every later edit to the file look like drift.
 
 ### 2.2 Validation
 
@@ -179,7 +179,7 @@ Shard [[x]] (user-stated) says A; script `y` output shows B. Which is correct?
 <!-- human writes here; then: strata questions answer <id> -->
 ```
 
-`strata questions list` shows open questions; the SessionStart summary shows the count; the plugin status line shows the count; garden PR bodies list newly raised ones. When answered, the gardener applies the answer and records it as a `trust: user-stated` source.
+`strata questions ask "<question>" [--blocking <ids>] [--option "<choice>"]…` writes the file; each `--option` becomes a numbered line under `## Options` (with none, the section says to answer in your own words). `strata questions list` shows open questions; the SessionStart summary shows the count; the plugin status line shows the count; garden PR bodies list newly raised ones. When answered, the gardener applies the answer and records it as a `trust: user-stated` source.
 
 ### 8.3 Archive (`knowledge/_archive/`)
 

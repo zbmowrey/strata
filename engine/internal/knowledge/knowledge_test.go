@@ -243,11 +243,14 @@ func TestArchiveAndSupersede(t *testing.T) {
 func TestQuestions(t *testing.T) {
 	t.Parallel()
 	s, dir := newStore(t)
-	rel, err := s.Ask("Is 85% still the coverage target?", []string{"coverage-floor"}, "")
+	rel, err := s.Ask("Is 85% still the coverage target?", []string{"coverage-floor"}, []string{"Yes, keep 85%.", " ", "No, lower it to 80%."}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rel2, err := s.Ask("Is 85% still the coverage target?", nil, "gardener"); err != nil || rel2 == rel {
+	if raw := read(t, dir, rel); !strings.Contains(raw, "## Options\n1. Yes, keep 85%.\n2. No, lower it to 80%.\n## Answer") || strings.Contains(raw, "TODO") {
+		t.Fatalf("options: %s", raw)
+	}
+	if rel2, err := s.Ask("Is 85% still the coverage target?", nil, nil, "gardener"); err != nil || rel2 == rel {
 		t.Fatalf("duplicate ask %s %v", rel2, err)
 	}
 	qs, err := s.Questions(false)
@@ -278,7 +281,7 @@ func TestQuestions(t *testing.T) {
 	if _, err := s.Answer("q-nope"); err == nil {
 		t.Fatal("answer missing question")
 	}
-	if _, err := s.Ask("  ", nil, ""); fail.CodeOf(err) != fail.Usage {
+	if _, err := s.Ask("  ", nil, nil, ""); fail.CodeOf(err) != fail.Usage {
 		t.Fatal("empty ask")
 	}
 	lintClean(t, dir)

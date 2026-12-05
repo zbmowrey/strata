@@ -32,6 +32,11 @@ func TestParseFileRef(t *testing.T) {
 		{"~/code/k8s origin/main:docs/nas.md", fileRef{Repo: "/home/u/code/k8s", Rev: "origin/main", Path: "docs/nas.md"}, true},
 		{"~/code/k8s origin/main:docs/nas.md (NFS Exports)", fileRef{Repo: "/home/u/code/k8s", Rev: "origin/main", Path: "docs/nas.md"}, true},
 		{"~/code/k8s HEAD~2:src/a.go:10-20", fileRef{Repo: "/home/u/code/k8s", Rev: "HEAD~2", Path: "src/a.go"}, true},
+		// A commit sha is ignored: the working-tree file is read.
+		{"~/code/tube@f509f54:docs/spec/a.md", fileRef{Path: "/home/u/code/tube/docs/spec/a.md"}, true},
+		{"~/code/tube@f509f54:src/a.ts:10-20 (route)", fileRef{Path: "/home/u/code/tube/src/a.ts"}, true},
+		{"~/code/k8s 2080a8f:docs/cnpg.md", fileRef{Path: "/home/u/code/k8s/docs/cnpg.md"}, true},
+		{"~/code/k8s 2080a8f0c3d1e9f4b6a7c8d9e0f1a2b3c4d5e6f7:docs/cnpg.md", fileRef{Path: "/home/u/code/k8s/docs/cnpg.md"}, true},
 		// Skipped: globs, brace lists, placeholders, free text, a rev-less dir+path.
 		{"~/code/k8s origin/main:infra/**/values.yaml", fileRef{}, false},
 		{"~/code/{flix/.env.example,tube/CLAUDE.md}", fileRef{}, false},

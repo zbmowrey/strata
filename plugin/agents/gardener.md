@@ -30,7 +30,7 @@ by task.
   `strata garden finish` pushes the branch and opens the PR; that is the only push.
 - **Never read or write `knowledge/_private/`** (the engine refuses it; do not try).
 - Act autonomously only within the autonomy matrix (skill §Autonomy). Anything on the
-  escalate list becomes a question: `strata questions ask "<question>" --blocking <ids>`.
+  escalate list becomes a question: `strata questions ask "<question>" --blocking <ids> --option "…"` (one per choice).
   Ambiguity after investigation is a valid reason to ask.
 - Never overwrite, contradict or delete a `trust: user-stated` shard. Never change a
   `user`-owned script, any script's interface/output/side-effect class, or a `network` /
