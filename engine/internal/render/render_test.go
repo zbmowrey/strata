@@ -73,6 +73,9 @@ func TestTextHelpers(t *testing.T) {
 	if Pad("ab", 4) != "ab  " || Pad("abcdef", 3) != "ab…" {
 		t.Fatal("Pad")
 	}
+	if PadKeep("ab", 4) != "ab  " || PadKeep("abcdef", 3) != "abcdef" {
+		t.Fatal("PadKeep")
+	}
 	if OneLine(" a \n b\t c ") != "a b c" || Runes("héllo") != 5 {
 		t.Fatal("OneLine/Runes")
 	}

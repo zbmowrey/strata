@@ -65,7 +65,7 @@ func (a *app) printRelated(id string, rels []graph.Rel, format string) error {
 		w = max(w, render.Runes(r.ID))
 	}
 	for _, r := range rels {
-		line := fmt.Sprintf("%s  %5.2f  %s", render.Pad(r.ID, min(w, 40)), r.Score, r.Relation)
+		line := fmt.Sprintf("%s  %5.2f  %s", render.PadKeep(r.ID, min(w, 40)), r.Score, r.Relation)
 		if err := a.printf("%s\n", render.Truncate(line, a.width())); err != nil {
 			return err
 		}
@@ -126,7 +126,7 @@ func (a *app) contextLines(hits []search.ContextHit) error {
 		} else if h.Summary != "" {
 			text = h.Summary
 		}
-		prefix := fmt.Sprintf("%s  %s  ", render.Pad(h.ID, min(idW, 40)), render.Pad(label, 14))
+		prefix := fmt.Sprintf("%s  %s  ", render.PadKeep(h.ID, min(idW, 40)), render.Pad(label, 14))
 		if err := a.printf("%s\n", strings.TrimRight(prefix+render.Truncate(render.OneLine(text)+"  ["+h.Glob+"]", a.width()-render.Runes(prefix)), " ")); err != nil {
 			return err
 		}
