@@ -6,6 +6,15 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.1.27] - 2026-12-05
+
+### Fixed
+
+- **A shard's `gates:` entries resolve against gate ids.** The garden looked them up as documents,
+  so naming any configured gate (`gates: [shard-todo-wording]`) raised a `fix-broken-link` task.
+  An entry now passes when it is a gate id in `.strata/gates.toml`, or `<id>/<rule>` or
+  `<id>:<rule>`; only an unknown gate is a broken link.
+
 ## [0.1.26] - 2026-12-05
 
 ### Added
