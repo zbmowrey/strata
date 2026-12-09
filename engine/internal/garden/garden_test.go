@@ -103,6 +103,9 @@ func seeded(t *testing.T) *config.Instance {
 		nov = append(nov,
 			ev(d, s, "search", `"query":"Kafka consumer lag","zero":true,"top_ids":[]`),
 			ev(d, s, "bash", `"first_token":"docker","normalized_hash":"00000000000000aa","length":40`),
+			ev(d, s, "bash", `"first_token":"docker","normalized_hash":"00000000000000aa","length":44`),
+			ev(d, s, "bash", `"first_token":"docker","normalized_hash":"00000000000000aa","length":40`),
+			ev(d, s, "bash", `"first_token":"docker","normalized_hash":"00000000000000aa","length":40`),
 			ev(d, s, "show", `"ids":["jwt-clock-skew","auth-token-storage","oauth-scopes-glossary"]`))
 	}
 	nov = append(nov,

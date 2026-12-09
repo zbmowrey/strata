@@ -1,6 +1,7 @@
 package textsim
 
 import (
+	"math"
 	"strings"
 	"testing"
 )
@@ -81,5 +82,77 @@ func TestNegated(t *testing.T) {
 		if Negated(s) != want {
 			t.Errorf("%q: %v", s, !want)
 		}
+	}
+}
+
+// unit returns a unit vector at the given angle (radians) in the plane.
+func unit(angle float64) []float32 {
+	return []float32{float32(math.Cos(angle)), float32(math.Sin(angle)), 0}
+}
+
+func denseCorpus() []Doc {
+	return []Doc{
+		{ID: "pool-limit", Title: "Each service holds twenty database connections", Vec: unit(0)},
+		{ID: "pool-cap", Title: "Connection pools are capped per process", Vec: unit(0.2)},    // cosine 0.98 with pool-limit
+		{ID: "pool-never", Title: "Services never pool database connections", Vec: unit(0.1)}, // negated twin
+		{ID: "reviewed", Title: "Pool sizing was reviewed", Vec: unit(0.1), Distinct: []string{"pool-limit", "pool-cap"}},
+		{ID: "far", Title: "Kubernetes probes", Vec: unit(1.2)},
+		{ID: "no-vector", Title: "Something with no embedding"},
+		{ID: "other-model", Title: "A vector of another size", Vec: []float32{1, 0}},
+	}
+}
+
+func TestDensePairs(t *testing.T) {
+	t.Parallel()
+	if got := NewDupes(denseCorpus()).Pairs(); len(got) != 0 {
+		t.Fatalf("without WithDense the corpus has no duplicates: %+v", got)
+	}
+	d := NewDupes(denseCorpus()).WithDense(0.9)
+	got := d.Pairs()
+	if len(got) != 1 || d.Doc(got[0].A).ID != "pool-limit" || d.Doc(got[0].B).ID != "pool-cap" {
+		t.Fatalf("dense pairs (negation, distinct_from, missing and mismatched vectors excluded): %+v", got)
+	}
+	if p := got[0]; p.Lexical() || math.Abs(p.Cosine-math.Cos(0.2)) > 1e-4 {
+		t.Errorf("dense-only pair: %+v", p)
+	}
+	// The threshold decides: above the pair's cosine nothing matches, 0 is off.
+	if got := NewDupes(denseCorpus()).WithDense(0.99).Pairs(); len(got) != 0 {
+		t.Errorf("threshold 0.99: %+v", got)
+	}
+	if got := NewDupes(denseCorpus()).WithDense(0).Pairs(); len(got) != 0 {
+		t.Errorf("threshold 0: %+v", got)
+	}
+	// A lexical pair keeps its lexical scores and gains the cosine.
+	docs := corpus()
+	docs[0].Vec, docs[1].Vec = unit(0), unit(0.1)
+	for _, p := range NewDupes(docs).WithDense(0.9).Pairs() {
+		if p.A == 0 && p.B == 1 && (!p.Lexical() || p.Cosine < 0.99) {
+			t.Errorf("lexical+dense pair: %+v", p)
+		}
+	}
+}
+
+func TestDenseSimilar(t *testing.T) {
+	t.Parallel()
+	d := NewDupes(denseCorpus()).WithDense(0.9)
+	q := Doc{ID: "new-shard", Title: "How many connections a worker opens", Vec: unit(0.05)}
+	got := d.Similar(q)
+	if len(got) != 3 || d.Doc(got[0].Index).ID != "pool-limit" || d.Doc(got[1].Index).ID != "pool-cap" || d.Doc(got[2].Index).ID != "reviewed" {
+		t.Fatalf("similar: %+v", got)
+	}
+	if got[0].Lexical() || got[0].Cosine < 0.99 {
+		t.Errorf("match: %+v", got[0])
+	}
+	q.Distinct = []string{"pool-limit", "reviewed"}
+	if got = d.Similar(q); len(got) != 1 || d.Doc(got[0].Index).ID != "pool-cap" {
+		t.Errorf("distinct_from on the query: %+v", got)
+	}
+	q.Vec = nil
+	if got = d.Similar(q); len(got) != 0 {
+		t.Errorf("no query vector: %+v", got)
+	}
+	// A document is never its own duplicate.
+	if got = d.Similar(d.Doc(4)); len(got) != 0 {
+		t.Errorf("self: %+v", got)
 	}
 }

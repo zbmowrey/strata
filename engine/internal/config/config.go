@@ -38,6 +38,43 @@ type Config struct {
 	Gates      Gates      `toml:"gates"`
 	Scripts    Scripts    `toml:"scripts"`
 	Knowledge  Knowledge  `toml:"knowledge"`
+	Dupes      Dupes      `toml:"dupes"`
+}
+
+// Dupes configures duplicate detection beyond the fixed lexical rules
+// (docs/spec/07-gardener.md §2).
+type Dupes struct {
+	// DenseThreshold is the embedding cosine at or above which two shards
+	// are duplicate candidates (stored vectors, docs/embeddings.md). 0 turns
+	// the dense signal off; the lexical rules always apply.
+	DenseThreshold float64 `toml:"dense_threshold"`
+	// MaxDenseTasks caps the dense-only merge-duplicates tasks in one garden
+	// plan (highest cosine first).
+	MaxDenseTasks int `toml:"max_dense_tasks"`
+}
+
+// Scriptify bounds the garden's scriptify tasks (docs/spec/07-gardener.md §2):
+// a normalized bash command is a candidate only when it repeated MinRepeats
+// times across MinSessions sessions on MinDays distinct days.
+type Scriptify struct {
+	// Skip lists program names (the event's first_token) that are never
+	// candidates: navigation, inspection and tools that already run scripts.
+	Skip        []string `toml:"skip"`
+	MinRepeats  int      `toml:"min_repeats"`
+	MinSessions int      `toml:"min_sessions"`
+	MinDays     int      `toml:"min_days"`
+	// MinLength skips commands whose typical length is below this many bytes.
+	MinLength int `toml:"min_length"`
+	// MaxTasks caps the tasks in one plan, ranked by sessions × repeats; 0
+	// plans none.
+	MaxTasks int `toml:"max_tasks"`
+}
+
+// DefaultScriptifySkip is the default `[garden.scriptify] skip` list.
+func DefaultScriptifySkip() []string {
+	return strings.Fields(`cd ls pwd cat head tail less wc tree du df stat file which command type echo printf true test [ [[
+	grep rg find sed awk sort uniq cut tr jq xargs diff tee git gh mkdir rm cp mv touch chmod ln export set source env
+	for while if sleep time timeout open strata go python python3 uv node npm npx pnpm yarn cargo make just sh bash zsh`)
 }
 
 // Engine pins the minimum engine version.
@@ -239,6 +276,8 @@ type Garden struct {
 	// Checks are instance-defined commands run when the plan is written
 	// (`[[garden.checks]]`, 07 §2); a failing one becomes an instance-check task.
 	Checks []Check `toml:"checks"`
+	// Scriptify bounds the scriptify tasks (`[garden.scriptify]`).
+	Scriptify Scriptify `toml:"scriptify"`
 }
 
 // Check is one `[[garden.checks]]` entry: a command run with `sh -c` in the
@@ -304,7 +343,9 @@ func Default() Config {
 			Forge: "auto", BranchPrefix: "garden/", BenchTolerance: 0.02, OrphanMinAgeDays: 30, SupersededGraceDays: 30, AgingDays: 90, LeaseTTL: Duration{Seconds: 1800}, MaxAttempts: 3,
 			AutoLaunch: "off", SourceDrift: true, Model: "opus", Effort: "medium", Agent: "strata:gardener", MaxRun: Duration{Seconds: 5400},
 			MaxOpenPRs: 1, LaunchPerDay: 1, DebtInboxDays: 3, DebtTasks: 10, DebtDays: 7,
+			Scriptify: Scriptify{MinRepeats: 10, MinSessions: 3, MinDays: 3, MinLength: 20, MaxTasks: 5, Skip: DefaultScriptifySkip()},
 		},
+		Dupes:     Dupes{DenseThreshold: 0.88, MaxDenseTasks: 10},
 		Telemetry: Telemetry{Enabled: true, Retention: Days(180), StoreQueries: true},
 	}
 }
@@ -415,6 +456,7 @@ func (c *Config) Validate() error {
 	}
 	errs = append(errs, c.Search.validateScopes()...)
 	errs = append(errs, c.Garden.validate()...)
+	errs = append(errs, c.Dupes.validate()...)
 	if !oneOf(c.Scripts.DefaultRuntime, "go", "python", "rust", "typescript", "bash") {
 		errs = append(errs, fmt.Errorf("scripts.default_runtime unsupported: %q", c.Scripts.DefaultRuntime))
 	}
@@ -424,6 +466,38 @@ func (c *Config) Validate() error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// validate checks the [dupes] table.
+func (d *Dupes) validate() []error {
+	var errs []error
+	if t := d.DenseThreshold; t != 0 && (t < 0.5 || t > 1) {
+		errs = append(errs, fmt.Errorf("dupes.dense_threshold must be 0 (off) or between 0.5 and 1, got %g", t))
+	}
+	if d.MaxDenseTasks < 0 {
+		errs = append(errs, fmt.Errorf("dupes.max_dense_tasks must be >= 0, got %d", d.MaxDenseTasks))
+	}
+	return errs
+}
+
+// validate checks the [garden.scriptify] table.
+func (s *Scriptify) validate() []error {
+	var errs []error
+	for _, kv := range []struct {
+		k      string
+		v, min int
+	}{
+		{"min_repeats", s.MinRepeats, 1},
+		{"min_sessions", s.MinSessions, 1},
+		{"min_days", s.MinDays, 1},
+		{"min_length", s.MinLength, 0},
+		{"max_tasks", s.MaxTasks, 0},
+	} {
+		if kv.v < kv.min {
+			errs = append(errs, fmt.Errorf("garden.scriptify.%s must be >= %d, got %d", kv.k, kv.min, kv.v))
+		}
+	}
+	return errs
 }
 
 // validate checks the [garden] table.
@@ -465,6 +539,7 @@ func (g *Garden) validate() []error {
 	if !oneOf(g.Forge, "auto", "github", "forgejo") {
 		errs = append(errs, fmt.Errorf("garden.forge must be auto|github|forgejo, got %q", g.Forge))
 	}
+	errs = append(errs, g.Scriptify.validate()...)
 	return append(errs, g.validateChecks()...)
 }
 
