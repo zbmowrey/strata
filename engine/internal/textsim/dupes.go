@@ -1,8 +1,11 @@
 package textsim
 
 import (
+	"cmp"
 	"slices"
 	"strings"
+
+	"github.com/zbmowrey/strata/engine/internal/embed"
 )
 
 // Duplicate thresholds (docs/spec/07-gardener.md §2, 14 §2): the gardener's
@@ -29,23 +32,35 @@ type Doc struct {
 	// Distinct lists ids reviewed and recorded as not duplicates of this
 	// document (frontmatter distinct_from).
 	Distinct []string
+	// Vec is the document's unit-length embedding; nil leaves it out of the
+	// dense signal (WithDense).
+	Vec []float32
 }
 
 // Match is one likely duplicate: another document's index with the scores
 // that matched. TitleDice is 1 for an alias collision; a zero score did not
-// match.
+// match. Cosine is set only with WithDense.
 type Match struct {
 	Index       int
 	TitleDice   float64
 	BodyJaccard float64
+	Cosine      float64
 }
+
+// Lexical reports whether a lexical rule (title, alias or body) matched; a
+// match without one is a dense-only candidate.
+func (m Match) Lexical() bool { return m.TitleDice > 0 || m.BodyJaccard > 0 }
 
 // Pair is a likely duplicate pair of documents, A < B.
 type Pair struct {
 	A, B        int
 	TitleDice   float64
 	BodyJaccard float64
+	Cosine      float64
 }
+
+// Lexical reports whether a lexical rule matched the pair.
+func (p Pair) Lexical() bool { return p.TitleDice > 0 || p.BodyJaccard > 0 }
 
 // Dupes indexes a corpus for duplicate detection: trigram postings over
 // lowercase titles, aliases, and MinHash signatures bucketed by LSH bands.
@@ -59,6 +74,26 @@ type Dupes struct {
 	sigs    []Signature
 	hasSig  []bool
 	neg     []bool
+	dense   float64 // cosine threshold of the dense signal; 0 = off
+}
+
+// WithDense adds the dense signal: documents whose embeddings (Doc.Vec) have
+// cosine ≥ threshold are duplicate candidates too. A threshold of 0 turns it
+// off. Negation and distinct_from exclude dense candidates as they do
+// lexical ones.
+func (d *Dupes) WithDense(threshold float64) *Dupes {
+	d.dense = threshold
+	return d
+}
+
+// cosine returns the similarity of two embeddings when it reaches the dense
+// threshold.
+func (d *Dupes) cosine(a, b []float32) (float64, bool) {
+	if d.dense <= 0 || len(a) == 0 || len(a) != len(b) {
+		return 0, false
+	}
+	c := float64(embed.Cosine(a, b))
+	return c, c >= d.dense
 }
 
 // NewDupes indexes docs (their order is the Index of matches and pairs).
@@ -115,19 +150,30 @@ func (d *Dupes) Pairs() []Pair {
 	}
 	d.titlePairs(get)
 	d.bodyPairs(get)
+	d.densePairs(get)
 	out := make([]Pair, 0, len(scores))
 	for _, p := range scores {
 		if d.comparable(p.A, d.docs[p.B], d.neg[p.B]) {
 			out = append(out, *p)
 		}
 	}
-	slices.SortFunc(out, func(a, b Pair) int {
-		if a.A != b.A {
-			return a.A - b.A
-		}
-		return a.B - b.B
-	})
+	slices.SortFunc(out, func(a, b Pair) int { return cmp.Or(cmp.Compare(a.A, b.A), cmp.Compare(a.B, b.B)) })
 	return out
+}
+
+// densePairs scores pairs whose embeddings reach the dense threshold (an
+// exact scan over every pair of documents that have a vector).
+func (d *Dupes) densePairs(get func(a, b int) *Pair) {
+	if d.dense <= 0 {
+		return
+	}
+	for i := range d.docs {
+		for j := i + 1; j < len(d.docs); j++ {
+			if c, ok := d.cosine(d.docs[i].Vec, d.docs[j].Vec); ok {
+				get(i, j).Cosine = c
+			}
+		}
+	}
 }
 
 // titlePairs scores pairs whose titles match (Dice ≥ TitleDice) or where one
@@ -187,6 +233,11 @@ func (d *Dupes) Similar(q Doc) []Match {
 	}
 	d.aliasMatches(q, get)
 	d.bodyMatches(q, other, get)
+	for j := range d.docs {
+		if c, ok := d.cosine(q.Vec, d.docs[j].Vec); ok && other(j) {
+			get(j).Cosine = c
+		}
+	}
 	neg := Negated(q.Title + " " + q.Summary)
 	out := make([]Match, 0, len(found))
 	for j, m := range found {

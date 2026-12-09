@@ -3,11 +3,13 @@ package cli
 import (
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/zbmowrey/strata/engine/internal/config"
 	"github.com/zbmowrey/strata/engine/internal/knowledge"
 	"github.com/zbmowrey/strata/engine/internal/render"
 	"github.com/zbmowrey/strata/engine/internal/search"
@@ -63,15 +65,19 @@ func newShardCmd(a *app) *cobra.Command {
 		Short: "Scaffold a shard from its type template (one idea per shard)",
 		Long: `Scaffold a shard from its type template (status active, trust inferred).
 Fill every <!-- fill: … --> marker and link the shard from a related one before you stop.
-A likely duplicate (title Dice ≥ 0.8, an alias collision, or body MinHash ≥ 0.6) is listed
+A likely duplicate (title Dice ≥ 0.8, an alias collision, body MinHash ≥ 0.6, or, with the
+embedding model installed and indexed, embedding cosine ≥ [dupes] dense_threshold) is listed
 on stderr and blocks the create: extend that shard instead, or pass --distinct-from <id>
 after review (recorded as distinct_from), or --force.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			st, err := a.store()
+			inst, err := a.instance()
 			if err != nil {
 				return err
 			}
+			dense := a.dupeDense(cmd.Context(), inst)
+			defer dense.close()
+			st := knowledge.New(inst, a.now, a.tel(inst)).WithDense(dense.store())
 			in.Path = args[0]
 			rel, cands, err := st.NewShard(in)
 			a.reportCandidates(cands, err == nil)
@@ -111,6 +117,45 @@ func (a *app) reportCandidates(cands []knowledge.Candidate, created bool) {
 		}
 		_, _ = fmt.Fprintf(a.io.Err, "strata: likely duplicate: %s\n", c.Describe())
 	}
+}
+
+// addNearest adds the capture's nearest embedding neighbours to its related
+// shards when the model and stored vectors are available (silently lexical
+// otherwise): the cosine of each listed shard, then up to captureNearest
+// closer shards the lexical query missed. Shards at or above the duplicate
+// threshold come first.
+func (a *app) addNearest(ctx context.Context, inst *config.Instance, text string, related []relatedShard) []relatedShard {
+	dense := a.dupeDense(ctx, inst)
+	if dense == nil {
+		return related
+	}
+	defer dense.close()
+	near := dense.nearest(text)
+	listed := map[string]int{}
+	for i, r := range related {
+		listed[r.ID] = i
+	}
+	added := 0
+	for _, n := range near {
+		cos := math.Round(n.cosine*100) / 100
+		if i, ok := listed[n.ID]; ok {
+			related[i].Cosine, related[i].Duplicate = cos, n.cosine >= dense.threshold
+			continue
+		}
+		if added < captureNearest && n.cosine >= captureNearestFloor {
+			added++
+			related = append(related, relatedShard{ID: n.ID, Type: n.Type, Title: n.Title, Path: n.Path, Cosine: cos, Duplicate: n.cosine >= dense.threshold})
+		}
+	}
+	slices.SortStableFunc(related, func(x, y relatedShard) int { return boolRank(y.Duplicate) - boolRank(x.Duplicate) })
+	return related
+}
+
+func boolRank(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 func newPlaybookCmd(a *app) *cobra.Command {
@@ -175,17 +220,30 @@ type relatedShard struct {
 	Title string  `json:"title"`
 	Path  string  `json:"path"`
 	Score float64 `json:"score"`
+	// Cosine is the embedding similarity of the capture to the shard, when
+	// the model and the shard's vector are available.
+	Cosine float64 `json:"cosine,omitempty"`
+	// Duplicate marks a shard at or above `[dupes] dense_threshold`: the
+	// capture likely restates it (file it with --into).
+	Duplicate bool `json:"duplicate,omitempty"`
 }
 
-// captureRelated is how many related shards capture prints.
-const captureRelated = 3
+// captureRelated is how many related shards capture prints from the lexical
+// query; captureNearest is how many more it adds from the embedding
+// neighbours, which must reach captureNearestFloor (the 99.5th percentile of
+// shard-pair cosines measured on a 700-shard instance is about 0.75).
+const (
+	captureRelated      = 3
+	captureNearest      = 2
+	captureNearestFloor = 0.75
+)
 
 // printCapture prints the item path first (the mutating-command contract,
 // which callers parse), then the related shards and the filing reminder
 // (docs/spec/14 §3). A failed search only warns: capture must stay cheap.
 func (a *app) printCapture(ctx context.Context, rel, text, format string) error {
 	related := []relatedShard{}
-	if _, ix, err := a.openIndex(ctx); err != nil {
+	if inst, ix, err := a.openIndex(ctx); err != nil {
 		a.warnf("related shards unavailable: %v", err)
 	} else {
 		hits, err := search.New(ix).Related(ctx, text, captureRelated, a.now())
@@ -196,6 +254,7 @@ func (a *app) printCapture(ctx context.Context, rel, text, format string) error 
 		for _, h := range hits {
 			related = append(related, relatedShard{ID: h.ID, Type: h.Type, Title: h.Title, Path: h.Path, Score: h.Score})
 		}
+		related = a.addNearest(ctx, inst, text, related)
 	}
 	next := "strata file " + rel
 	if format == fmtJSON {
@@ -207,6 +266,9 @@ func (a *app) printCapture(ctx context.Context, rel, text, format string) error 
 	width := a.width()
 	for _, r := range related {
 		line := "related: " + r.ID + "  " + render.OneLine(r.Title)
+		if r.Duplicate {
+			line = fmt.Sprintf("related: %s  (likely duplicate, cosine %.2f)  %s", r.ID, r.Cosine, render.OneLine(r.Title))
+		}
 		if err := a.printf("%s\n", render.Truncate(line, width)); err != nil {
 			return err
 		}
