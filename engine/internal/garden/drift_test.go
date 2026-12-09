@@ -11,47 +11,9 @@ import (
 
 	"github.com/zbmowrey/strata/engine/internal/config"
 	"github.com/zbmowrey/strata/engine/internal/gitenv"
+	"github.com/zbmowrey/strata/engine/internal/srcref"
 	"github.com/zbmowrey/strata/engine/internal/testutil"
 )
-
-func TestParseFileRef(t *testing.T) {
-	t.Parallel()
-	root, home := "/inst", "/home/u"
-	for _, tc := range []struct {
-		ref  string
-		want fileRef
-		ok   bool
-	}{
-		{"README.md", fileRef{Path: "/inst/README.md"}, true},
-		{"docs/a.md#usage", fileRef{Path: "/inst/docs/a.md"}, true},
-		{"engine/x.go:12", fileRef{Path: "/inst/engine/x.go"}, true},
-		{"engine/x.go:12-40", fileRef{Path: "/inst/engine/x.go"}, true},
-		{"docs/a.md (Usage; rule 3)", fileRef{Path: "/inst/docs/a.md"}, true},
-		{"/etc/hosts", fileRef{Path: "/etc/hosts"}, true},
-		{"~/code/nas/CLAUDE.md (rules 1-4)", fileRef{Path: "/home/u/code/nas/CLAUDE.md"}, true},
-		{"~/code/k8s origin/main:docs/nas.md", fileRef{Repo: "/home/u/code/k8s", Rev: "origin/main", Path: "docs/nas.md"}, true},
-		{"~/code/k8s origin/main:docs/nas.md (NFS Exports)", fileRef{Repo: "/home/u/code/k8s", Rev: "origin/main", Path: "docs/nas.md"}, true},
-		{"~/code/k8s HEAD~2:src/a.go:10-20", fileRef{Repo: "/home/u/code/k8s", Rev: "HEAD~2", Path: "src/a.go"}, true},
-		// A commit sha is ignored: the working-tree file is read.
-		{"~/code/tube@f509f54:docs/spec/a.md", fileRef{Path: "/home/u/code/tube/docs/spec/a.md"}, true},
-		{"~/code/tube@f509f54:src/a.ts:10-20 (route)", fileRef{Path: "/home/u/code/tube/src/a.ts"}, true},
-		{"~/code/k8s 2080a8f:docs/cnpg.md", fileRef{Path: "/home/u/code/k8s/docs/cnpg.md"}, true},
-		{"~/code/k8s 2080a8f0c3d1e9f4b6a7c8d9e0f1a2b3c4d5e6f7:docs/cnpg.md", fileRef{Path: "/home/u/code/k8s/docs/cnpg.md"}, true},
-		// Skipped: globs, brace lists, placeholders, free text, a rev-less dir+path.
-		{"~/code/k8s origin/main:infra/**/values.yaml", fileRef{}, false},
-		{"~/code/{flix/.env.example,tube/CLAUDE.md}", fileRef{}, false},
-		{"~/code/<app>/phpstan.neon for each app", fileRef{}, false},
-		{"~/code/flix/CLAUDE.md (rules) and .env.example", fileRef{}, false},
-		{"~/code/strata engine/internal/index/refresh.go", fileRef{}, false},
-		{"~other/x.md", fileRef{}, false},
-		{"", fileRef{}, false},
-	} {
-		got, ok := parseFileRef(tc.ref, root, home)
-		if ok != tc.ok || got != tc.want {
-			t.Errorf("parseFileRef(%q) = %+v, %v; want %+v, %v", tc.ref, got, ok, tc.want, tc.ok)
-		}
-	}
-}
 
 // gitOn runs git in dir with a fixed identity and commit date.
 func gitOn(t *testing.T, dir, date string, args ...string) {
@@ -163,5 +125,89 @@ func TestSourceDrift(t *testing.T) {
 	inst.Config.Garden.SourceDrift = false
 	if got := driftTasks(t, inst); len(got) != 0 {
 		t.Errorf("source_drift = false still planned %d drift tasks", len(got))
+	}
+}
+
+// hashShardDoc is driftShardDoc with a recorded content hash per source.
+func hashShardDoc(id string, refs ...[3]string) string {
+	src := ""
+	for _, r := range refs {
+		src += fmt.Sprintf("  - { kind: file, ref: %q, at: %s, hash: %q }\n", r[0], r[1], r[2])
+	}
+	return fmt.Sprintf("---\nid: %s\ntitle: Drift probe %s\nsummary: Drift probe.\ntype: fact\ntags: [garden]\nstatus: active\ntrust: observed\ncreated: 2026-10-01\nupdated: 2026-10-01\nsources:\n%s---\nBody.\n", id, id, src)
+}
+
+// TestSourceDriftByHash: a source with a hash drifts exactly when the
+// file's content differs — a same-day edit counts, a touch or a rewrite of
+// the same bytes on a later day does not — and the date rule still governs
+// sources without one.
+func TestSourceDriftByHash(t *testing.T) {
+	t.Parallel()
+	repo := t.TempDir()
+	gitOn(t, repo, "2026-10-01", "init", "--quiet", "-b", "main")
+	testutil.WriteFile(t, repo, "a.md", "v1\n")
+	gitOn(t, repo, "2026-10-01", "add", "-A")
+	gitOn(t, repo, "2026-10-01", "commit", "--quiet", "-m", "v1")
+
+	inst, err := config.Open(testutil.CopyFixture(t, "instance-basic"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := "knowledge/infra/drift/"
+	same := testutil.WriteFile(t, inst.Root, "notes/same.md", "replicas: 2\n")
+	edited := testutil.WriteFile(t, inst.Root, "notes/edited.md", "replicas: 2\n")
+	h := srcref.HashBytes([]byte("replicas: 2\n"))
+	v1 := srcref.HashBytes([]byte("v1\n"))
+	// Touched a month after at, content identical: the date rule would flag it.
+	later := time.Date(2026, 12, 1, 12, 0, 0, 0, time.Local)
+	if err := os.Chtimes(same, later, later); err != nil {
+		t.Fatal(err)
+	}
+	// Edited on the at date itself: the date rule cannot see it.
+	testutil.WriteFile(t, inst.Root, "notes/edited.md", "replicas: 3\n")
+	atDay := time.Date(2026, 11, 1, 18, 0, 0, 0, time.Local)
+	if err := os.Chtimes(edited, atDay, atDay); err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteFile(t, inst.Root, k+"hash-same.md", hashShardDoc("hash-same", [3]string{"notes/same.md", "2026-11-01", h}))
+	testutil.WriteFile(t, inst.Root, k+"hash-edited.md", hashShardDoc("hash-edited", [3]string{"notes/edited.md (replicas)", "2026-11-01", h}))
+	testutil.WriteFile(t, inst.Root, k+"date-same.md", driftShardDoc("date-same", [2]string{"notes/same.md", "2026-11-01"}))
+	testutil.WriteFile(t, inst.Root, k+"date-edited.md", driftShardDoc("date-edited", [2]string{"notes/edited.md", "2026-11-01"}))
+	testutil.WriteFile(t, inst.Root, k+"hash-rev.md", hashShardDoc("hash-rev", [3]string{repo + " main:a.md", "2026-10-01", v1}))
+	testutil.WriteFile(t, inst.Root, k+"hash-gone.md", hashShardDoc("hash-gone", [3]string{"notes/gone.md", "2026-11-01", h}))
+	testutil.WriteFile(t, inst.Root, k+"hash-dir.md", hashShardDoc("hash-dir", [3]string{"notes", "2026-11-01", h}))
+
+	got := driftTasks(t, inst)
+	if _, ok := got["hash-same"]; ok {
+		t.Error("a touch (mtime only) must not drift a hashed source")
+	}
+	tk, ok := got["hash-edited"]
+	if !ok {
+		t.Fatalf("a same-day content change must drift a hashed source: %v", got)
+	}
+	if s := driftSrc(t, tk); s["via"] != viaHash || s["hash"] != h || s["current"] != srcref.HashBytes([]byte("replicas: 3\n")) || s["at"] != "2026-11-01" || tk.SuggestedAction != driftHashAction {
+		t.Errorf("hash-edited: %v %q", s, tk.SuggestedAction)
+	}
+	if s := driftSrc(t, got["date-same"]); s["via"] != viaMtime || got["date-same"].SuggestedAction != driftAction {
+		t.Errorf("without a hash the date rule applies: %v", s)
+	}
+	if _, ok := got["date-edited"]; ok {
+		t.Error("without a hash a same-day change stays invisible")
+	}
+	if _, ok := got["hash-rev"]; ok {
+		t.Error("the blob at the rev still matches")
+	}
+	if s := driftSrc(t, got["hash-gone"]); s["via"] != viaMissing {
+		t.Errorf("a missing file drifts as before: %v", s)
+	}
+	if _, ok := got["hash-dir"]; ok {
+		t.Error("a directory has no hash: unresolved, never flagged")
+	}
+
+	// The rev moves on: the blob differs, on the at date or not.
+	testutil.WriteFile(t, repo, "a.md", "v2\n")
+	gitOn(t, repo, "2026-10-01", "commit", "--quiet", "-am", "v2")
+	if s := driftSrc(t, driftTasks(t, inst)["hash-rev"]); s["via"] != viaHash {
+		t.Errorf("hash-rev: %v", s)
 	}
 }
