@@ -111,20 +111,34 @@ export function gardenMode(args: string): GardenMode {
 }
 
 /** Input of the strata_search model tool. */
-export type SearchInput = { query: string; filters?: string[]; limit?: number; also?: string[] }
+export type SearchInput = {
+  query: string
+  filters?: string[]
+  limit?: number
+  also?: string[]
+  scope?: string
+}
 
 /** The engine's cap on `--also` wordings (search.MaxAlso). */
 export const MAX_ALSO = 4
 
 /**
- * strata_search → `strata search <query> [filters…] --limit N [--also <wording>]… --format json`.
+ * strata_search → `strata search <query> [filters…] --limit N [--also <wording>]… [--scope S] --format json`.
  * Blank wordings are dropped and the list is cut to the engine's cap, which refuses both.
  */
 export function searchArgv(input: SearchInput): string[] {
   const q = [input.query, ...(input.filters ?? [])].filter(s => s.trim() !== '').join(' ')
   const limit = Math.min(Math.max(Math.trunc(input.limit ?? 10), 1), 50)
   const also = (input.also ?? []).filter(s => s.trim() !== '').slice(0, MAX_ALSO)
-  return ['search', q, '--limit', String(limit), ...also.flatMap(w => ['--also', w])]
+  const scope = (input.scope ?? '').trim()
+  return [
+    'search',
+    q,
+    '--limit',
+    String(limit),
+    ...also.flatMap(w => ['--also', w]),
+    ...(scope === '' ? [] : ['--scope', scope]),
+  ]
 }
 
 /** Input of the strata_show model tool. An id may carry a section: `id#section`. */

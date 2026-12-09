@@ -106,6 +106,11 @@ export const TOOLS = [
           description:
             'Other wordings of the same question, merged round-robin after the query. Use when your words probably differ from the notes: 2-3 rewrites in the vocabulary the notes likely use (tool names, technical terms, config keys). Measured on paraphrased questions: nDCG 0.20 → 0.54.',
         },
+        scope: {
+          type: 'string',
+          description:
+            'A search scope to lift, when the instance declares scopes (notes about one app rank lower unless the search is about it): a scope name, a comma list, or all. Naming the app in the query does the same.',
+        },
       },
       required: ['query'],
     },

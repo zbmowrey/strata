@@ -163,6 +163,14 @@ test('command → CLI argv mapping', () => {
   ])
   expect(searchArgv({ query: 'x' })).toEqual(['search', 'x', '--limit', '10'])
   expect(searchArgv({ query: 'x', also: [] })).toEqual(['search', 'x', '--limit', '10'])
+  expect(searchArgv({ query: 'x', scope: ' tube ' })).toEqual([
+    'search',
+    'x',
+    '--limit',
+    '10',
+    '--scope',
+    'tube',
+  ])
   expect(
     searchArgv({ query: 'stop the box sleeping', limit: 5, also: ['pmset sleep disable', ' '] }),
   ).toEqual(['search', 'stop the box sleeping', '--limit', '5', '--also', 'pmset sleep disable'])
