@@ -80,6 +80,30 @@ export function renderBench(raw: unknown): string {
   return rows.length === 0 ? JSON.stringify(raw) : rows.join(' · ')
 }
 
+/** Statuses the engine's line output marks (engine/internal/cli/search.go hitText). */
+const MARKED_STATUS = new Set(['superseded', 'deprecated', 'archived'])
+
+/**
+ * The state markers of a hit, as the engine's line output shows them:
+ * ` (superseded) (expired 2026-01-31) [proposed] ⚠ stale`, or '' for a current hit.
+ */
+export function hitMarkers(h: Record<string, unknown>): string {
+  const marks: string[] = []
+  if (MARKED_STATUS.has(asStr(h.status))) {
+    marks.push(`(${asStr(h.status)})`)
+  }
+  if (h.expired === true) {
+    marks.push(asStr(h.expires) === '' ? '(expired)' : `(expired ${asStr(h.expires)})`)
+  }
+  if (h.proposed === true) {
+    marks.push('[proposed]')
+  }
+  if (h.stale === true) {
+    marks.push('⚠ stale')
+  }
+  return marks.map(m => ` ${m}`).join('')
+}
+
 /** `strata search --format json` → one compact line per hit, for the model. */
 export function renderSearch(raw: unknown): string {
   const r = asObj(raw)
@@ -92,8 +116,7 @@ export function renderSearch(raw: unknown): string {
   }
   const lines = hits.map(h => {
     const kind = asStr(h.type) === '' ? asStr(h.kind) : `${asStr(h.kind)}/${asStr(h.type)}`
-    const stale = h.stale === true ? ' ⚠ stale' : ''
-    return `${asStr(h.id)} [${kind}]${stale} — ${asStr(h.summary) || asStr(h.title)}`
+    return `${asStr(h.id)} [${kind}]${hitMarkers(h)} — ${asStr(h.summary) || asStr(h.title)}`
   })
   const total = asNum(r.total)
   if (total > hits.length) {

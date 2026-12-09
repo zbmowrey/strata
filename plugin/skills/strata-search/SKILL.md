@@ -41,6 +41,11 @@ notes' likely vocabulary (tool names, technical terms, config keys) in the same 
 `strata search 'how do I stop the box sleeping' --also 'macos pmset sleep disable'`. Hits
 interleave round-robin; the question as written always ranks first.
 
+The model tools take the same options: `strata_search` has `also` (a list of up to 4
+rewrites) and `limit` (5 is enough for one focused question); `strata_show` takes
+`id#section` ids and `budget`. A hit line marks state: `(superseded)`, `(deprecated)`,
+`(archived)`, `(expired <date>)`, `[proposed]`, `⚠ stale`. Prefer current hits.
+
 ## Recipes
 
 ```

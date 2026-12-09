@@ -111,24 +111,43 @@ export function gardenMode(args: string): GardenMode {
 }
 
 /** Input of the strata_search model tool. */
-export type SearchInput = { query: string; filters?: string[]; limit?: number }
+export type SearchInput = { query: string; filters?: string[]; limit?: number; also?: string[] }
 
-/** strata_search → `strata search <query> [filters…] --limit N --format json`. */
+/** The engine's cap on `--also` wordings (search.MaxAlso). */
+export const MAX_ALSO = 4
+
+/**
+ * strata_search → `strata search <query> [filters…] --limit N [--also <wording>]… --format json`.
+ * Blank wordings are dropped and the list is cut to the engine's cap, which refuses both.
+ */
 export function searchArgv(input: SearchInput): string[] {
   const q = [input.query, ...(input.filters ?? [])].filter(s => s.trim() !== '').join(' ')
   const limit = Math.min(Math.max(Math.trunc(input.limit ?? 10), 1), 50)
-  return ['search', q, '--limit', String(limit)]
+  const also = (input.also ?? []).filter(s => s.trim() !== '').slice(0, MAX_ALSO)
+  return ['search', q, '--limit', String(limit), ...also.flatMap(w => ['--also', w])]
 }
 
-/** Input of the strata_show model tool. */
-export type ShowInput = { ids: string[]; links?: number; mode?: 'full' | 'brief' | 'meta' | 'body' }
+/** Input of the strata_show model tool. An id may carry a section: `id#section`. */
+export type ShowInput = {
+  ids: string[]
+  links?: number
+  mode?: 'full' | 'brief' | 'meta' | 'body'
+  budget?: number
+}
 
-/** strata_show → `strata show <ids…> [--links N] [--brief|--meta|--body]` (markdown). */
+/**
+ * strata_show → `strata show <ids…> [--links N] [--budget N] [--brief|--meta|--body]` (markdown).
+ * Ids pass through unchanged: the engine resolves `id#section`.
+ */
 export function showArgv(input: ShowInput): string[] {
   const out = ['show', ...input.ids]
   const links = Math.min(Math.max(Math.trunc(input.links ?? 0), 0), 2)
   if (links > 0) {
     out.push('--links', String(links))
+  }
+  const budget = Math.max(Math.trunc(input.budget ?? 0), 0)
+  if (budget > 0) {
+    out.push('--budget', String(budget))
   }
   if (input.mode !== undefined && input.mode !== 'full') {
     out.push(`--${input.mode}`)
