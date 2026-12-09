@@ -149,6 +149,16 @@ Measured on an Apple M4 Max (arm64, NEON kernel) on the know corpus (72 shards),
   Windows reads the weights into memory instead of mapping them, which costs about 134 MB of
   heap.
 
+## Duplicate detection
+
+The stored vectors also feed duplicate detection ([spec 07](spec/07-gardener.md) §2): two live shards
+whose cosine is at or above `[dupes] dense_threshold` (default 0.88; 0 turns it off) are duplicate
+candidates in the garden plan, `strata new shard` and `strata file --new` refuse a new shard that
+close to an existing one (suggesting `--into <id>` or `--distinct-from <id>`), and `strata capture`
+lists the nearest shards. Only the write-time commands load the model, to embed the new text (about
+30 ms on a warm cache); the garden plan reads stored vectors and embeds nothing. Without the model
+or vectors all of this falls back to the lexical rules without a message.
+
 ## Limits and known gaps
 
 - English-centred model. Accent stripping and CJK splitting follow BERT's tokenizer, but

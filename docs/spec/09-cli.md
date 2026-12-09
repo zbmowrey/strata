@@ -70,7 +70,7 @@ Binary: `strata`. All commands run from anywhere inside an instance (repo root d
 `strata check [--changed\|--staged\|--all\|<paths…>] [--stage edit\|stop\|commit\|ci] [--fix]` · `gates list` · `gates explain <gate>[/<rule>]` · `gates baseline <gate> [--accept]`.
 
 ### Gardener
-`strata garden [--plan] [--auto] [--format json]` (deterministic phase; judgment phase is `/garden` in the plugin). Run control ([07](07-gardener.md) §3, §9): `garden start [--launcher manual|headless]` · `garden finish [--fence N] […]` (without an `origin` remote: keeps the branch, or with `local_merge = "ff"` fast-forwards the default branch when it still points at the run's base; json adds `branch`, `digest`, `merged`) · `garden abort` · `garden resume [--force]` · `garden task start|done|skip|escalate <task-id> [--note …]` · `garden status` · `garden launch [--resume] [--dry-run]` (`garden supervise` is internal).
+`strata garden [--plan] [--auto] [--format json]` (deterministic phase; judgment phase is `/garden` in the plugin). Run control ([07](07-gardener.md) §3, §9): `garden start [--launcher manual|headless]` · `garden finish [--fence N] […]` (without an `origin` remote: keeps the branch, or with `local_merge = "ff"` fast-forwards the default branch when it still points at the run's base; json adds `branch`, `digest`, `merged`) · `garden abort` · `garden resume [--force]` · `garden task start|done|skip|escalate <task-id> [--note …]` · `garden status` · `garden dismiss <task-id> [--reason …]` (never plan this scriptify task again; 07 §2) · `garden launch [--resume] [--dry-run]` (`garden supervise` is internal).
 
 ### Claude integration
 `strata hook <session-start\|pre-edit\|post-edit\|post-bash\|stop\|pre-compact> [--subagent]` (reads stdin JSON) · `strata perms sync`.
@@ -181,6 +181,18 @@ debt_days = 7
 # timeout = "10m"             # default 10m; a timeout fails the check
 # priority = "medium"         # low | medium | high → the task's risk
 # note = "what the gardener should do when it fails"
+
+[garden.scriptify]           # which repeated bash commands become scriptify tasks (07 §2)
+min_repeats = 10             # same normalized command at least this many times …
+min_sessions = 3             # … in this many sessions …
+min_days = 3                 # … on this many distinct days
+min_length = 20              # skip commands whose typical length is below this many bytes
+max_tasks = 5                # tasks per plan, ranked by sessions × repeats; 0 = none
+skip = ["cd", "ls", "cat", "git", "grep", "rg", "find", "echo", "sed", "head", "tail", "go", "python3", "…"]  # programs never planned (full default: config.DefaultScriptifySkip); `strata` is always skipped
+
+[dupes]
+dense_threshold = 0.88       # embedding cosine at or above which two shards are duplicate candidates (gardener, new shard, file --new, capture); 0 = lexical rules only; needs the model and stored vectors (docs/embeddings.md)
+max_dense_tasks = 10         # dense-only merge-duplicates tasks per garden plan, closest first
 
 [telemetry]
 enabled = true

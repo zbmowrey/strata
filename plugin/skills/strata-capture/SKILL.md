@@ -66,9 +66,11 @@ hub: hubs are generated and do not count. Then link out from the new shard to wh
 builds on. An id in a playbook's, project.md's or script manifest's `shards:` also counts.
 
 **Duplicates.** `strata new shard` and `file --new` refuse a likely duplicate (similar
-title, alias or body) and list the candidates. Extend the existing shard instead
-(`--into`); only if it really is a different claim, pass `--distinct-from <id>` (recorded
-as `distinct_from`, so the pair is never flagged again). `--force` is a last resort.
+title, alias or body, or, where the embedding model is installed, a paraphrase: "embedding
+cosine 0.91") and list the candidates. `strata capture` marks such a shard among its
+`related:` lines as "likely duplicate". Extend the existing shard instead (`--into`); only
+if it really is a different claim, pass `--distinct-from <id>` (recorded as
+`distinct_from`, so the pair is never flagged again). `--force` is a last resort.
 
 `strata check --changed` must be clean before you stop.
 
