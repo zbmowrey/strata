@@ -32,7 +32,7 @@ Binary: `strata`. All commands run from anywhere inside an instance (repo root d
 ### Retrieval
 | Command | Synopsis |
 |---|---|
-| `search` | `strata search <query…> [--kind K]… [--type T] [--tag T]… [--limit N] [--also Q]… [--explain] [--private] [--archived] [--scope local\|fleet]` |
+| `search` | `strata search <query…> [--kind K]… [--type T] [--tag T]… [--limit N] [--also Q]… [--explain] [--private] [--archived] [--scope local\|fleet\|all\|none\|<search scope>,…]` |
 | `show` | `strata show <id[#section]>… [--stdin] [--links 0-2] [--budget TOKENS] [--meta\|--body\|--brief]` |
 | `related` | `strata related <id> [--depth 1\|2] [--limit N]` |
 | `context` | `strata context <path>… [--limit N]` |
@@ -129,6 +129,17 @@ tag_drive = false         # true: a tag filter with ≤ 100 docs drives the plan
 skip_counts = false       # true: skip count queries whose answer is known (relaxed total; totals below the candidate pool); results identical; 100k p95 35 → 31 ms
 dense = "auto"            # "auto" (default): fuse local embedding similarity with the lexical ranking (rule G5, 03 §4 step 7) when the model is installed (`strata embed install`); "off": lexical only. See docs/embeddings.md
 fuzzy_ranked = false      # true: when a query word has no index hit, pick typo candidates by trigram bm25 over the missing words (not the first rows in rowid order) and score similarity on those words only; the typo stage then runs only for a missing word, so results do not depend on index build history; at 100k typo-id recall@1 0 → 0.79, typo-name 0.01 → 0.78
+scope_demote = 0.5        # default multiplier for a hit in a search scope that the request did not activate (03 §4a); > 0, ≤ 1
+
+# Search scopes (03 §4a). None by default: no demotion. Names: [a-z0-9][a-z0-9_-]*, not local/fleet/all/none.
+# [[search.scopes]]
+# name = "tube"
+# paths = ["knowledge/code/tube/**"]   # members: globs on the root-relative path, and/or
+# topics = ["tube"]                    # documents with one of these topics (paths or topics required)
+# exempt = ["knowledge/code/tube/overview.md"]  # globs taken back out
+# terms = ["tube", "yt-dlp"]           # query words or phrases that activate the scope
+# repos = ["~/code/tube"]              # working directories that activate it
+# demote = 0.5                         # overrides scope_demote for this scope
 
 [scripts]
 default_runtime = "go"     # scaffold default only; choose runtimes by purpose (D-041)

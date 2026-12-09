@@ -46,6 +46,12 @@ rewrites) and `limit` (5 is enough for one focused question); `strata_show` take
 `id#section` ids and `budget`. A hit line marks state: `(superseded)`, `(deprecated)`,
 `(archived)`, `(expired <date>)`, `[proposed]`, `⚠ stale`. Prefer current hits.
 
+**Scoped notes.** An instance can declare search scopes (`[[search.scopes]]`): notes about one
+app or client that rank lower unless the search is about it. Name the app in the query, run the
+search from its repo, or pass `--scope <name>` to lift the demotion (`--scope all` lifts every
+scope). A last line `scope <name> demoted N hits: …` means that scope's notes would have
+ranked near the top: rerun with `--scope <name>` if you meant it.
+
 ## Recipes
 
 ```

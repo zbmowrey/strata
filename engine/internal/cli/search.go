@@ -3,6 +3,8 @@ package cli
 import (
 	"context"
 	"fmt"
+	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -21,7 +23,7 @@ type searchFlags struct {
 	domain, topic, status, trust, side       string
 	runtime, updated, created, verified, pth string
 	project, stale, scope                    string
-	also                                     []string
+	also, scopeNames                         []string
 	limit                                    int
 	explain, private, archived               bool
 }
@@ -39,7 +41,11 @@ stale: path:(glob) project: meta.<key>:
 --also runs another wording of the same question in the same call (repeatable, at most 4).
 Every wording gets the flag filters and the first query's inline filters; the rankings
 interleave round-robin, the first query first, without duplicates, cut to --limit. Keep the
-question as written first and add rewrites in the words the notes probably use.`,
+question as written first and add rewrites in the words the notes probably use.
+
+Search scopes ([[search.scopes]] in config): a hit that belongs to a scope ranks lower unless
+the scope is active. A scope's terms in the query, working inside one of its repos, a topic:
+or path: filter on it, or --scope <name> activate it; --scope all turns the demotion off.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return a.runSearch(cmd.Context(), strings.Join(args, " "), f)
 		},
@@ -57,7 +63,7 @@ question as written first and add rewrites in the words the notes probably use.`
 	} {
 		fl.StringVar(p, name, "", name+" filter (same syntax as the inline "+name+": filter)")
 	}
-	fl.StringVar(&f.scope, "scope", "local", "local | fleet")
+	fl.StringVar(&f.scope, "scope", "local", "local | fleet (where to search), and/or search scopes to activate, comma-separated: a search.scopes name, all (no scope demotion) or none")
 	fl.StringArrayVar(&f.also, "also", nil, "another wording of the same question, merged round-robin (repeatable, max 4)")
 	fl.IntVar(&f.limit, "limit", 0, "maximum results (default from config, max 200)")
 	fl.BoolVar(&f.explain, "explain", false, "print the score breakdown per hit")
@@ -115,9 +121,7 @@ func (a *app) runSearch(ctx context.Context, raw string, f searchFlags) error {
 	if len(q.Groups) == 0 && len(q.Filters) == 0 {
 		return fail.New(fail.Usage, "pass search terms or filters", "empty query")
 	}
-	if f.scope != "local" && f.scope != "fleet" {
-		return fail.New(fail.Usage, "use --scope local|fleet", "unknown scope %q", f.scope)
-	}
+	f.scope, f.scopeNames = splitScope(f.scope)
 	alsos, err := parseAlso(f.also, q.Filters)
 	if err != nil {
 		return err
@@ -128,6 +132,37 @@ func (a *app) runSearch(ctx context.Context, raw string, f searchFlags) error {
 	}
 	a.emitSearch(inst, raw, q, res)
 	return a.printSearch(res, format, f.explain)
+}
+
+// splitScope separates --scope's values into where to search (local or
+// fleet; the last one given, default local) and the search scopes named.
+func splitScope(v string) (where string, names []string) {
+	where = "local"
+	for _, s := range strings.Split(v, ",") {
+		switch s = strings.TrimSpace(s); s {
+		case "":
+		case "local", "fleet":
+			where = s
+		default:
+			names = append(names, s)
+		}
+	}
+	return where, names
+}
+
+// checkScopeNames rejects a --scope name the instance does not configure.
+func checkScopeNames(names []string, cfg config.Search) error {
+	known := make([]string, 0, 2+len(cfg.Scopes))
+	known = append(known, search.ScopeAll, search.ScopeNone)
+	for _, sc := range cfg.Scopes {
+		known = append(known, sc.Name)
+	}
+	for _, n := range names {
+		if !slices.Contains(known, n) {
+			return fail.New(fail.Usage, "use --scope local|fleet or a search scope: "+strings.Join(known, ", "), "unknown scope %q", n)
+		}
+	}
+	return nil
 }
 
 func sortFilters(fs []search.Filter) []search.Filter {
@@ -171,10 +206,25 @@ func (a *app) execSearch(ctx context.Context, raw string, q search.Query, alsos 
 	if err != nil {
 		return nil, nil, err
 	}
+	if err := checkScopeNames(f.scopeNames, inst.Config.Search); err != nil {
+		return nil, nil, err
+	}
+	// The process's working directory is the caller's: a search run from
+	// inside a scope's repo (with --root) activates the scope. A scope term
+	// in any wording activates the scope for all of them.
+	act := search.Activate{Names: f.scopeNames, Also: make([]search.Query, 0, len(alsos))}
+	act.CWD, _ = os.Getwd()
+	for _, w := range alsos {
+		act.Also = append(act.Also, w.q)
+	}
+	if len(alsos) > 0 {
+		act.Also = append(act.Also, q)
+	}
 	reqs := make([]search.Request, 0, 1+len(alsos))
 	for _, w := range append([]wording{{raw: raw, q: q}}, alsos...) {
 		reqs = append(reqs, search.Request{
-			Query: w.q, Raw: w.raw, Limit: f.limit, Explain: f.explain,
+			Activate: act,
+			Query:    w.q, Raw: w.raw, Limit: f.limit, Explain: f.explain,
 			Scope: search.Scope{Today: a.now(), Private: f.private, Archived: f.archived},
 		})
 	}
@@ -330,6 +380,11 @@ func (a *app) printHitDetail(h search.Hit, res *search.Result) error {
 			return err
 		}
 	}
+	if e := h.Explain; e != nil && e.Scope > 0 {
+		if err := a.printf("    scope × %.2f (%s)\n", e.Scope, e.ScopeWhy); err != nil {
+			return err
+		}
+	}
 	if len(res.Also) == 0 {
 		return nil
 	}
@@ -353,10 +408,24 @@ func denseExplain(d *search.Dense) string {
 		d.Gate, why, d.K, d.LexWeight, d.DenseWeight, d.Lexical, d.Candidates, d.Model, d.EmbedMS)
 }
 
+// explainHeader is --explain's preamble: the dense gate decision and the
+// active search scopes.
+func (a *app) explainHeader(res *search.Result) error {
+	if res.Dense != nil {
+		if err := a.printf("%s\n", denseExplain(res.Dense)); err != nil {
+			return err
+		}
+	}
+	if len(res.ActiveScopes) == 0 {
+		return nil
+	}
+	return a.printf("scopes active: %s\n", strings.Join(res.ActiveScopes, ", "))
+}
+
 func (a *app) searchLines(res *search.Result, table, explain bool) error {
 	width := a.width()
-	if explain && res.Dense != nil {
-		if err := a.printf("%s\n", denseExplain(res.Dense)); err != nil {
+	if explain {
+		if err := a.explainHeader(res); err != nil {
 			return err
 		}
 	}
@@ -403,6 +472,11 @@ func (a *app) searchFooter(res *search.Result) error {
 	}
 	for _, s := range res.Suggestions {
 		if err := a.printf("  %s\n", s); err != nil {
+			return err
+		}
+	}
+	for _, d := range res.DemotedScopes {
+		if err := a.printf("scope %s demoted %d hits: add --scope %s or name it in the query\n", d.Name, d.Hits, d.Name); err != nil {
 			return err
 		}
 	}
