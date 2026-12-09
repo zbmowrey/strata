@@ -92,6 +92,17 @@ Deterministic, explainable (`--explain` prints the score breakdown per hit).
    - `--explain` prints the gate decision and, per hit, its lexical rank, dense rank, cosine and fused score. `json` adds `"dense": {model, gate, k, lexical_weight, dense_weight, lexical, candidates, embed_ms}`.
    - If the model is missing or the index has no vectors, search is lexical and prints one advisory line on stderr, never an error. Fleet members are searched lexically.
 
+### 4a. Search scopes (`[[search.scopes]]`, off unless configured)
+
+An instance can hold many notes about one subject (an app, a client) that generic questions do not concern. In know, 145 app shards added to about 700 put an app shard in the top 5 of 77 of the 90 generic queries that got worse. A **scope** names such a set; a hit that belongs to a scope is demoted unless the scope is **active** for the request.
+
+- **Membership.** A document belongs to a scope when its root-relative path matches one of the scope's `paths` globs or its `topic` is in `topics`, and its path matches none of `exempt` (hubs, overviews). Globs are compiled once per process; a `dir/**` glob is a prefix test. No corpus scan: membership is tested on the ranked candidates only. Tags do not select members (they are not on the candidate row).
+- **Activation.** A scope is active when any of these holds: (a) the query, or any `--also` wording, contains one of its `terms` (whole tokens, lowercased, split as the index tokenizer splits, plural `-s` folded; a multi-word or hyphenated term must appear as adjacent tokens; prefix terms and `-excluded` terms do not count); (b) the process's working directory is inside one of its `repos` (`~/` expanded, symlinks resolved); (c) `--scope <name>` names it, or `--scope all` activates every scope; (d) a `topic:` filter names one of its topics, or a `path:` filter's fixed prefix lies inside one of its `dir/**` paths, so demotion is moot. `--scope none` deactivates every scope whatever (a), (b) and (d) say.
+- **Factor.** A member of only inactive scopes gets the scope's `demote` (default `search.scope_demote`, 0.5); with several inactive scopes, the gentlest. A member of any active scope, and an exact id/alias match, gets 1.
+- **Where it applies.** Once, to the final ranking score. Without dense fusion that is the lexical score after the step 5 multipliers. With dense fusion the lexical list keeps its unscoped order and the fused score Σ wᵢ / (k + rankᵢ) is multiplied by the factor. A factor on one list's scores would be lost: reciprocal ranks only see order, so a demoted hit that still leads its list would keep its full contribution, and a factor on both the list and the fused score would count twice.
+- **Output.** `json` hits carry `scopes` (the scopes they belong to); the result carries `active_scopes`. `--explain` prints `scopes active: …` and, under each member hit, `scope × 0.50 (tube inactive)` or `scope × 1.00 (tube active: term "yt-dlp")`. When an inactive scope has no hit in the listing and one of its demoted hits would have ranked in the top 3, the result carries `demoted_scopes` (`name`, `hits`) and the line formats end with `scope tube demoted N hits: add --scope tube or name it in the query`.
+- The full-scan fallback (no index) and fleet members' own results do not apply the local scopes; a member applies the scopes of its own configuration.
+
 Normalization: BM25 scores are normalized within the candidate set (top 200) by dividing by the best score, so scores lie in (0, 1] before multipliers and multipliers have consistent effect. (Min-max was replaced during the build: it pins the weakest candidate to 0.) Scores printed are rounded to 2 decimals.
 
 ## 5. Query language
@@ -127,7 +138,7 @@ Syntax: whitespace = AND; `OR` (uppercase) between terms; `"…"` phrases; `-ter
 
 ### 6.1 `strata search <query…>`
 
-Flags: `--limit N` (default 10, max 200), `--also '<wording>'` (repeatable, max 4; below), `--format line|table|json|jsonl|md`, `--explain`, `--private`, `--archived`, `--scope local|fleet`, `--no-refresh`, `--strict-fresh`.
+Flags: `--limit N` (default 10, max 200), `--also '<wording>'` (repeatable, max 4; below), `--format line|table|json|jsonl|md`, `--explain`, `--private`, `--archived`, `--scope local|fleet` and/or search scopes to activate, comma-separated (`--scope tube`, `--scope fleet,tube`, `--scope all`, `--scope none`; §4a), `--no-refresh`, `--strict-fresh`.
 
 Default `line` format (one hit per line, terminal-width aware; never wraps):
 
