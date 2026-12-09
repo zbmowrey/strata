@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/zbmowrey/strata/engine/internal/embed"
 	"github.com/zbmowrey/strata/engine/internal/fail"
 	"github.com/zbmowrey/strata/engine/internal/testutil"
 )
@@ -27,7 +28,7 @@ func TestBenchRetrieval(t *testing.T) {
   relevant: { pytest-parallel-xdist: 3 }
 `)
 	out, _, code := run(t, "--root", dir, "bench", "retrieval", "--update-baseline")
-	if code != 0 || !strings.Contains(out, "4 queries") || !strings.Contains(out, `miss: "zzzz nothing matches this"`) {
+	if code != 0 || !strings.Contains(out, "pipeline: dense off (embedding model not installed") || !strings.Contains(out, "4 queries") || !strings.Contains(out, `miss: "zzzz nothing matches this"`) {
 		t.Fatalf("bench: %d %q", code, out)
 	}
 	// Keep quality from the accepted baseline but relax its cost: latency
@@ -63,5 +64,50 @@ func TestBenchRetrieval(t *testing.T) {
 	testutil.WriteFile(t, dir, ".strata/bench/retrieval.yaml", "[]\n")
 	if _, _, code := run(t, "--root", dir, "bench", "retrieval"); code != fail.Usage {
 		t.Fatalf("empty bench: %d", code)
+	}
+}
+
+// The bench searches with the pipeline `strata search` ships (dense fused
+// when the model and vectors are there), says which one ran, saves it with
+// the baseline and does not compare across pipelines.
+func TestBenchRetrievalPipeline(t *testing.T) { //nolint:paralleltest // replaces the package-level model loader
+	withFakeModel(t)
+	dir := denseInstance(t)
+	testutil.WriteFile(t, dir, ".strata/bench/retrieval.yaml", "- q: \"undo previous\"\n  relevant: { rollback-procedure: 3, migration-rollback: 2 }\n")
+	// A baseline accepted by an engine that benched lexical-only.
+	testutil.WriteFile(t, dir, ".strata/bench/baseline.json", `{"metrics":{"mrr":0.99,"recall_at_5":1,"latency_p95_ms":0.001,"bytes_p90":1}}`)
+	out, errOut, code := run(t, "--root", dir, "bench", "retrieval")
+	if code != 0 || !strings.Contains(out, "pipeline: dense on ("+embed.VectorModelID+"; 42 of 42 documents have vectors)") {
+		t.Fatalf("pipeline line: %d %q %q", code, out, errOut)
+	}
+	if !strings.Contains(errOut, "regression check skipped") || strings.Contains(errOut, "regression:") {
+		t.Fatalf("mismatch warning: %q", errOut)
+	}
+	if _, _, code = run(t, "--root", dir, "bench", "retrieval", "--update-baseline"); code != 0 {
+		t.Fatalf("update: %d", code)
+	}
+	out, errOut, code = run(t, "--root", dir, "--format", "json", "bench", "retrieval")
+	var rep struct {
+		Pipeline, BaselinePipeline struct{ Dense, Reason, Model string }
+		PipelineMismatch           string `json:"pipeline_mismatch"`
+		Metrics                    struct {
+			Recall5 float64 `json:"recall_at_5"`
+		} `json:"metrics"`
+	}
+	if json.Unmarshal([]byte(out), &rep) != nil || rep.Pipeline.Dense != "on" || rep.Pipeline.Model != embed.VectorModelID || rep.PipelineMismatch != "" || rep.Metrics.Recall5 != 1 {
+		t.Fatalf("json: %d %q %q", code, out, errOut)
+	}
+	if !strings.Contains(readFile(t, dir, ".strata/bench/baseline.json"), `"dense": "on"`) {
+		t.Fatal("baseline does not record the pipeline")
+	}
+	// Too many missing vectors: the bench turns dense off as search does, and says so.
+	prev := denseInlineMax
+	denseInlineMax = 10
+	t.Cleanup(func() { denseInlineMax = prev })
+	fresh := denseInstance(t)
+	testutil.WriteFile(t, fresh, ".strata/bench/retrieval.yaml", "- q: \"rollback\"\n  relevant: { rollback-procedure: 3 }\n")
+	out, errOut, code = run(t, "--root", fresh, "bench", "retrieval")
+	if code != 0 || !strings.Contains(out, "pipeline: dense off (42 documents need vectors") || !strings.Contains(errOut, "strata embed index") {
+		t.Fatalf("deferred: %d %q %q", code, out, errOut)
 	}
 }

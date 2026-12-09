@@ -171,14 +171,10 @@ func (a *app) execSearch(ctx context.Context, raw string, q search.Query, alsos 
 	if err != nil {
 		return nil, nil, err
 	}
-	syn, err := search.LoadSynonyms(inst.Path(inst.Config.Search.Synonyms))
-	if err != nil {
-		return nil, nil, fmt.Errorf("synonyms: %w", err)
-	}
 	reqs := make([]search.Request, 0, 1+len(alsos))
 	for _, w := range append([]wording{{raw: raw, q: q}}, alsos...) {
 		reqs = append(reqs, search.Request{
-			Query: w.q, Raw: w.raw, Limit: f.limit, Explain: f.explain, Synonyms: syn,
+			Query: w.q, Raw: w.raw, Limit: f.limit, Explain: f.explain,
 			Scope: search.Scope{Today: a.now(), Private: f.private, Archived: f.archived},
 		})
 	}
@@ -211,7 +207,8 @@ func (a *app) execSearch(ctx context.Context, raw string, q search.Query, alsos 
 
 // searchRunner opens the index once and returns a function that runs one
 // request against it (full scan when the index is unavailable, fleet when
-// asked, dense fusion when an embedder loads), plus its cleanup.
+// asked, else the shipped pipeline), plus its cleanup. Every path searches
+// with the instance's synonyms.
 func (a *app) searchRunner(ctx context.Context, inst *config.Instance, scope string) (func(search.Request) (*search.Result, error), func(), error) {
 	_, ix, err := a.openIndex(ctx)
 	if err != nil {
@@ -219,25 +216,41 @@ func (a *app) searchRunner(ctx context.Context, inst *config.Instance, scope str
 			return nil, nil, err
 		}
 		a.warnf("index unavailable (%v); falling back to a full scan without BM25 statistics", err)
-		return func(req search.Request) (*search.Result, error) { return search.Fallback(ctx, inst, req) }, func() {}, nil
+		return a.withSynonyms(inst, func(req search.Request) (*search.Result, error) { return search.Fallback(ctx, inst, req) }, func() {})
 	}
 	closeIx := func() { _ = ix.Close() }
 	if scope == "fleet" {
-		return func(req search.Request) (*search.Result, error) { return search.Fleet(ctx, inst, ix, req) }, closeIx, nil
+		run, done, err := a.withSynonyms(inst, func(req search.Request) (*search.Result, error) { return search.Fleet(ctx, inst, ix, req) }, closeIx)
+		if err != nil {
+			closeIx()
+		}
+		return run, done, err
 	}
-	s := search.New(ix)
-	done := closeIx
-	if m := a.denseEmbedder(ctx, inst, ix); m != nil {
-		s.WithEmbedder(m)
-		done = func() { _ = m.Close(); closeIx() }
+	p, err := a.openPipeline(ctx, ix)
+	if err != nil {
+		closeIx()
+		return nil, nil, err
 	}
 	return func(req search.Request) (*search.Result, error) {
 		var res *search.Result
-		healed, err := ix.Healed(ctx, func() (e error) { res, e = s.Search(ctx, req); return e })
+		healed, err := ix.Healed(ctx, func() (e error) { res, e = p.Search(ctx, req); return e })
 		if healed {
 			a.warnf("index was corrupt; rebuilt it from the markdown")
 		}
 		return res, err
+	}, func() { p.Close(); closeIx() }, nil
+}
+
+// withSynonyms wraps a runner outside the pipeline (full scan, fleet) so its
+// requests carry the instance's synonyms.
+func (a *app) withSynonyms(inst *config.Instance, run func(search.Request) (*search.Result, error), done func()) (func(search.Request) (*search.Result, error), func(), error) {
+	syn, err := search.LoadSynonyms(inst.Path(inst.Config.Search.Synonyms))
+	if err != nil {
+		return nil, nil, fmt.Errorf("synonyms: %w", err)
+	}
+	return func(req search.Request) (*search.Result, error) {
+		req.Synonyms = syn
+		return run(req)
 	}, done, nil
 }
 

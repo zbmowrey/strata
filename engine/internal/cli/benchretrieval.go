@@ -29,7 +29,12 @@ func newBenchRetrievalCmd(a *app) *cobra.Command {
 				return err
 			}
 			defer func() { _ = ix.Close() }()
-			rep, err := bench.RunRetrieval(cmd.Context(), inst, ix, a.now(), a.lineBytes)
+			p, err := a.openPipeline(cmd.Context(), ix)
+			if err != nil {
+				return err
+			}
+			defer p.Close()
+			rep, err := bench.RunRetrieval(cmd.Context(), inst, p, a.now(), a.lineBytes)
 			if err != nil {
 				return err
 			}
@@ -38,7 +43,7 @@ func newBenchRetrievalCmd(a *app) *cobra.Command {
 				return err
 			}
 			if update {
-				if err := bench.SaveRetrievalBaseline(inst, rep.Metrics, a.now()); err != nil {
+				if err := bench.SaveRetrievalBaseline(inst, rep, a.now()); err != nil {
 					return err
 				}
 			} else {
@@ -90,7 +95,7 @@ func (a *app) printRetrieval(rep *bench.RetrievalReport, format string) error {
 		{"latency p95 ms", m.LatP95, func(b *bench.Metrics) float64 { return b.LatP95 }},
 		{"bytes p90", m.BytesP90, func(b *bench.Metrics) float64 { return b.BytesP90 }},
 	}
-	if err := a.printf("%s\n", render.Plural(m.Queries, "query")); err != nil {
+	if err := a.printf("pipeline: %s\n%s\n", rep.Pipeline, render.Plural(m.Queries, "query")); err != nil {
 		return err
 	}
 	for _, r := range rows {
@@ -104,6 +109,9 @@ func (a *app) printRetrieval(rep *bench.RetrievalReport, format string) error {
 				return err
 			}
 		}
+	}
+	if rep.PipelineMismatch != "" {
+		a.warnf("%s", rep.PipelineMismatch)
 	}
 	for _, r := range rep.Regressions {
 		a.warnf("regression: %s", r)
