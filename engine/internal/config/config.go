@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bmatcuk/doublestar/v4"
 	"github.com/pelletier/go-toml/v2"
 
 	"github.com/zbmowrey/strata/engine/internal/fail"
@@ -97,6 +98,68 @@ type Search struct {
 	// ranking (docs/embeddings.md): "auto" uses it when the model is
 	// installed, "off" never does.
 	Dense string `toml:"dense"`
+	// ScopeDemote is the default multiplier for a hit that belongs to a
+	// search scope no part of the request activated (docs/spec/03-search.md
+	// §4a). It has no effect without Scopes.
+	ScopeDemote float64 `toml:"scope_demote"`
+	// Scopes declares the search scopes. None = no demotion.
+	Scopes []SearchScope `toml:"scopes"`
+}
+
+// SearchScope is a set of documents about one subject (an app, a client)
+// that rank lower unless the request is about that subject.
+type SearchScope struct {
+	Name string `toml:"name"`
+	// Paths (globs on the root-relative path) and Topics select the members;
+	// Exempt globs take documents back out (hubs, overviews).
+	Paths  []string `toml:"paths"`
+	Topics []string `toml:"topics"`
+	Exempt []string `toml:"exempt"`
+	// Terms are query words or phrases that activate the scope; Repos are
+	// directories that activate it when the caller works inside one.
+	Terms []string `toml:"terms"`
+	Repos []string `toml:"repos"`
+	// Demote overrides search.scope_demote for this scope (0 = unset).
+	Demote float64 `toml:"demote"`
+}
+
+// ReservedScopeNames cannot name a search scope: `strata search --scope`
+// gives them their own meaning.
+var ReservedScopeNames = []string{"local", "fleet", "all", "none"}
+
+var scopeNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+
+// validateScopes checks search.scope_demote and every [[search.scopes]] entry.
+func (s *Search) validateScopes() []error {
+	var errs []error
+	if s.ScopeDemote <= 0 || s.ScopeDemote > 1 {
+		errs = append(errs, fmt.Errorf("search.scope_demote must be > 0 and ≤ 1, got %g", s.ScopeDemote))
+	}
+	seen := map[string]bool{}
+	for i, sc := range s.Scopes {
+		at := fmt.Sprintf("search.scopes[%d]", i)
+		switch {
+		case !scopeNameRE.MatchString(sc.Name):
+			errs = append(errs, fmt.Errorf("%s.name must match %s, got %q", at, scopeNameRE, sc.Name))
+		case oneOf(sc.Name, ReservedScopeNames...):
+			errs = append(errs, fmt.Errorf("%s.name %q is reserved", at, sc.Name))
+		case seen[sc.Name]:
+			errs = append(errs, fmt.Errorf("%s.name %q is declared twice", at, sc.Name))
+		}
+		seen[sc.Name] = true
+		if len(sc.Paths)+len(sc.Topics) == 0 {
+			errs = append(errs, fmt.Errorf("%s needs paths or topics to select its documents", at))
+		}
+		for _, g := range append(append([]string{}, sc.Paths...), sc.Exempt...) {
+			if !doublestar.ValidatePattern(g) {
+				errs = append(errs, fmt.Errorf("%s: invalid glob %q", at, g))
+			}
+		}
+		if sc.Demote < 0 || sc.Demote > 1 {
+			errs = append(errs, fmt.Errorf("%s.demote must be > 0 and ≤ 1, got %g", at, sc.Demote))
+		}
+	}
+	return errs
 }
 
 // Dense modes.
@@ -226,6 +289,7 @@ func Default() Config {
 			KindBoost:    map[string]float64{"shard": 1.0, "playbook": 1.0, "script": 1.0, "hub": 0.6, "project": 0.9, "inbox": 0.8, "question": 0.7},
 			Synonyms:     ".strata/synonyms.txt",
 			Dense:        DenseAuto,
+			ScopeDemote:  0.5,
 		},
 		Scripts:  Scripts{DefaultRuntime: "go", CatalogSplitAt: 50},
 		Projects: Projects{StaleAfter: Days(30), AdhocRetention: Days(30)},
@@ -344,6 +408,7 @@ func (c *Config) Validate() error {
 	if !oneOf(c.Hooks.StopNudge, "once", "off") {
 		errs = append(errs, fmt.Errorf("hooks.stop_nudge must be once|off, got %q", c.Hooks.StopNudge))
 	}
+	errs = append(errs, c.Search.validateScopes()...)
 	errs = append(errs, c.Garden.validate()...)
 	if !oneOf(c.Scripts.DefaultRuntime, "go", "python", "rust", "typescript", "bash") {
 		errs = append(errs, fmt.Errorf("scripts.default_runtime unsupported: %q", c.Scripts.DefaultRuntime))

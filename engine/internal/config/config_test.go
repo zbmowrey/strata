@@ -177,3 +177,49 @@ func TestDiscoverAndOpen(t *testing.T) {
 		t.Fatalf("invalid config: %v", err)
 	}
 }
+
+func TestParseSearchScopes(t *testing.T) {
+	t.Parallel()
+	cfg, warns, err := Parse([]byte(`
+[search]
+scope_demote = 0.6
+[[search.scopes]]
+name = "tube"
+paths = ["knowledge/code/tube/**"]
+topics = ["tube"]
+exempt = ["knowledge/code/tube/overview.md"]
+terms = ["tube", "yt-dlp"]
+repos = ["~/code/tube"]
+demote = 0.4
+[[search.scopes]]
+name = "shelf"
+topics = ["shelf"]
+`))
+	if err != nil || len(warns) != 0 {
+		t.Fatal(err, warns)
+	}
+	s := cfg.Search
+	if s.ScopeDemote != 0.6 || len(s.Scopes) != 2 || s.Scopes[0].Demote != 0.4 || s.Scopes[0].Terms[1] != "yt-dlp" || s.Scopes[0].Repos[0] != "~/code/tube" || s.Scopes[1].Demote != 0 {
+		t.Fatalf("scopes %+v", s)
+	}
+	if d := Default().Search; d.ScopeDemote != 0.5 || len(d.Scopes) != 0 {
+		t.Errorf("defaults %+v", d)
+	}
+	for raw, want := range map[string]string{
+		"[search]\nscope_demote = 0\n":                                                                           "search.scope_demote must be",
+		"[search]\nscope_demote = 1.5\n":                                                                         "search.scope_demote must be",
+		"[[search.scopes]]\npaths = [\"a/**\"]\n":                                                                "name must match",
+		"[[search.scopes]]\nname = \"Tube App\"\npaths = [\"a/**\"]\n":                                           "name must match",
+		"[[search.scopes]]\nname = \"fleet\"\npaths = [\"a/**\"]\n":                                              "is reserved",
+		"[[search.scopes]]\nname = \"all\"\ntopics = [\"a\"]\n":                                                  "is reserved",
+		"[[search.scopes]]\nname = \"a\"\ntopics = [\"a\"]\n[[search.scopes]]\nname = \"a\"\ntopics = [\"b\"]\n": "declared twice",
+		"[[search.scopes]]\nname = \"a\"\nterms = [\"a\"]\n":                                                     "needs paths or topics",
+		"[[search.scopes]]\nname = \"a\"\npaths = [\"a/[\"]\n":                                                   "invalid glob",
+		"[[search.scopes]]\nname = \"a\"\npaths = [\"a/**\"]\nexempt = [\"{\"]\n":                                "invalid glob",
+		"[[search.scopes]]\nname = \"a\"\npaths = [\"a/**\"]\ndemote = 2\n":                                      "demote must be",
+	} {
+		if _, _, err := Parse([]byte(raw)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: err %v, want %q", raw, err, want)
+		}
+	}
+}
