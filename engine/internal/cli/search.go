@@ -289,6 +289,9 @@ func hitText(h search.Hit) string {
 	if h.Stale {
 		text = "⚠ " + text
 	}
+	if h.Drifted {
+		text = "(drifted) " + text
+	}
 	if h.Status == "superseded" || h.Status == "deprecated" || h.Status == "archived" {
 		text = "(" + h.Status + ") " + text
 	}
@@ -377,6 +380,9 @@ func (a *app) searchFooter(res *search.Result) error {
 	if res.Stale > 0 {
 		parts = append(parts, fmt.Sprintf("⚠ %d stale", res.Stale))
 	}
+	if n := driftedHits(res.Hits); n > 0 {
+		parts = append(parts, fmt.Sprintf("%d drifted (a cited file changed; `strata show` names it)", n))
+	}
 	if more := res.Total - len(res.Hits); more > 0 && len(res.Hits) > 0 {
 		parts = append(parts, fmt.Sprintf("%d more results (use --limit)", more))
 	}
@@ -394,6 +400,16 @@ func (a *app) searchFooter(res *search.Result) error {
 		}
 	}
 	return nil
+}
+
+func driftedHits(hits []search.Hit) int {
+	n := 0
+	for _, h := range hits {
+		if h.Drifted {
+			n++
+		}
+	}
+	return n
 }
 
 func (a *app) searchMD(res *search.Result) error {

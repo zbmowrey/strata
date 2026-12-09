@@ -97,6 +97,10 @@ type Search struct {
 	// ranking (docs/embeddings.md): "auto" uses it when the model is
 	// installed, "off" never does.
 	Dense string `toml:"dense"`
+	// DriftCheck marks listed and shown shards whose cited file no longer
+	// matches a source's recorded `hash` (02 §2.1). One stat per cited file
+	// of the hits returned; ranking is unchanged.
+	DriftCheck bool `toml:"drift_check"`
 }
 
 // Dense modes.
@@ -226,6 +230,7 @@ func Default() Config {
 			KindBoost:    map[string]float64{"shard": 1.0, "playbook": 1.0, "script": 1.0, "hub": 0.6, "project": 0.9, "inbox": 0.8, "question": 0.7},
 			Synonyms:     ".strata/synonyms.txt",
 			Dense:        DenseAuto,
+			DriftCheck:   true,
 		},
 		Scripts:  Scripts{DefaultRuntime: "go", CatalogSplitAt: 50},
 		Projects: Projects{StaleAfter: Days(30), AdhocRetention: Days(30)},

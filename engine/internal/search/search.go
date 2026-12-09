@@ -79,8 +79,12 @@ type Hit struct {
 	Proposed   bool     `json:"proposed,omitempty"`
 	Exact      bool     `json:"exact,omitempty"`
 	Via        string   `json:"via,omitempty"` // with --also: the wording that found it first
-	rowid      int64
-	relaxed    bool // reached only through the relaxed (any-term) stage
+	// Drifted: a cited file's content no longer matches a source's recorded
+	// hash; DriftedSources names those sources' refs (drift.go). Not ranked.
+	Drifted        bool     `json:"drifted,omitempty"`
+	DriftedSources []string `json:"drifted_sources,omitempty"`
+	rowid          int64
+	relaxed        bool // reached only through the relaxed (any-term) stage
 }
 
 // Result is a search response.
@@ -149,6 +153,7 @@ func (s *Searcher) Search(ctx context.Context, req Request) (*Result, error) {
 	if len(hits) > req.Limit {
 		hits = hits[:req.Limit]
 	}
+	s.markDrift(ctx, hits)
 	res.Hits = hits
 	if len(hits) == 0 {
 		res.Suggestions = s.suggest(ctx, req)
