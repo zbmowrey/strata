@@ -80,7 +80,7 @@ export const TOOLS = [
   {
     name: 'strata_search',
     description:
-      'Search the repository knowledge base (shards, scripts, playbooks, projects) before acting. Returns ids with one-line summaries; read them with strata_show. A line may carry state markers: (superseded), (deprecated), (archived), (expired DATE), [proposed], ⚠ stale; prefer current hits. One focused question needs limit 5. When the question probably uses different words than the notes, keep it as the query and pass 2-3 rewrites in `also`.',
+      'Search the repository knowledge base (shards, scripts, playbooks, projects) before acting. Returns ids with one-line summaries; read them with strata_show. A line may carry state markers: (superseded), (deprecated), (archived), (expired DATE), [proposed], ⚠ stale, ⚠ drifted (a file it cites changed since it was checked: verify before relying on it); prefer current hits. One focused question needs limit 5. When the question probably uses different words than the notes, keep it as the query and pass 2-3 rewrites in `also`.',
     inputSchema: {
       type: 'object',
       properties: {

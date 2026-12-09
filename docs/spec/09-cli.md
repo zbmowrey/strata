@@ -49,6 +49,7 @@ Binary: `strata`. All commands run from anywhere inside an instance (repo root d
 | `archive` | `strata archive <id>…` (regenerates hubs) |
 | `lint` | `strata lint [paths…] [--fix] [--kind K] [--stage edit\|stop\|commit\|ci]` (the write-time rules' severity, default `ci`; [06](06-gates.md) §2.2) |
 | `hubs` | `strata hubs` (regenerate) |
+| `sources stamp` | `strata sources stamp [<id>…] [--all] [--missing-only] [--keep-dates]` records the content hash (`hash: "xxh3:<16 hex>"`) of each cited file in the shards' `kind: file` sources and sets their `at` to today ([02](02-knowledge.md) §2.1); ids or `--all`, not both. Prints the written paths, one `skipped (<reason>) <shard>: <ref>` line per source it could not stamp (`not-file` and `has-hash` are only counted), then `stamped N sources in M shards · U unchanged · K skipped (<reason> n, …)`; `--format json`: `{"v":1,"written":[…],"shards","stamped","unchanged","skipped":{"<reason>":n},"details":[{shard,ref,reason}]}`. Reasons: `not-file`, `unresolvable`, `missing`, `directory`, `unreadable`, `has-hash` (`--missing-only`), `drifted` (`--all`) |
 | `questions` | `strata questions list\|show <id>\|ask "<q>" [--blocking id…]\|answer <id>` |
 
 ### Scripts
@@ -129,6 +130,7 @@ tag_drive = false         # true: a tag filter with ≤ 100 docs drives the plan
 skip_counts = false       # true: skip count queries whose answer is known (relaxed total; totals below the candidate pool); results identical; 100k p95 35 → 31 ms
 dense = "auto"            # "auto" (default): fuse local embedding similarity with the lexical ranking (rule G5, 03 §4 step 7) when the model is installed (`strata embed install`); "off": lexical only. See docs/embeddings.md
 fuzzy_ranked = false      # true: when a query word has no index hit, pick typo candidates by trigram bm25 over the missing words (not the first rows in rowid order) and score similarity on those words only; the typo stage then runs only for a missing word, so results do not depend on index build history; at 100k typo-id recall@1 0 → 0.79, typo-name 0.01 → 0.78
+drift_check = true        # mark listed/shown shards whose cited file no longer matches a source's `hash` (03 §6.1); one stat per cited file of the hits returned; no ranking effect
 scope_demote = 0.5        # default multiplier for a hit in a search scope that the request did not activate (03 §4a); > 0, ≤ 1
 
 # Search scopes (03 §4a). None by default: no demotion. Names: [a-z0-9][a-z0-9_-]*, not local/fleet/all/none.
@@ -181,7 +183,7 @@ write_time_since = ""        # YYYY-MM-DD the instance adopted write-time comple
 superseded_grace_days = 30   # archive-superseded after this many days since updated (D-037)
 aging_days = 90              # draft/deprecated older than this → question
 local_merge = "off"          # off | ff — fast-forward the default branch at a remote-less finish (D-039)
-source_drift = true          # plan reverify-drift when a `kind: file` source changed after its `at` (07 §2)
+source_drift = true          # plan reverify-drift when a `kind: file` source's content hash differs, or (no hash) it changed after its `at` (07 §2)
 debt_inbox_days = 3          # debt is due when any threshold is crossed (07 §9.1)
 debt_tasks = 10
 debt_days = 7

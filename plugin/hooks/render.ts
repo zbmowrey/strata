@@ -85,7 +85,7 @@ const MARKED_STATUS = new Set(['superseded', 'deprecated', 'archived'])
 
 /**
  * The state markers of a hit, as the engine's line output shows them:
- * ` (superseded) (expired 2026-01-31) [proposed] ⚠ stale`, or '' for a current hit.
+ * ` (superseded) (expired 2026-01-31) [proposed] ⚠ stale ⚠ drifted`, or '' for a current hit.
  */
 export function hitMarkers(h: Record<string, unknown>): string {
   const marks: string[] = []
@@ -100,6 +100,9 @@ export function hitMarkers(h: Record<string, unknown>): string {
   }
   if (h.stale === true) {
     marks.push('⚠ stale')
+  }
+  if (h.drifted === true) {
+    marks.push('⚠ drifted')
   }
   return marks.map(m => ` ${m}`).join('')
 }

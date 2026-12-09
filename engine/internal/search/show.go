@@ -64,8 +64,12 @@ type ShownDoc struct {
 	Linked     bool           `json:"linked,omitempty"`
 	Private    bool           `json:"private,omitempty"`
 	Expired    bool           `json:"expired,omitempty"` // past its expires date
-	sections   []doc.Heading
-	fm         string
+	// Drifted: a cited file no longer matches a source's recorded hash;
+	// DriftedSources names those sources' refs.
+	Drifted        bool     `json:"drifted,omitempty"`
+	DriftedSources []string `json:"drifted_sources,omitempty"`
+	sections       []doc.Heading
+	fm             string
 }
 
 // Missing is a requested id that does not resolve.
@@ -200,6 +204,8 @@ func (s *Searcher) loadDoc(ctx context.Context, root, raw string) (*ShownDoc, er
 			return nil, err
 		}
 	}
+	d.DriftedSources = s.driftedMeta(ctx, d.Meta)
+	d.Drifted = len(d.DriftedSources) > 0
 	if d.LinksOut, d.LinksIn, err = graph.New(s.db()).Counts(ctx, d.ID); err != nil {
 		return nil, err
 	}

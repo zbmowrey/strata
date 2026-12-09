@@ -104,6 +104,10 @@ type Search struct {
 	ScopeDemote float64 `toml:"scope_demote"`
 	// Scopes declares the search scopes. None = no demotion.
 	Scopes []SearchScope `toml:"scopes"`
+	// DriftCheck marks listed and shown shards whose cited file no longer
+	// matches a source's recorded `hash` (02 §2.1). One stat per cited file
+	// of the hits returned; ranking is unchanged.
+	DriftCheck bool `toml:"drift_check"`
 }
 
 // SearchScope is a set of documents about one subject (an app, a client)
@@ -290,6 +294,7 @@ func Default() Config {
 			Synonyms:     ".strata/synonyms.txt",
 			Dense:        DenseAuto,
 			ScopeDemote:  0.5,
+			DriftCheck:   true,
 		},
 		Scripts:  Scripts{DefaultRuntime: "go", CatalogSplitAt: 50},
 		Projects: Projects{StaleAfter: Days(30), AdhocRetention: Days(30)},
