@@ -38,7 +38,9 @@ by task.
 - Gates are law: every commit leaves `strata check --all` green. Never weaken gate config,
   never add a bare suppression.
 - Evidence over memory: re-verify claims against code, scripts and sources before changing
-  them; record sources (`sources:` with kind/ref/at).
+  them; record sources (`sources:` with kind/ref/at). Re-verifying a `reverify-drift` shard is:
+  read the changed file, fix the shard, then `strata sources stamp <id>` (records the file's
+  content hash and today's `at`). Never stamp a shard you did not re-read.
 
 ## Loop
 

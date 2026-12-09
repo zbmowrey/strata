@@ -89,7 +89,13 @@ created, updated`; `sources` (kind ∈ user/url/file/commit/session/script/doc, 
 - Cite the `file` that backs each concrete value (version, size, count, IP, setting). A value
   with no file behind it can't be re-checked. Cite the working-tree path
   (`~/code/k8s/docs/cnpg.md`), not a commit: a pinned sha never drifts, so it hides staleness,
-  and git may delete it. When you re-verify a shard, bump that source's `at`. The garden's `reverify-drift` task flags file sources that changed after their `at`.
+  and git may delete it.
+- After you write or re-verify a shard against the files it cites, run
+  `strata sources stamp <id>`: it records each cited file's content hash (`hash: "xxh3:…"`) and
+  sets that source's `at` to today. Never type a hash yourself. From then on a change to the
+  file, the same day included, marks the shard `(drifted)` in search and plans the garden's
+  `reverify-drift`. Stamp only what you checked: a stamp says "this shard matches the file as
+  it is now". Without a hash, drift falls back to the file's last change date against `at`.
 - Useful: `aliases` (other names people search), `applies_to` (code globs → pre-edit
   advisory), `scripts:`/`gates:` (enforcement), `verify: {script: …}`, `review_after`,
   `expires: YYYY-MM-DD` (a dated claim; archived after that day).
