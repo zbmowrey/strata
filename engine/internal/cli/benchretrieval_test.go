@@ -94,7 +94,9 @@ func TestBenchRetrievalPipeline(t *testing.T) { //nolint:paralleltest // replace
 			Recall5 float64 `json:"recall_at_5"`
 		} `json:"metrics"`
 	}
-	if json.Unmarshal([]byte(out), &rep) != nil || rep.Pipeline.Dense != "on" || rep.Pipeline.Model != embed.VectorModelID || rep.PipelineMismatch != "" || rep.Metrics.Recall5 != 1 {
+	// Decode the report alone: on a slow machine a latency regression against the
+	// baseline taken a moment ago appends an error object, which is not under test here.
+	if json.NewDecoder(strings.NewReader(out)).Decode(&rep) != nil || rep.Pipeline.Dense != "on" || rep.Pipeline.Model != embed.VectorModelID || rep.PipelineMismatch != "" || rep.Metrics.Recall5 != 1 {
 		t.Fatalf("json: %d %q %q", code, out, errOut)
 	}
 	if !strings.Contains(readFile(t, dir, ".strata/bench/baseline.json"), `"dense": "on"`) {
