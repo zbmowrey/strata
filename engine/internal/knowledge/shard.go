@@ -41,6 +41,7 @@ type Candidate struct {
 	Title       string  `json:"title"`
 	TitleDice   float64 `json:"title_dice,omitempty"`
 	BodyJaccard float64 `json:"body_jaccard,omitempty"`
+	Cosine      float64 `json:"cosine,omitempty"` // embedding similarity (dense signal)
 }
 
 // Describe renders the candidate's id, path and matching score.
@@ -51,6 +52,9 @@ func (c Candidate) Describe() string {
 	}
 	if c.BodyJaccard > 0 {
 		why = append(why, fmt.Sprintf("body MinHash %.2f", c.BodyJaccard))
+	}
+	if c.Cosine > 0 {
+		why = append(why, fmt.Sprintf("embedding cosine %.2f", c.Cosine))
 	}
 	return c.ID + "  " + c.Path + "  " + strings.Join(why, ", ")
 }
@@ -169,7 +173,8 @@ func (s *Store) shardFrontmatter(id, title, summary string, in NewShardInput, do
 }
 
 // Similar returns the live public shards that q likely duplicates (the
-// dup/candidate detector, textsim.Dupes), sorted by id.
+// dup/candidate detector, textsim.Dupes), sorted by id. With WithDense, q is
+// embedded and shards whose stored embedding is within the threshold match too.
 func (s *Store) Similar(q textsim.Doc) ([]Candidate, error) {
 	recs, err := index.Scan(s.inst)
 	if err != nil {
@@ -180,13 +185,24 @@ func (s *Store) Similar(q textsim.Doc) ([]Candidate, error) {
 	for i := range recs {
 		if r := &recs[i]; r.LiveShard() {
 			live = append(live, r)
-			docs = append(docs, r.DupDoc())
+			d := r.DupDoc()
+			if s.dense != nil {
+				d.Vec = s.dense.Vectors[r.ID]
+			}
+			docs = append(docs, d)
 		}
 	}
+	threshold := 0.0
+	if s.dense != nil && len(s.dense.Vectors) > 0 && s.dense.Threshold > 0 {
+		threshold = s.dense.Threshold
+		// The recipe stored vectors use (index.VectorText): title, summary and
+		// aliases, then the body.
+		q.Vec = s.dense.Embed(strings.Join([]string{q.Title, q.Summary, strings.Join(q.Aliases, " ")}, " ") + "\n" + q.Body)
+	}
 	var out []Candidate
-	for _, m := range textsim.NewDupes(docs).Similar(q) {
+	for _, m := range textsim.NewDupes(docs).WithDense(threshold).Similar(q) {
 		r := live[m.Index]
-		out = append(out, Candidate{ID: r.ID, Path: r.Src, Title: r.Title, TitleDice: round2(m.TitleDice), BodyJaccard: round2(m.BodyJaccard)})
+		out = append(out, Candidate{ID: r.ID, Path: r.Src, Title: r.Title, TitleDice: round2(m.TitleDice), BodyJaccard: round2(m.BodyJaccard), Cosine: round2(m.Cosine)})
 	}
 	slices.SortFunc(out, func(a, b Candidate) int { return strings.Compare(a.ID, b.ID) })
 	return out, nil

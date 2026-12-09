@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bmatcuk/doublestar/v4"
 	"github.com/pelletier/go-toml/v2"
 
 	"github.com/zbmowrey/strata/engine/internal/fail"
@@ -37,6 +38,43 @@ type Config struct {
 	Gates      Gates      `toml:"gates"`
 	Scripts    Scripts    `toml:"scripts"`
 	Knowledge  Knowledge  `toml:"knowledge"`
+	Dupes      Dupes      `toml:"dupes"`
+}
+
+// Dupes configures duplicate detection beyond the fixed lexical rules
+// (docs/spec/07-gardener.md §2).
+type Dupes struct {
+	// DenseThreshold is the embedding cosine at or above which two shards
+	// are duplicate candidates (stored vectors, docs/embeddings.md). 0 turns
+	// the dense signal off; the lexical rules always apply.
+	DenseThreshold float64 `toml:"dense_threshold"`
+	// MaxDenseTasks caps the dense-only merge-duplicates tasks in one garden
+	// plan (highest cosine first).
+	MaxDenseTasks int `toml:"max_dense_tasks"`
+}
+
+// Scriptify bounds the garden's scriptify tasks (docs/spec/07-gardener.md §2):
+// a normalized bash command is a candidate only when it repeated MinRepeats
+// times across MinSessions sessions on MinDays distinct days.
+type Scriptify struct {
+	// Skip lists program names (the event's first_token) that are never
+	// candidates: navigation, inspection and tools that already run scripts.
+	Skip        []string `toml:"skip"`
+	MinRepeats  int      `toml:"min_repeats"`
+	MinSessions int      `toml:"min_sessions"`
+	MinDays     int      `toml:"min_days"`
+	// MinLength skips commands whose typical length is below this many bytes.
+	MinLength int `toml:"min_length"`
+	// MaxTasks caps the tasks in one plan, ranked by sessions × repeats; 0
+	// plans none.
+	MaxTasks int `toml:"max_tasks"`
+}
+
+// DefaultScriptifySkip is the default `[garden.scriptify] skip` list.
+func DefaultScriptifySkip() []string {
+	return strings.Fields(`cd ls pwd cat head tail less wc tree du df stat file which command type echo printf true test [ [[
+	grep rg find sed awk sort uniq cut tr jq xargs diff tee git gh mkdir rm cp mv touch chmod ln export set source env
+	for while if sleep time timeout open strata go python python3 uv node npm npx pnpm yarn cargo make just sh bash zsh`)
 }
 
 // Engine pins the minimum engine version.
@@ -97,6 +135,72 @@ type Search struct {
 	// ranking (docs/embeddings.md): "auto" uses it when the model is
 	// installed, "off" never does.
 	Dense string `toml:"dense"`
+	// ScopeDemote is the default multiplier for a hit that belongs to a
+	// search scope no part of the request activated (docs/spec/03-search.md
+	// §4a). It has no effect without Scopes.
+	ScopeDemote float64 `toml:"scope_demote"`
+	// Scopes declares the search scopes. None = no demotion.
+	Scopes []SearchScope `toml:"scopes"`
+	// DriftCheck marks listed and shown shards whose cited file no longer
+	// matches a source's recorded `hash` (02 §2.1). One stat per cited file
+	// of the hits returned; ranking is unchanged.
+	DriftCheck bool `toml:"drift_check"`
+}
+
+// SearchScope is a set of documents about one subject (an app, a client)
+// that rank lower unless the request is about that subject.
+type SearchScope struct {
+	Name string `toml:"name"`
+	// Paths (globs on the root-relative path) and Topics select the members;
+	// Exempt globs take documents back out (hubs, overviews).
+	Paths  []string `toml:"paths"`
+	Topics []string `toml:"topics"`
+	Exempt []string `toml:"exempt"`
+	// Terms are query words or phrases that activate the scope; Repos are
+	// directories that activate it when the caller works inside one.
+	Terms []string `toml:"terms"`
+	Repos []string `toml:"repos"`
+	// Demote overrides search.scope_demote for this scope (0 = unset).
+	Demote float64 `toml:"demote"`
+}
+
+// ReservedScopeNames cannot name a search scope: `strata search --scope`
+// gives them their own meaning.
+var ReservedScopeNames = []string{"local", "fleet", "all", "none"}
+
+var scopeNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+
+// validateScopes checks search.scope_demote and every [[search.scopes]] entry.
+func (s *Search) validateScopes() []error {
+	var errs []error
+	if s.ScopeDemote <= 0 || s.ScopeDemote > 1 {
+		errs = append(errs, fmt.Errorf("search.scope_demote must be > 0 and ≤ 1, got %g", s.ScopeDemote))
+	}
+	seen := map[string]bool{}
+	for i, sc := range s.Scopes {
+		at := fmt.Sprintf("search.scopes[%d]", i)
+		switch {
+		case !scopeNameRE.MatchString(sc.Name):
+			errs = append(errs, fmt.Errorf("%s.name must match %s, got %q", at, scopeNameRE, sc.Name))
+		case oneOf(sc.Name, ReservedScopeNames...):
+			errs = append(errs, fmt.Errorf("%s.name %q is reserved", at, sc.Name))
+		case seen[sc.Name]:
+			errs = append(errs, fmt.Errorf("%s.name %q is declared twice", at, sc.Name))
+		}
+		seen[sc.Name] = true
+		if len(sc.Paths)+len(sc.Topics) == 0 {
+			errs = append(errs, fmt.Errorf("%s needs paths or topics to select its documents", at))
+		}
+		for _, g := range append(append([]string{}, sc.Paths...), sc.Exempt...) {
+			if !doublestar.ValidatePattern(g) {
+				errs = append(errs, fmt.Errorf("%s: invalid glob %q", at, g))
+			}
+		}
+		if sc.Demote < 0 || sc.Demote > 1 {
+			errs = append(errs, fmt.Errorf("%s.demote must be > 0 and ≤ 1, got %g", at, sc.Demote))
+		}
+	}
+	return errs
 }
 
 // Dense modes.
@@ -172,6 +276,8 @@ type Garden struct {
 	// Checks are instance-defined commands run when the plan is written
 	// (`[[garden.checks]]`, 07 §2); a failing one becomes an instance-check task.
 	Checks []Check `toml:"checks"`
+	// Scriptify bounds the scriptify tasks (`[garden.scriptify]`).
+	Scriptify Scriptify `toml:"scriptify"`
 }
 
 // Check is one `[[garden.checks]]` entry: a command run with `sh -c` in the
@@ -226,6 +332,8 @@ func Default() Config {
 			KindBoost:    map[string]float64{"shard": 1.0, "playbook": 1.0, "script": 1.0, "hub": 0.6, "project": 0.9, "inbox": 0.8, "question": 0.7},
 			Synonyms:     ".strata/synonyms.txt",
 			Dense:        DenseAuto,
+			ScopeDemote:  0.5,
+			DriftCheck:   true,
 		},
 		Scripts:  Scripts{DefaultRuntime: "go", CatalogSplitAt: 50},
 		Projects: Projects{StaleAfter: Days(30), AdhocRetention: Days(30)},
@@ -235,7 +343,9 @@ func Default() Config {
 			Forge: "auto", BranchPrefix: "garden/", BenchTolerance: 0.02, OrphanMinAgeDays: 30, SupersededGraceDays: 30, AgingDays: 90, LeaseTTL: Duration{Seconds: 1800}, MaxAttempts: 3,
 			AutoLaunch: "off", SourceDrift: true, Model: "opus", Effort: "medium", Agent: "strata:gardener", MaxRun: Duration{Seconds: 5400},
 			MaxOpenPRs: 1, LaunchPerDay: 1, DebtInboxDays: 3, DebtTasks: 10, DebtDays: 7,
+			Scriptify: Scriptify{MinRepeats: 10, MinSessions: 3, MinDays: 3, MinLength: 20, MaxTasks: 5, Skip: DefaultScriptifySkip()},
 		},
+		Dupes:     Dupes{DenseThreshold: 0.88, MaxDenseTasks: 10},
 		Telemetry: Telemetry{Enabled: true, Retention: Days(180), StoreQueries: true},
 	}
 }
@@ -344,7 +454,9 @@ func (c *Config) Validate() error {
 	if !oneOf(c.Hooks.StopNudge, "once", "off") {
 		errs = append(errs, fmt.Errorf("hooks.stop_nudge must be once|off, got %q", c.Hooks.StopNudge))
 	}
+	errs = append(errs, c.Search.validateScopes()...)
 	errs = append(errs, c.Garden.validate()...)
+	errs = append(errs, c.Dupes.validate()...)
 	if !oneOf(c.Scripts.DefaultRuntime, "go", "python", "rust", "typescript", "bash") {
 		errs = append(errs, fmt.Errorf("scripts.default_runtime unsupported: %q", c.Scripts.DefaultRuntime))
 	}
@@ -354,6 +466,38 @@ func (c *Config) Validate() error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// validate checks the [dupes] table.
+func (d *Dupes) validate() []error {
+	var errs []error
+	if t := d.DenseThreshold; t != 0 && (t < 0.5 || t > 1) {
+		errs = append(errs, fmt.Errorf("dupes.dense_threshold must be 0 (off) or between 0.5 and 1, got %g", t))
+	}
+	if d.MaxDenseTasks < 0 {
+		errs = append(errs, fmt.Errorf("dupes.max_dense_tasks must be >= 0, got %d", d.MaxDenseTasks))
+	}
+	return errs
+}
+
+// validate checks the [garden.scriptify] table.
+func (s *Scriptify) validate() []error {
+	var errs []error
+	for _, kv := range []struct {
+		k      string
+		v, min int
+	}{
+		{"min_repeats", s.MinRepeats, 1},
+		{"min_sessions", s.MinSessions, 1},
+		{"min_days", s.MinDays, 1},
+		{"min_length", s.MinLength, 0},
+		{"max_tasks", s.MaxTasks, 0},
+	} {
+		if kv.v < kv.min {
+			errs = append(errs, fmt.Errorf("garden.scriptify.%s must be >= %d, got %d", kv.k, kv.min, kv.v))
+		}
+	}
+	return errs
 }
 
 // validate checks the [garden] table.
@@ -395,6 +539,7 @@ func (g *Garden) validate() []error {
 	if !oneOf(g.Forge, "auto", "github", "forgejo") {
 		errs = append(errs, fmt.Errorf("garden.forge must be auto|github|forgejo, got %q", g.Forge))
 	}
+	errs = append(errs, g.Scriptify.validate()...)
 	return append(errs, g.validateChecks()...)
 }
 

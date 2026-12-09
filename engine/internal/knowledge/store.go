@@ -29,7 +29,26 @@ type Store struct {
 	inst   *config.Instance
 	now    func() time.Time
 	tel    *telemetry.Writer
+	dense  *Dense
 	layout corpus.Layout
+}
+
+// Dense is the embedding signal for the write-time duplicate check: the
+// stored vectors of the live shards and the model that embeds a new shard.
+type Dense struct {
+	// Embed returns the unit-length document embedding of a text.
+	Embed func(text string) []float32
+	// Vectors maps a live shard id to its stored embedding.
+	Vectors map[string][]float32
+	// Threshold is the cosine at or above which a shard is a likely duplicate.
+	Threshold float64
+}
+
+// WithDense adds the dense signal to the duplicate check of NewShard and
+// File (`[dupes] dense_threshold`); nil keeps it lexical.
+func (s *Store) WithDense(d *Dense) *Store {
+	s.dense = d
+	return s
 }
 
 // New returns a Store; now and tel may be nil.

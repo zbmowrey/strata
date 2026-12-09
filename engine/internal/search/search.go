@@ -35,8 +35,13 @@ type Request struct {
 	Synonyms Synonyms
 	Query    Query
 	Raw      string
+	// Activate is what, besides the query's own words, activates search
+	// scopes (the zero value: the query words and filters only).
+	Activate Activate
 	Limit    int
 	Explain  bool
+	scopes   *scopeState // this request's scope activation (nil: no scopes)
+	fusing   bool        // dense fusion follows: the scope factor acts on the fused score
 }
 
 // Explain is a hit's score breakdown.
@@ -57,6 +62,10 @@ type Explain struct {
 	Cosine    float64 `json:"cosine,omitempty"`
 	Fused     float64 `json:"fused,omitempty"`
 	Exact     bool    `json:"exact,omitempty"`
+	// Search scopes (docs/spec/03-search.md §4a), set on scope members only:
+	// the factor on the final score (1 = not demoted) and why.
+	Scope    float64 `json:"scope,omitempty"`
+	ScopeWhy string  `json:"scope_why,omitempty"`
 }
 
 // Hit is one ranked result.
@@ -78,9 +87,17 @@ type Hit struct {
 	Expired    bool     `json:"expired,omitempty"` // past its expires date (de-ranked like deprecated)
 	Proposed   bool     `json:"proposed,omitempty"`
 	Exact      bool     `json:"exact,omitempty"`
-	Via        string   `json:"via,omitempty"` // with --also: the wording that found it first
-	rowid      int64
-	relaxed    bool // reached only through the relaxed (any-term) stage
+	Via        string   `json:"via,omitempty"`    // with --also: the wording that found it first
+	Scopes     []string `json:"scopes,omitempty"` // the search scopes the document belongs to
+	// Drifted: a cited file's content no longer matches a source's recorded
+	// hash; DriftedSources names those sources' refs (drift.go). Not ranked.
+	Drifted        bool     `json:"drifted,omitempty"`
+	DriftedSources []string `json:"drifted_sources,omitempty"`
+	rowid          int64
+	relaxed        bool    // reached only through the relaxed (any-term) stage
+	raw            float64 // the lexical score before rounding and the scope factor
+	rank           float64 // the final ranking key (scope factor applied)
+	scopeMult      float64 // the scope factor (0 = not in any scope)
 }
 
 // Result is a search response.
@@ -93,6 +110,10 @@ type Result struct {
 	MS          int64    `json:"ms"`
 	Stale       int      `json:"stale"`
 	Also        []string `json:"also,omitempty"` // the extra wordings merged in (--also)
+	// ActiveScopes are the search scopes the request activated; DemotedScopes
+	// are inactive scopes that lost a top-3 place and have no hit listed.
+	ActiveScopes  []string       `json:"active_scopes,omitempty"`
+	DemotedScopes []DemotedScope `json:"demoted_scopes,omitempty"`
 }
 
 // Searcher runs queries against one index.
@@ -100,13 +121,16 @@ type Searcher struct {
 	ix  *index.Index
 	emb embed.Embedder // nil: lexical only
 	cfg config.Search
+	// scopes are the compiled search scopes (nil: none configured).
+	scopes *scopeSet
 	// gateMinDF overrides relaxGateMinDF when > 0 (tests on small fixtures).
 	gateMinDF int
 }
 
 // New returns a Searcher over ix.
 func New(ix *index.Index) *Searcher {
-	return &Searcher{ix: ix, cfg: ix.Instance().Config.Search}
+	cfg := ix.Instance().Config.Search
+	return &Searcher{ix: ix, cfg: cfg, scopes: compileScopes(cfg)}
 }
 
 // db returns the index connection (looked up per call: a rebuild replaces it).
@@ -135,11 +159,12 @@ func (s *Searcher) Search(ctx context.Context, req Request) (*Result, error) {
 	if err := s.planDrive(ctx, w); err != nil {
 		return nil, err
 	}
+	req.scopes = s.scopes.activate(req)
 	hits, total, dense, err := s.ranked(ctx, req, w)
 	if err != nil {
 		return nil, err
 	}
-	res := &Result{Query: req.Raw, Dense: dense}
+	res := &Result{Query: req.Raw, Dense: dense, ActiveScopes: req.scopes.activeNames(), DemotedScopes: req.scopes.hints(hits, req.Limit)}
 	res.Total = max(total, len(hits))
 	for _, h := range hits {
 		if h.Stale {
@@ -149,6 +174,7 @@ func (s *Searcher) Search(ctx context.Context, req Request) (*Result, error) {
 	if len(hits) > req.Limit {
 		hits = hits[:req.Limit]
 	}
+	s.markDrift(ctx, hits)
 	res.Hits = hits
 	if len(hits) == 0 {
 		res.Suggestions = s.suggest(ctx, req)
@@ -161,6 +187,7 @@ func (s *Searcher) Search(ctx context.Context, req Request) (*Result, error) {
 // and the lexical match count.
 func (s *Searcher) ranked(ctx context.Context, req Request, w *where) ([]Hit, int, *Dense, error) {
 	text := s.denseQuery(req.Query)
+	req.fusing = text != ""
 	lreq := req
 	if text != "" {
 		// The lexical list fused with dense is its top DensePool (R-11 ran
@@ -383,7 +410,7 @@ func (s *Searcher) hydrate(ctx context.Context, cands map[int64]*candidate, w *w
 		return nil, nil
 	}
 	today := req.Scope.Today.Format(time.DateOnly)
-	q := "SELECT d.rowid, d.id, d.kind, d.type, d.status, d.trust, d.title, d.summary, d.path, d.updated, d.side_effect, " + ExpiresSQL + ", " + StaleSQL +
+	q := "SELECT d.rowid, d.id, d.kind, d.type, d.status, d.trust, d.title, d.summary, d.path, d.updated, d.side_effect, d.topic, " + ExpiresSQL + ", " + StaleSQL +
 		" FROM docs d WHERE d.rowid IN (" + int64List(keys(cands)) + ") AND " + w.SQL()
 	rows, err := s.db().QueryContext(ctx, q, append([]any{today}, w.args...)...)
 	if err != nil {
@@ -393,8 +420,8 @@ func (s *Searcher) hydrate(ctx context.Context, cands map[int64]*candidate, w *w
 	var hits []Hit
 	for rows.Next() {
 		var h Hit
-		var typ, status, trust, summary, updated, side, expires sql.NullString
-		if err := rows.Scan(&h.rowid, &h.ID, &h.Kind, &typ, &status, &trust, &h.Title, &summary, &h.Path, &updated, &side, &expires, &h.Stale); err != nil {
+		var typ, status, trust, summary, updated, side, topic, expires sql.NullString
+		if err := rows.Scan(&h.rowid, &h.ID, &h.Kind, &typ, &status, &trust, &h.Title, &summary, &h.Path, &updated, &side, &topic, &expires, &h.Stale); err != nil {
 			return nil, fmt.Errorf("search hydrate: %w", err)
 		}
 		h.Type, h.Status, h.Trust, h.Summary, h.Updated, h.SideEffect = typ.String, status.String, trust.String, summary.String, updated.String, side.String
@@ -404,6 +431,7 @@ func (s *Searcher) hydrate(ctx context.Context, cands map[int64]*candidate, w *w
 		}
 		c := cands[h.rowid]
 		s.score(&h, c, req.Explain)
+		req.scopes.apply(&h, topic.String, req.fusing)
 		h.relaxed = c.relaxed
 		hits = append(hits, h)
 	}
@@ -459,7 +487,8 @@ func (s *Searcher) score(h *Hit, c *candidate, explain bool) {
 		e.Fuzzy = round(c.fuzzy, 4)
 		base = math.Max(base, fuzzyDiscount*c.fuzzy)
 	}
-	h.Score = round(base*e.Status*e.Trust*e.Stale*e.KindMult, 2)
+	h.raw = base * e.Status * e.Trust * e.Stale * e.KindMult
+	h.Score = round(h.raw, 2)
 	h.Exact = c.exact
 	if c.exact {
 		h.Score = 1

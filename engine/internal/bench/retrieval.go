@@ -16,7 +16,6 @@ import (
 	"github.com/zbmowrey/strata/engine/internal/config"
 	"github.com/zbmowrey/strata/engine/internal/fail"
 	"github.com/zbmowrey/strata/engine/internal/fsutil"
-	"github.com/zbmowrey/strata/engine/internal/index"
 	"github.com/zbmowrey/strata/engine/internal/search"
 )
 
@@ -62,12 +61,32 @@ type QueryResult struct {
 
 // RetrievalReport is the output of `strata bench retrieval`.
 type RetrievalReport struct {
-	Baseline    *Metrics      `json:"baseline,omitempty"`
-	Metrics     Metrics       `json:"metrics"`
-	Regressions []string      `json:"regressions"`
-	Queries     []QueryResult `json:"queries"`
-	V           int           `json:"v"`
+	Baseline *Metrics `json:"baseline,omitempty"`
+	// BaselinePipeline is the pipeline the baseline was measured with.
+	BaselinePipeline *search.PipelineInfo `json:"baseline_pipeline,omitempty"`
+	// Pipeline is what this run searched with (dense on or off, and why).
+	Pipeline search.PipelineInfo `json:"pipeline"`
+	// PipelineMismatch explains why the regression check was skipped: the
+	// baseline was measured with a different pipeline.
+	PipelineMismatch string        `json:"pipeline_mismatch,omitempty"`
+	Metrics          Metrics       `json:"metrics"`
+	Regressions      []string      `json:"regressions"`
+	Queries          []QueryResult `json:"queries"`
+	V                int           `json:"v"`
 }
+
+// RetrievalBaseline is the accepted run: its metrics and the pipeline that
+// produced them.
+type RetrievalBaseline struct {
+	Pipeline search.PipelineInfo `json:"pipeline"`
+	Date     string              `json:"date"`
+	Metrics  Metrics             `json:"metrics"`
+	V        int                 `json:"v"`
+}
+
+// legacyPipeline is the pipeline of a baseline saved before pipelines were
+// recorded: the bench then searched without dense retrieval.
+var legacyPipeline = search.PipelineInfo{Dense: search.DenseOff, Reason: "baseline predates pipeline recording; it was measured lexical-only"}
 
 // Tolerances for regressions (docs/spec/10-evals.md §1).
 const (
@@ -94,19 +113,16 @@ func LoadGolden(inst *config.Instance) ([]GoldenQuery, error) {
 	return qs, nil
 }
 
-// RunRetrieval runs every golden query through the real search path.
-// render returns the line-format output of a result (for output bytes).
-func RunRetrieval(ctx context.Context, inst *config.Instance, ix *index.Index, today time.Time, render func(*search.Result) []byte) (*RetrievalReport, error) {
+// RunRetrieval runs every golden query through p, the shipped search
+// pipeline (search.OpenPipeline: the constructor `strata search` uses), and
+// records which pipeline that was. render returns the line-format output of
+// a result (for output bytes).
+func RunRetrieval(ctx context.Context, inst *config.Instance, p *search.Pipeline, today time.Time, render func(*search.Result) []byte) (*RetrievalReport, error) {
 	qs, err := LoadGolden(inst)
 	if err != nil {
 		return nil, err
 	}
-	syn, err := search.LoadSynonyms(inst.Path(inst.Config.Search.Synonyms))
-	if err != nil {
-		return nil, fmt.Errorf("synonyms: %w", err)
-	}
-	s := search.New(ix)
-	rep := &RetrievalReport{V: 1, Regressions: []string{}}
+	rep := &RetrievalReport{V: 1, Regressions: []string{}, Pipeline: p.Info}
 	var lat, size []float64
 	for _, g := range qs {
 		raw := strings.TrimSpace(g.Q + " " + g.Filters)
@@ -115,7 +131,7 @@ func RunRetrieval(ctx context.Context, inst *config.Instance, ix *index.Index, t
 			return nil, fail.Wrap(fail.Usage, "fix the query in "+RetrievalFile, fmt.Errorf("query %q: %w", g.Q, err))
 		}
 		start := time.Now()
-		res, err := s.Search(ctx, search.Request{Query: q, Raw: raw, Limit: 10, Synonyms: syn, Scope: search.Scope{Today: today}})
+		res, err := p.Search(ctx, search.Request{Query: q, Raw: raw, Limit: 10, Scope: search.Scope{Today: today}})
 		if err != nil {
 			return nil, err
 		}
@@ -224,12 +240,19 @@ func pct(xs []float64, p int) float64 {
 }
 
 // Compare fills Regressions against a baseline. Latency and bytes regress
-// only beyond 20% and a small absolute floor (sub-millisecond jitter).
-func (r *RetrievalReport) Compare(base *Metrics) {
-	if base == nil {
+// only beyond 20% and a small absolute floor (sub-millisecond jitter). A
+// baseline measured with another pipeline (dense on against off, another
+// model) is shown but not compared: PipelineMismatch says so instead.
+func (r *RetrievalReport) Compare(b *RetrievalBaseline) {
+	if b == nil {
 		return
 	}
-	r.Baseline = base
+	base := &b.Metrics
+	r.Baseline, r.BaselinePipeline = base, &b.Pipeline
+	if !r.Pipeline.Same(b.Pipeline) {
+		r.PipelineMismatch = fmt.Sprintf("baseline measured with %s, this run with %s; regression check skipped (accept this pipeline with --update-baseline)", b.Pipeline, r.Pipeline)
+		return
+	}
 	m := r.Metrics
 	if m.MRR < base.MRR-MRRTolerance {
 		r.Regressions = append(r.Regressions, fmt.Sprintf("MRR %.3f < baseline %.3f − %.2f", m.MRR, base.MRR, MRRTolerance))
@@ -245,8 +268,8 @@ func (r *RetrievalReport) Compare(base *Metrics) {
 	}
 }
 
-// LoadRetrievalBaseline reads the accepted metrics (nil when absent).
-func LoadRetrievalBaseline(inst *config.Instance) (*Metrics, error) {
+// LoadRetrievalBaseline reads the accepted run (nil when absent).
+func LoadRetrievalBaseline(inst *config.Instance) (*RetrievalBaseline, error) {
 	raw, err := os.ReadFile(inst.Path(BaselineFile)) //nolint:gosec // G304: instance bench file
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil //nolint:nilnil // no baseline yet
@@ -254,18 +277,19 @@ func LoadRetrievalBaseline(inst *config.Instance) (*Metrics, error) {
 	if err != nil {
 		return nil, fmt.Errorf("bench baseline: %w", err)
 	}
-	var b struct {
-		Metrics Metrics `json:"metrics"`
-	}
+	var b RetrievalBaseline
 	if err := json.Unmarshal(raw, &b); err != nil {
 		return nil, fmt.Errorf("bench baseline: %w", err)
 	}
-	return &b.Metrics, nil
+	if b.Pipeline.Dense == "" {
+		b.Pipeline = legacyPipeline
+	}
+	return &b, nil
 }
 
-// SaveRetrievalBaseline accepts the current metrics.
-func SaveRetrievalBaseline(inst *config.Instance, m Metrics, now time.Time) error {
-	b, err := json.MarshalIndent(map[string]any{"v": 1, "date": now.Format(time.DateOnly), "metrics": m}, "", "  ")
+// SaveRetrievalBaseline accepts the report's metrics and its pipeline.
+func SaveRetrievalBaseline(inst *config.Instance, rep *RetrievalReport, now time.Time) error {
+	b, err := json.MarshalIndent(RetrievalBaseline{V: 1, Date: now.Format(time.DateOnly), Pipeline: rep.Pipeline, Metrics: rep.Metrics}, "", "  ")
 	if err != nil {
 		return fmt.Errorf("bench baseline: %w", err)
 	}

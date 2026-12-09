@@ -25,7 +25,9 @@ func newFileCmd(a *app) *cobra.Command {
                                  appended, updated is bumped and the item is deleted (--note-only:
                                  record the sources without having edited <id>)
   --new <domain>/<topic>/<id>    create the shard from its type template, prefilled with the
-                                 item's text, sources and tags (same duplicate check as new shard)
+                                 item's text, sources and tags (same duplicate check as new shard, including
+                                 embedding similarity: a likely duplicate blocks; merge with --into <id>
+                                 or pass --distinct-from <id> after review)
   --defer "<reason>"             leave it for the gardener with a reason
   --drop "<reason>"              not worth keeping: delete it (the reason goes to telemetry)
 Prints the changed paths (hubs included), then the removed item.`,
@@ -68,6 +70,11 @@ func (a *app) runFile(ctx context.Context, item string, in knowledge.FileInput) 
 		in.Own = ownWork(ctx, inst.Root)
 	}
 	st := knowledge.New(inst, a.now, a.tel(inst))
+	if in.New.Path != "" {
+		dense := a.dupeDense(ctx, inst)
+		defer dense.close()
+		st.WithDense(dense.store())
+	}
 	res, cands, err := st.File(in)
 	a.reportCandidates(cands, err == nil)
 	if err != nil {

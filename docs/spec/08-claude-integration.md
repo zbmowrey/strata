@@ -173,6 +173,15 @@ The plugin is a Claude Code mod (function-hooks module in TypeScript) plus markd
 
 Register `strata_search` and `strata_show` via `$.tool.register` as typed tools (structured input: query + filters; ids array + options), returning the engine's JSON rendered compactly. Benefits: no Bash permission prompts, schema-validated arguments, easy telemetry. The CLI remains canonical; the protocol text works with either.
 
+| Tool | Input | Engine call | Result |
+|---|---|---|---|
+| `strata_search` | `query` (required), `filters: string[]`, `limit` (1–50, default 10), `also: string[]` (at most 4) | `strata search '<query> <filters…>' --limit N [--also <wording>]… --format json` | one line per hit: `id [kind/type]<markers> — summary`, then `(n of total; strata_show <ids> to read)` when there are more |
+| `strata_show` | `ids: string[]` (required; an id may be `id#section`), `links` (0–2), `mode` (`full`\|`brief`\|`meta`\|`body`), `budget` (tokens) | `strata show <ids…> [--links N] [--budget N] [--brief\|--meta\|--body]` | the engine's markdown |
+
+- `also` is the CLI's repeated `--also` ([09](09-cli.md)): other wordings of the same question, merged round-robin after the query. The tool description tells the model when to use it: when the question's words probably differ from the notes', pass 2–3 rewrites in the notes' likely vocabulary (measured on paraphrased questions: nDCG 0.20 → 0.54), and one focused question needs `limit` 5. Blank wordings are dropped and the list is cut to four before the call (the engine refuses both).
+- The hit line carries every state marker of the CLI's line output, from the JSON fields `status`, `expired`/`expires`, `proposed` and `stale`, in this order: ` (superseded)` \| ` (deprecated)` \| ` (archived)`, ` (expired <date>)`, ` [proposed]`, ` ⚠ stale`. Example: `old-deploy-flow [shard/howto] (superseded) ⚠ stale — Deploy with the legacy script`. The score is left out (token cost). The search JSON has no replacement id for a superseded shard; `strata_show` gives it (`superseded_by`).
+- `strata_show` passes ids to the engine unchanged, so `id#section` shows one section of a long shard (the engine tries the whole string as an id or alias first, then splits at the last `#`).
+
 ### 5.6 Subagents (`plugin/agents/*.md`, namespaced `strata:<name>`)
 
 | Agent | Purpose | Tools | Notes |

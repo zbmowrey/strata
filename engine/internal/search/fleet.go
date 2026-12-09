@@ -44,6 +44,9 @@ func Fleet(ctx context.Context, inst *config.Instance, local *index.Index, req R
 		return nil, errs[0]
 	}
 	merged := &Result{Query: req.Raw}
+	if results[0] != nil {
+		merged.ActiveScopes = results[0].ActiveScopes // scopes are the local instance's
+	}
 	for i, r := range results {
 		if r == nil {
 			if i > 0 {

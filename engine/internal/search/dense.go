@@ -123,6 +123,14 @@ func (s *Searcher) fuse(ctx context.Context, req Request, w *where, text string,
 		}
 		fused[d.rowid] += info.DenseWeight * m / float64(rrfK+i+1)
 	}
+	// The scope factor scales the fused score itself: a factor on one list's
+	// scores would only move a hit within that list, and reciprocal ranks
+	// forget how far (docs/spec/03-search.md §4a).
+	for id, h := range byRow {
+		if h.scopeMult > 0 {
+			fused[id] *= h.scopeMult
+		}
+	}
 	out := assemble(order, len(lex), byRow, fused, dense, req.Explain)
 	return out, info, nil
 }
@@ -170,6 +178,7 @@ func assemble(order []int64, nLex int, byRow map[int64]*Hit, fused map[int64]flo
 			}
 			h.Explain.Fused = round(fused[id], 4)
 		}
+		h.rank = fused[id]
 		out = append(out, *h)
 	}
 	for i := range out {

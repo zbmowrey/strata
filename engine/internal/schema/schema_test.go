@@ -233,3 +233,37 @@ func TestDupDocStripsPlaceholders(t *testing.T) {
 		t.Fatal("real title is not a placeholder")
 	}
 }
+
+func TestSourceHash(t *testing.T) {
+	t.Parallel()
+	check := func(src string) []string {
+		c := &checker{}
+		m, err := doc.ParseYAML([]byte("sources:\n  - " + src + "\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.meta = m
+		checkSources(c, "observed")
+		return rules(c.out)
+	}
+	if got := check(`{ kind: file, ref: a.md, at: 2026-01-01, hash: "xxh3:0123456789abcdef" }`); len(got) != 0 {
+		t.Errorf("valid hash: %v", got)
+	}
+	if got := check(`{ kind: file, ref: a.md, at: 2026-01-01 }`); len(got) != 0 {
+		t.Errorf("no hash: %v", got)
+	}
+	for _, bad := range []string{
+		`{ kind: file, ref: a.md, hash: deadbeef }`,
+		`{ kind: file, ref: a.md, hash: "sha256:0123456789abcdef" }`,
+		`{ kind: file, ref: a.md, hash: }`,
+		`{ kind: url, ref: "https://x.example", hash: "xxh3:0123456789abcdef" }`,
+	} {
+		if got := check(bad); !slices.Contains(got, RuleType) {
+			t.Errorf("%s: want %s, got %v", bad, RuleType, got)
+		}
+	}
+	m, _ := doc.ParseYAML([]byte("sources:\n  - { kind: file, ref: a.md, hash: \"xxh3:0123456789abcdef\" }\n"))
+	if s := Sources(m); len(s) != 1 || s[0].Hash != "xxh3:0123456789abcdef" {
+		t.Fatalf("%+v", s)
+	}
+}

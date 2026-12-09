@@ -6,6 +6,52 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.1.28] - 2026-12-08
+
+### Added
+
+- **Model tools reach what the CLI has.** `strata_search` takes `also` (up to 4 other wordings of
+  the question; measured in know on paraphrased questions: nDCG 0.20 → 0.54, and 1 of 1,262 real
+  searches used it because the tool could not) and `scope`. `strata_show` takes `budget`, and its
+  description says an id may be `id#section`. A hit line now carries every state marker the CLI
+  prints: `(superseded)`, `(deprecated)`, `(archived)`, `(expired DATE)`, `[proposed]`, `⚠ stale`,
+  `⚠ drifted`. Before, only stale survived, so a superseded shard looked current.
+- **Search scopes.** `[[search.scopes]]` declares a set of documents about one subject (an app, a
+  client) by path or topic. A member ranks lower (`scope_demote`, default 0.5, or the scope's own
+  `demote`) unless the request activates the scope: a scope term in the query or an `--also`
+  wording, a working directory inside one of its repos, or `--scope <name>` (`all` lifts every
+  scope). The factor applies to the final ranking score, after fusion; exact id and alias pins are
+  not demoted; `--explain` shows it. Off unless configured: results are byte-identical without scopes.
+- **Content hashes for cited files.** A `kind: file` source may carry `hash: "xxh3:…"`.
+  `strata sources stamp [<id>…] [--all] [--missing-only] [--keep-dates]` records it. With a hash,
+  garden drift compares content: a same-day edit is caught, and a touch or an identical rewrite is
+  not flagged. Sources without a hash keep the date rule. `strata search` marks a listed hit
+  `(drifted)` and `strata show` names the changed source; only the hits returned are checked, one
+  stat per cited file (`[search] drift_check`, default on; no ranking effect).
+- **Duplicate candidates from embeddings.** A pair of shards with cosine similarity at or above
+  `[dupes] dense_threshold` (default 0.88; 0 turns it off) becomes a `merge-duplicates` task marked
+  `signal: dense`, worded as a possible duplicate, at most `max_dense_tasks` (10), highest first.
+  `strata capture` lists dense neighbours among its related shards, and `strata new shard` /
+  `strata file --new` refuse a near-duplicate as they do a lexical one. Without vectors or the
+  model, everything stays lexical.
+- **`strata garden dismiss <task-id> [--reason]`** keeps a task out of later plans.
+
+### Changed
+
+- **`scriptify` garden tasks have a bar and a cap.** A repeated command is proposed only after
+  `min_repeats` 10 across `min_sessions` 3 and `min_days` 3, if at least `min_length` 20 characters
+  and not started by a navigation or inspection program (`[garden.scriptify] skip`); at most
+  `max_tasks` 5, strongest first. In know this took the plan from 188 scriptify tasks to 1.
+  Telemetry keeps only a hash and the program name, so the task says the command cannot be shown.
+
+### Fixed
+
+- **`strata bench retrieval` runs the shipped search pipeline.** It built a searcher without the
+  embedding model, so the bench and its regression check measured lexical-only search while
+  `strata search` fused dense retrieval. The CLI and the bench now share one constructor
+  (`search.OpenPipeline`). The bench prints and saves the pipeline (`dense on|off`, the reason), and
+  skips the regression check with a warning when the baseline was made with a different pipeline.
+
 ## [0.1.27] - 2026-12-05
 
 ### Fixed

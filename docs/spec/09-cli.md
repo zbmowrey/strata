@@ -32,7 +32,7 @@ Binary: `strata`. All commands run from anywhere inside an instance (repo root d
 ### Retrieval
 | Command | Synopsis |
 |---|---|
-| `search` | `strata search <query…> [--kind K]… [--type T] [--tag T]… [--limit N] [--also Q]… [--explain] [--private] [--archived] [--scope local\|fleet]` |
+| `search` | `strata search <query…> [--kind K]… [--type T] [--tag T]… [--limit N] [--also Q]… [--explain] [--private] [--archived] [--scope local\|fleet\|all\|none\|<search scope>,…]` |
 | `show` | `strata show <id[#section]>… [--stdin] [--links 0-2] [--budget TOKENS] [--meta\|--body\|--brief]` |
 | `related` | `strata related <id> [--depth 1\|2] [--limit N]` |
 | `context` | `strata context <path>… [--limit N]` |
@@ -49,6 +49,7 @@ Binary: `strata`. All commands run from anywhere inside an instance (repo root d
 | `archive` | `strata archive <id>…` (regenerates hubs) |
 | `lint` | `strata lint [paths…] [--fix] [--kind K] [--stage edit\|stop\|commit\|ci]` (the write-time rules' severity, default `ci`; [06](06-gates.md) §2.2) |
 | `hubs` | `strata hubs` (regenerate) |
+| `sources stamp` | `strata sources stamp [<id>…] [--all] [--missing-only] [--keep-dates]` records the content hash (`hash: "xxh3:<16 hex>"`) of each cited file in the shards' `kind: file` sources and sets their `at` to today ([02](02-knowledge.md) §2.1); ids or `--all`, not both. Prints the written paths, one `skipped (<reason>) <shard>: <ref>` line per source it could not stamp (`not-file` and `has-hash` are only counted), then `stamped N sources in M shards · U unchanged · K skipped (<reason> n, …)`; `--format json`: `{"v":1,"written":[…],"shards","stamped","unchanged","skipped":{"<reason>":n},"details":[{shard,ref,reason}]}`. Reasons: `not-file`, `unresolvable`, `missing`, `directory`, `unreadable`, `has-hash` (`--missing-only`), `drifted` (`--all`) |
 | `questions` | `strata questions list\|show <id>\|ask "<q>" [--blocking id…]\|answer <id>` |
 
 ### Scripts
@@ -70,7 +71,7 @@ Binary: `strata`. All commands run from anywhere inside an instance (repo root d
 `strata check [--changed\|--staged\|--all\|<paths…>] [--stage edit\|stop\|commit\|ci] [--fix]` · `gates list` · `gates explain <gate>[/<rule>]` · `gates baseline <gate> [--accept]`.
 
 ### Gardener
-`strata garden [--plan] [--auto] [--format json]` (deterministic phase; judgment phase is `/garden` in the plugin). Run control ([07](07-gardener.md) §3, §9): `garden start [--launcher manual|headless]` · `garden finish [--fence N] […]` (without an `origin` remote: keeps the branch, or with `local_merge = "ff"` fast-forwards the default branch when it still points at the run's base; json adds `branch`, `digest`, `merged`) · `garden abort` · `garden resume [--force]` · `garden task start|done|skip|escalate <task-id> [--note …]` · `garden status` · `garden launch [--resume] [--dry-run]` (`garden supervise` is internal).
+`strata garden [--plan] [--auto] [--format json]` (deterministic phase; judgment phase is `/garden` in the plugin). Run control ([07](07-gardener.md) §3, §9): `garden start [--launcher manual|headless]` · `garden finish [--fence N] […]` (without an `origin` remote: keeps the branch, or with `local_merge = "ff"` fast-forwards the default branch when it still points at the run's base; json adds `branch`, `digest`, `merged`) · `garden abort` · `garden resume [--force]` · `garden task start|done|skip|escalate <task-id> [--note …]` · `garden status` · `garden dismiss <task-id> [--reason …]` (never plan this scriptify task again; 07 §2) · `garden launch [--resume] [--dry-run]` (`garden supervise` is internal).
 
 ### Claude integration
 `strata hook <session-start\|pre-edit\|post-edit\|post-bash\|stop\|pre-compact> [--subagent]` (reads stdin JSON) · `strata perms sync`.
@@ -129,6 +130,18 @@ tag_drive = false         # true: a tag filter with ≤ 100 docs drives the plan
 skip_counts = false       # true: skip count queries whose answer is known (relaxed total; totals below the candidate pool); results identical; 100k p95 35 → 31 ms
 dense = "auto"            # "auto" (default): fuse local embedding similarity with the lexical ranking (rule G5, 03 §4 step 7) when the model is installed (`strata embed install`); "off": lexical only. See docs/embeddings.md
 fuzzy_ranked = false      # true: when a query word has no index hit, pick typo candidates by trigram bm25 over the missing words (not the first rows in rowid order) and score similarity on those words only; the typo stage then runs only for a missing word, so results do not depend on index build history; at 100k typo-id recall@1 0 → 0.79, typo-name 0.01 → 0.78
+drift_check = true        # mark listed/shown shards whose cited file no longer matches a source's `hash` (03 §6.1); one stat per cited file of the hits returned; no ranking effect
+scope_demote = 0.5        # default multiplier for a hit in a search scope that the request did not activate (03 §4a); > 0, ≤ 1
+
+# Search scopes (03 §4a). None by default: no demotion. Names: [a-z0-9][a-z0-9_-]*, not local/fleet/all/none.
+# [[search.scopes]]
+# name = "tube"
+# paths = ["knowledge/code/tube/**"]   # members: globs on the root-relative path, and/or
+# topics = ["tube"]                    # documents with one of these topics (paths or topics required)
+# exempt = ["knowledge/code/tube/overview.md"]  # globs taken back out
+# terms = ["tube", "yt-dlp"]           # query words or phrases that activate the scope
+# repos = ["~/code/tube"]              # working directories that activate it
+# demote = 0.5                         # overrides scope_demote for this scope
 
 [scripts]
 default_runtime = "go"     # scaffold default only; choose runtimes by purpose (D-041)
@@ -170,7 +183,7 @@ write_time_since = ""        # YYYY-MM-DD the instance adopted write-time comple
 superseded_grace_days = 30   # archive-superseded after this many days since updated (D-037)
 aging_days = 90              # draft/deprecated older than this → question
 local_merge = "off"          # off | ff — fast-forward the default branch at a remote-less finish (D-039)
-source_drift = true          # plan reverify-drift when a `kind: file` source changed after its `at` (07 §2)
+source_drift = true          # plan reverify-drift when a `kind: file` source's content hash differs, or (no hash) it changed after its `at` (07 §2)
 debt_inbox_days = 3          # debt is due when any threshold is crossed (07 §9.1)
 debt_tasks = 10
 debt_days = 7
@@ -181,6 +194,18 @@ debt_days = 7
 # timeout = "10m"             # default 10m; a timeout fails the check
 # priority = "medium"         # low | medium | high → the task's risk
 # note = "what the gardener should do when it fails"
+
+[garden.scriptify]           # which repeated bash commands become scriptify tasks (07 §2)
+min_repeats = 10             # same normalized command at least this many times …
+min_sessions = 3             # … in this many sessions …
+min_days = 3                 # … on this many distinct days
+min_length = 20              # skip commands whose typical length is below this many bytes
+max_tasks = 5                # tasks per plan, ranked by sessions × repeats; 0 = none
+skip = ["cd", "ls", "cat", "git", "grep", "rg", "find", "echo", "sed", "head", "tail", "go", "python3", "…"]  # programs never planned (full default: config.DefaultScriptifySkip); `strata` is always skipped
+
+[dupes]
+dense_threshold = 0.88       # embedding cosine at or above which two shards are duplicate candidates (gardener, new shard, file --new, capture); 0 = lexical rules only; needs the model and stored vectors (docs/embeddings.md)
+max_dense_tasks = 10         # dense-only merge-duplicates tasks per garden plan, closest first
 
 [telemetry]
 enabled = true
