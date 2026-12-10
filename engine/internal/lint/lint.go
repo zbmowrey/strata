@@ -187,6 +187,7 @@ func check(items []*item, cfg config.Config, layout corpus.Layout, opt Options) 
 		rep.Findings = append(rep.Findings, validate(it, cfg, layout)...)
 		rep.Findings = append(rep.Findings, tbl.links(it)...)
 		rep.Findings = append(rep.Findings, tbl.refs(it)...)
+		rep.Findings = append(rep.Findings, tbl.departures(it)...)
 		rep.Findings = append(rep.Findings, tbl.duplicates(it)...)
 		rep.Findings = append(rep.Findings, tbl.completeness(it, opt)...)
 	}

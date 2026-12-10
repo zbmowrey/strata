@@ -6,6 +6,39 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.1.29] - 2026-12-09
+
+### Added
+
+- **`departs_from`: a specific shard names the general shards it breaks on purpose.** A
+  frontmatter mapping of document id to `{ reason, what }` (`what`: one clause, at most 120
+  characters, naming the part that does not hold), written only on the specific shard. The inverse
+  is derived from the index, never stored (D-007): `strata show` of the general shard appends
+  `## Departures (derived: shards that break this on purpose)` after the body (`--meta`/`--brief`:
+  one `departures: N (…)` line; `id#section` and `--body`: nothing), a search hit gets a
+  continuation line `  ↳ departed by: a, b +N` under its unchanged hit line (never truncated),
+  and both JSON outputs carry `departures`. Only
+  live public shards count as sources. Lint errors: `departs/shape`, `departs/unknown-target`,
+  `departs/reason` (vocabulary from the new `[knowledge] departure_reasons`; empty accepts any
+  reason), `departs/what`, `departs/self`. The relation never reaches BM25, the embedding text
+  or any ranking feature; a test proves rankings and scores are identical with and without it,
+  lexical and fused. The plugin's `strata_search` hit lines get the same continuation line.
+- **Dotted `meta.` filters.** `meta.departs_from.<id>.reason:contract` reaches into a mapping;
+  a dotted key was rejected as a search term before.
+
+### Fixed
+
+- **`fuzzy_ranked` results no longer depend on edit history.** A query word that misses as a
+  phrase while each of its parts matches (`domain's`) sent the typo stage down the unranked path,
+  which reads the first 400 names in rowid order. Editing a shard re-inserts it at a new rowid, so
+  any frontmatter edit (found with `departs_from` on 25 know shards: 15 of 424 bench queries
+  reordered) could move it past that cut and drop it as a bm25=0 typo candidate. With
+  `fuzzy_ranked`, the typo stage now runs only for a misspelled word, as documented.
+
+### Changed
+
+- **Index schema version 3** (the `departures` table): existing indexes rebuild once on first use.
+
 ## [0.1.28] - 2026-12-08
 
 ### Added

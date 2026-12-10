@@ -93,11 +93,14 @@ type Hit struct {
 	// hash; DriftedSources names those sources' refs (drift.go). Not ranked.
 	Drifted        bool     `json:"drifted,omitempty"`
 	DriftedSources []string `json:"drifted_sources,omitempty"`
-	rowid          int64
-	relaxed        bool    // reached only through the relaxed (any-term) stage
-	raw            float64 // the lexical score before rounding and the scope factor
-	rank           float64 // the final ranking key (scope factor applied)
-	scopeMult      float64 // the scope factor (0 = not in any scope)
+	// Departures are the ids of live shards that break this one on purpose
+	// (departures.go). Not ranked.
+	Departures []string `json:"departures,omitempty"`
+	rowid      int64
+	relaxed    bool    // reached only through the relaxed (any-term) stage
+	raw        float64 // the lexical score before rounding and the scope factor
+	rank       float64 // the final ranking key (scope factor applied)
+	scopeMult  float64 // the scope factor (0 = not in any scope)
 }
 
 // Result is a search response.
@@ -175,6 +178,7 @@ func (s *Searcher) Search(ctx context.Context, req Request) (*Result, error) {
 		hits = hits[:req.Limit]
 	}
 	s.markDrift(ctx, hits)
+	s.markDepartures(ctx, hits)
 	res.Hits = hits
 	if len(hits) == 0 {
 		res.Suggestions = s.suggest(ctx, req)

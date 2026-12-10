@@ -38,6 +38,8 @@ Binary: `strata`. All commands run from anywhere inside an instance (repo root d
 | `context` | `strata context <path>… [--limit N]` |
 | `map` | `strata map [domain] [--depth 1-3]` |
 
+A search hit that other shards break on purpose (`departs_from`, [02](02-knowledge.md) §2.4) gets a continuation line directly under its unchanged hit line, `  ↳ departed by: <src1>, <src2> +N`, never truncated (`json`: `"departures": ["<src>", …]`). `show` of such a document appends `## Departures (derived: shards that break this on purpose)` after the body, one `- <src> (<reason>): <what>` line per departing shard; `--meta`/`--brief` print one `departures: N (<ids>)` line instead, an `id#section` show and `--body` nothing (`json`: `"departures": [{"id","reason","what"}]`). Ranking is unaffected ([03](03-search.md) §6.1, §6.2).
+
 ### Knowledge
 | Command | Synopsis |
 |---|---|
@@ -116,6 +118,7 @@ max_body_lines = 120
 max_body_bytes = 6144
 max_summary = 160
 extra_required = []
+departure_reasons = []    # vocabulary of departs_from reasons (02 §2.4), e.g. ["contract", "legacy"]; empty accepts any non-empty reason
 review_after = { fact = "180d", gotcha = "365d", howto = "180d", reference = "90d", standard = "365d", glossary = "365d", correction = "365d" }
 cold_after = "180d"
 

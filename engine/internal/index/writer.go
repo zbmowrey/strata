@@ -25,6 +25,7 @@ var writerSQL = map[string]string{
 	"delSects":   "DELETE FROM sections WHERE doc = ?",
 	"delApplies": "DELETE FROM applies_to WHERE doc = ?",
 	"delVec":     "DELETE FROM vectors WHERE doc = ?",
+	"delDeparts": "DELETE FROM departures WHERE src = ?",
 	"delFile":    "DELETE FROM files WHERE path = ?",
 	"upFile":     "INSERT INTO files(path, size, mtime_ns, hash, kind) VALUES(?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET size=excluded.size, mtime_ns=excluded.mtime_ns, hash=excluded.hash, kind=excluded.kind",
 	"touchFile":  "UPDATE files SET size = ?, mtime_ns = ? WHERE path = ?",
@@ -38,6 +39,7 @@ var writerSQL = map[string]string{
 	"insLink":    "INSERT INTO links(src, dst_id, anchor, kind) VALUES(?,?,?,?)",
 	"insSect":    "INSERT INTO sections(doc, ord, heading, slug, start_byte, end_byte) VALUES(?,?,?,?,?,?)",
 	"insApplies": "INSERT INTO applies_to(doc, glob) VALUES(?,?)",
+	"insDepart":  "INSERT INTO departures(src, dst_id, reason, what) VALUES(?,?,?,?)",
 	"setMeta":    "INSERT INTO meta(key, value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
 }
 
@@ -78,7 +80,7 @@ func (w *writer) deleteDocs(ctx context.Context, path string) error {
 		return err
 	}
 	for _, id := range ids {
-		for _, name := range []string{"delFTS", "delTri", "delTags", "delAliases", "delLinks", "delSects", "delApplies", "delVec", "delDoc"} {
+		for _, name := range []string{"delFTS", "delTri", "delTags", "delAliases", "delLinks", "delSects", "delApplies", "delVec", "delDeparts", "delDoc"} {
 			if err := w.exec(ctx, name, id); err != nil {
 				return err
 			}
@@ -236,6 +238,11 @@ func (w *writer) satellites(ctx context.Context, rowid int64, r *Record) error {
 			return err
 		}
 	}
+	return w.structure(ctx, rowid, r)
+}
+
+// structure inserts a record's sections, applies_to globs and departures.
+func (w *writer) structure(ctx context.Context, rowid int64, r *Record) error {
 	for i, h := range r.Headings {
 		if err := w.exec(ctx, "insSect", rowid, i, h.Text, h.Slug, h.Start, h.End); err != nil {
 			return err
@@ -243,6 +250,11 @@ func (w *writer) satellites(ctx context.Context, rowid int64, r *Record) error {
 	}
 	for _, g := range r.AppliesTo {
 		if err := w.exec(ctx, "insApplies", rowid, g); err != nil {
+			return err
+		}
+	}
+	for _, d := range r.Departures {
+		if err := w.exec(ctx, "insDepart", rowid, d.Target, d.Reason, d.What); err != nil {
 			return err
 		}
 	}
