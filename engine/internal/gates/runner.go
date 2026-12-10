@@ -326,7 +326,7 @@ var moduleRE = regexp.MustCompile(`(?m)^module\s+(\S+)`)
 // (module/pkg/file.go) to paths relative to the gate's workdir, using the
 // module path in <workdir>/go.mod.
 func (r *Runner) goPackagePaths(g *Gate, fs []finding.Finding) {
-	raw, err := os.ReadFile(filepath.Join(r.Inst.Root, filepath.FromSlash(g.Workdir), "go.mod")) //nolint:gosec // G304: the gate's own go.mod
+	raw, err := os.ReadFile(filepath.Join(r.Inst.Root, filepath.FromSlash(g.Workdir), "go.mod"))
 	if err != nil {
 		return
 	}

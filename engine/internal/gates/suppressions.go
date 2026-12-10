@@ -125,7 +125,7 @@ var suppMatchers = []suppMatcher{
 func inString(line string, i int, quotes string) bool {
 	for _, q := range quotes {
 		n := 0
-		for j := 0; j < i; j++ {
+		for j := range i {
 			if rune(line[j]) == q && (j == 0 || line[j-1] != '\\') {
 				n++
 			}

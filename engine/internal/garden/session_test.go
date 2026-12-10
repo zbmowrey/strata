@@ -36,7 +36,7 @@ func gardenRepo(t *testing.T) (*config.Instance, string) {
 	bin := t.TempDir()
 	log := filepath.Join(bin, "gh.log")
 	fake := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"" + log + "\"\ncase \"$1 $2\" in\n\"pr create\") echo https://github.com/o/r/pull/42 ;;\n\"pr list\") echo '[]' ;;\nesac\n"
-	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(fake), 0o755); err != nil { //nolint:gosec // G306: test fake must be executable
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(fake), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))

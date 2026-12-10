@@ -32,7 +32,7 @@ func fakeInstall(t *testing.T, dir string) {
 	}
 }
 
-func TestEmbeddingsCheck(t *testing.T) { //nolint:paralleltest // sets STRATA_MODEL_DIR
+func TestEmbeddingsCheck(t *testing.T) {
 	model := filepath.Join(t.TempDir(), "model")
 	t.Setenv(embed.DirEnv, model)
 	dir := testutil.CopyFixture(t, "instance-basic")

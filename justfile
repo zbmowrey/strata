@@ -28,7 +28,7 @@ test:
     cd engine && go run ./tools/covercheck -min 80 ../coverage.out
 
 # Every gate, identical to CI.
-check: fmt-check lint vuln sast secrets typos shell plugin-lint strata-lint
+check: fmt-check tidy-check lint vuln sast secrets typos shell plugin-lint strata-lint
 
 # Gates over staged changes (git pre-commit hook).
 check-staged: fmt-check lint typos shell
@@ -39,6 +39,10 @@ fmt-check:
     set -euo pipefail
     out="$(cd engine && gofumpt -l . && goimports -local github.com/zbmowrey/strata -l .)"
     if [ -n "$out" ]; then echo "not formatted (run: just fmt):"; echo "$out"; exit 1; fi
+
+# go.mod and go.sum hold exactly what the code imports.
+tidy-check:
+    cd engine && go mod tidy -diff
 
 lint:
     cd engine && golangci-lint run --config ../.golangci.yml ./...

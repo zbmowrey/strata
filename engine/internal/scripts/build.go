@@ -223,7 +223,7 @@ func copyBinary(src, dst string) error {
 	if err != nil {
 		return fmt.Errorf("read built binary: %w", err)
 	}
-	if err := fsutil.WriteAtomic(dst, b, 0o755); err != nil { //nolint:gosec // G306: an executable
+	if err := fsutil.WriteAtomic(dst, b, 0o755); err != nil {
 		return fmt.Errorf("cache binary: %w", err)
 	}
 	return nil

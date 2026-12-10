@@ -306,7 +306,7 @@ func must[T any](v T, err error) T {
 	return v
 }
 
-func TestSessionEnvDropsGitHookVars(t *testing.T) { //nolint:paralleltest // sets the environment
+func TestSessionEnvDropsGitHookVars(t *testing.T) {
 	t.Setenv("GIT_DIR", "/enclosing/.git")
 	t.Setenv("GIT_INDEX_FILE", "/enclosing/.git/index")
 	for _, kv := range sessionEnv("") {
@@ -377,7 +377,7 @@ func TestStrataLintAndKnowledgeDir(t *testing.T) {
 	}
 	bin := filepath.Join(t.TempDir(), "strata")
 	testutil.WriteFile(t, filepath.Dir(bin), "strata", "#!/bin/sh\necho \"$@\"\n[ \"$5\" = commit ] && exit 0\nexit 2\n")
-	if err := os.Chmod(bin, 0o700); err != nil { //nolint:gosec // G302: a test stub must be executable
+	if err := os.Chmod(bin, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	ok, out := strataLint(context.Background(), bin, dir, []string{"kb/a.md"})

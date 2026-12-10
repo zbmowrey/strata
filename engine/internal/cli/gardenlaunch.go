@@ -192,7 +192,7 @@ func (l launcher) supervise(ctx context.Context, inst *config.Instance, resume b
 		res, err = garden.Start(ctx, inst, now, owner)
 	}
 	if err != nil {
-		return "", err //nolint:wrapcheck // garden errors are descriptive
+		return "", err
 	}
 	if res.Tidy {
 		return "garden ▸ tidy", nil
@@ -205,7 +205,7 @@ func (l launcher) supervise(ctx context.Context, inst *config.Instance, resume b
 	defer func() { _ = logf.Close() }()
 	wt, err := config.Open(res.Worktree, "")
 	if err != nil {
-		return "", err //nolint:wrapcheck // config errors are descriptive
+		return "", err
 	}
 	args, err := claudeArgs(wt, cfg, gardenerTask(res, runDir))
 	if err != nil {
@@ -277,12 +277,12 @@ func (l launcher) publish(ctx context.Context, inst *config.Instance, res *garde
 	_ = os.Remove(filepath.Join(runDir, "verify.json"))
 	s, err := garden.LoadSession(inst)
 	if err != nil {
-		return "", err //nolint:wrapcheck // garden errors are descriptive
+		return "", err
 	}
 	body := garden.RenderDigest(inst.Root, s) + "\nVerified by the supervisor: `strata check --all` ✓ · `strata bench retrieval` ✓\n"
 	fr, err := garden.Finish(ctx, inst, garden.FinishOptions{Fence: res.Fence, Body: body})
 	if err != nil {
-		return "", err //nolint:wrapcheck // garden errors are descriptive
+		return "", err
 	}
 	switch {
 	case fr.PR != nil:
@@ -299,7 +299,7 @@ func (l launcher) publish(ctx context.Context, inst *config.Instance, res *garde
 func claudeArgs(wt *config.Instance, cfg config.Garden, prompt string) ([]string, error) {
 	allow, err := perms.Allowlist(wt)
 	if err != nil {
-		return nil, err //nolint:wrapcheck // perms errors are descriptive
+		return nil, err
 	}
 	for _, t := range gardenerTools {
 		if !slices.Contains(allow, t) {
@@ -344,7 +344,7 @@ func (l launcher) sessionLine(ctx context.Context, inst *config.Instance, now ti
 	}
 	d, err := garden.ComputeDebt(inst, now)
 	if err != nil || !d.Due {
-		return "", err //nolint:wrapcheck // garden errors are descriptive
+		return "", err
 	}
 	why := strings.Join(d.Reasons, ", ")
 	if !auto {

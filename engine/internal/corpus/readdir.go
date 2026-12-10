@@ -58,7 +58,7 @@ func ReadDirStat(dir string) ([]DirStat, error) {
 	defer func() { _ = f.Close() }()
 	es, err := readDirFile(f)
 	if err != nil {
-		return nil, err //nolint:wrapcheck // the caller treats any error as unreadable
+		return nil, err
 	}
 	out := make([]DirStat, len(es))
 	for i, e := range es {

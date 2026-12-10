@@ -21,7 +21,7 @@ func dirHashes(t *testing.T, root string) map[string]string {
 		if err != nil || d.IsDir() {
 			return err
 		}
-		raw, err := os.ReadFile(p) //nolint:gosec // G304: test fixture
+		raw, err := os.ReadFile(p)
 		if err != nil {
 			return err
 		}

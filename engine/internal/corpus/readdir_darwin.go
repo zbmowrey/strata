@@ -49,7 +49,7 @@ func readDirFile(f *os.File) ([]entry, error) {
 // openChild opens a subdirectory relative to its parent's descriptor, which
 // avoids re-resolving the full path for every directory.
 func openChild(parent *os.File, name string) (*os.File, error) {
-	fd, err := unix.Openat(int(parent.Fd()), name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0) //nolint:gosec // G115: fds fit in int
+	fd, err := unix.Openat(int(parent.Fd()), name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
 	if err != nil {
 		return nil, &os.PathError{Op: "openat", Path: parent.Name() + "/" + name, Err: err}
 	}

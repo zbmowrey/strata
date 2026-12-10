@@ -11,7 +11,7 @@ import (
 
 // mapFile maps f read-only and shared: the weights cost page cache, not heap.
 func mapFile(f *os.File, size int) ([]byte, func() error, error) {
-	data, err := unix.Mmap(int(f.Fd()), 0, size, unix.PROT_READ, unix.MAP_SHARED) //nolint:gosec // G115: a file descriptor fits in int
+	data, err := unix.Mmap(int(f.Fd()), 0, size, unix.PROT_READ, unix.MAP_SHARED)
 	if err != nil {
 		return nil, nil, fmt.Errorf("mmap: %w", err)
 	}

@@ -136,7 +136,7 @@ func newGardenFinishCmd(a *app) *cobra.Command {
 				return err
 			}
 			if inst, err = garden.MainInstance(inst); err != nil {
-				return err //nolint:wrapcheck // already wrapped
+				return err
 			}
 			if bodyFile != "" {
 				b, err := os.ReadFile(bodyFile) //nolint:gosec // G304: the digest file the caller names
@@ -179,7 +179,7 @@ func newGardenAbortCmd(a *app) *cobra.Command {
 				return err
 			}
 			if inst, err = garden.MainInstance(inst); err != nil {
-				return err //nolint:wrapcheck // already wrapped
+				return err
 			}
 			return garden.Abort(cmd.Context(), inst)
 		},
@@ -201,7 +201,7 @@ func newGardenDismissCmd(a *app) *cobra.Command {
 				return err
 			}
 			if err := garden.Dismiss(inst, args[0], reason, a.now()); err != nil {
-				return err //nolint:wrapcheck // already a fail error
+				return err
 			}
 			return a.printf("%s\n", args[0])
 		},

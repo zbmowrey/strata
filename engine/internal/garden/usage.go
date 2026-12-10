@@ -70,7 +70,7 @@ func (r *run) gaps() error {
 // benchGrow: gap queries that now find something and are not yet golden
 // bench queries.
 func (r *run) benchGrow() error {
-	golden, _ := os.ReadFile(r.inst.Path(".strata", "bench", "retrieval.yaml")) //nolint:gosec // G304: instance bench file
+	golden, _ := os.ReadFile(r.inst.Path(".strata", "bench", "retrieval.yaml"))
 	for q, s := range r.searchStats() {
 		if s.zero < GapRepeats || s.hits == 0 || s.lastHit.Before(s.lastZero) || strings.Contains(strings.ToLower(string(golden)), q) {
 			continue

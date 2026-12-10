@@ -96,7 +96,7 @@ const (
 
 // LoadGolden reads the golden queries.
 func LoadGolden(inst *config.Instance) ([]GoldenQuery, error) {
-	raw, err := os.ReadFile(inst.Path(RetrievalFile)) //nolint:gosec // G304: instance bench file
+	raw, err := os.ReadFile(inst.Path(RetrievalFile))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, fail.New(fail.Usage, "add golden queries to "+RetrievalFile, "no retrieval bench")
 	}
@@ -270,7 +270,7 @@ func (r *RetrievalReport) Compare(b *RetrievalBaseline) {
 
 // LoadRetrievalBaseline reads the accepted run (nil when absent).
 func LoadRetrievalBaseline(inst *config.Instance) (*RetrievalBaseline, error) {
-	raw, err := os.ReadFile(inst.Path(BaselineFile)) //nolint:gosec // G304: instance bench file
+	raw, err := os.ReadFile(inst.Path(BaselineFile))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil //nolint:nilnil // no baseline yet
 	}
