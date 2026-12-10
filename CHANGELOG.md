@@ -53,6 +53,14 @@ Claude Code plugin are versioned together.
 
 ### Added
 
+- **The CLAUDE.md block tells readers to check for the other scope.** One sentence under "Search
+  before you act": if the answer could depend on scope (average vs peak, staging vs production),
+  check for the other scope and label each value; give only the current value when a note is
+  superseded. Measured in know (L-071) on 27 planted pairs where the question's own search showed
+  one of two valid notes: answers giving both values rose from 0.17 to 0.56 (Haiku 5.5) and from
+  0.24 to 0.82 (Sonnet 5.5), for 9 to 14% more tokens on ordinary questions and no loss of
+  accuracy there. Existing instances pick it up with `strata upgrade` (managed block).
+
 - **`strata flag <id> unclear|contradicts|stale "<why>"`.** A reader's one-line report on a document
   it could not fix on the spot. Nothing is blocked and no human is asked (that is
   `strata questions ask`): the flag is a local telemetry event, and the gardener plans a
