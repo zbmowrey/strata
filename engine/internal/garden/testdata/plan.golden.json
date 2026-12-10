@@ -18,6 +18,7 @@
     "resolve-conflict": 1,
     "reverify-drift": 1,
     "reverify-stale": 3,
+    "review-flag": 1,
     "scriptify": 1,
     "split-oversize": 1,
     "stale-project": 1
@@ -28,7 +29,7 @@
     "patterns": 11,
     "reconciliation": 2,
     "retirement": 5,
-    "validation": 8
+    "validation": 9
   },
   "generated": "2026-11-07",
   "fixes": [],
@@ -585,6 +586,31 @@
       "targets": [
         "pytest-everything"
       ]
+    },
+    {
+      "evidence": {
+        "flags": 2,
+        "kinds": {
+          "stale": 1,
+          "unclear": 1
+        },
+        "last": "2026-11-06",
+        "path": "knowledge/api/auth/jwt-clock-skew.md",
+        "reasons": [
+          "unclear: says both 30 s and 60 s of leeway",
+          "stale: cites the library we replaced in March"
+        ],
+        "sessions": 2
+      },
+      "id": "review-flag:jwt-clock-skew",
+      "type": "review-flag",
+      "class": "validation",
+      "risk": "low",
+      "suggested_action": "re-read it against its sources and fix what the readers reported, or decide it stands; then run `strata flag \u003cid\u003e resolved \"\u003cwhat you did\u003e\"`",
+      "targets": [
+        "jwt-clock-skew"
+      ],
+      "rank": 2
     },
     {
       "evidence": {
