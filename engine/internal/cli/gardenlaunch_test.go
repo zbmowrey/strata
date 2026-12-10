@@ -194,7 +194,10 @@ func TestClaudeArgs(t *testing.T) {
 		t.Fatal(err)
 	}
 	joined := strings.Join(args, " ")
-	for _, want := range []string{"-p do it", "--model opus", "--effort medium", "--permission-mode acceptEdits", "--agent strata:gardener", "Bash(strata garden task:*)", "Bash(git commit:*)"} {
+	for _, want := range []string{
+		"-p do it", "--model opus", "--effort medium", "--permission-mode acceptEdits", "--agent strata:gardener", "Bash(strata garden task:*)", "Bash(git commit:*)",
+		"Bash(strata archive:*)", "Bash(strata supersede:*)", "Bash(strata hubs:*)", "Bash(strata sources stamp:*)",
+	} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("args missing %q: %s", want, joined)
 		}
