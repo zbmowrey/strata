@@ -126,6 +126,9 @@ func (a *app) showMD(res *search.ShowResult, mode search.ShowMode) error {
 		if d.Truncated != "" {
 			b.WriteString(d.Truncated + "\n")
 		}
+		if sec := d.DeparturesSection(); sec != "" {
+			b.WriteString("\n" + sec)
+		}
 	}
 	for _, m := range res.Missing {
 		line := "✗ missing: " + m.ID
@@ -184,7 +187,7 @@ func showHeader(d search.ShownDoc) string {
 		}
 	}
 	meta = append(meta, fmt.Sprintf("links: %d out / %d in", d.LinksOut, d.LinksIn))
-	out := head + "\n" + strings.Join(meta, " · ") + "\n"
+	out := head + "\n" + strings.Join(meta, " · ") + "\n" + d.DeparturesLine()
 	if d.Drifted {
 		out += "⚠ drifted: " + strings.Join(d.DriftedSources, "; ") + " changed since this shard was checked against it: read the file before relying on this, then fix the shard and `strata sources stamp " + d.ID + "`\n"
 	}

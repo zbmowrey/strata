@@ -336,7 +336,10 @@ func kindLabel(h search.Hit) string {
 	return h.Kind
 }
 
-// hitText is the descriptive column.
+// departedListed is how many departing shard ids a hit line names.
+const departedListed = 2
+
+// hitText is the descriptive column: state markers, then title and summary.
 func hitText(h search.Hit) string {
 	text := h.Title
 	if h.Summary != "" && h.Title != h.Summary {
@@ -345,6 +348,9 @@ func hitText(h search.Hit) string {
 		} else {
 			text = h.Title + " — " + h.Summary
 		}
+	}
+	if len(h.Departures) > 0 {
+		text = "[departed: " + search.ListIDs(h.Departures, departedListed) + "] " + text
 	}
 	if h.Proposed {
 		text = "[proposed] " + text

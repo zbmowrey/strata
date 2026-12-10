@@ -341,6 +341,10 @@ test('renderers', () => {
   )
   expect(hitMarkers({ status: 'archived', expired: true })).toBe(' (archived) (expired)')
   expect(hitMarkers({ status: 'active', stale: false, score: 0.9 })).toBe('')
+  expect(hitMarkers({ departures: ['a-b'] })).toBe(' [departed: a-b]')
+  expect(hitMarkers({ proposed: true, departures: ['a', 'b', 'c', 'd'] })).toBe(
+    ' [proposed] [departed: a, b +2]',
+  )
   expect(renderFinish({ pr: { number: 41, url: 'https://x/41' }, ready: true })).toBe(
     'Garden PR #41 ready for review: https://x/41',
   )

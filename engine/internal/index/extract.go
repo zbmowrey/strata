@@ -9,35 +9,38 @@ import (
 	"github.com/zbmowrey/strata/engine/internal/config"
 	"github.com/zbmowrey/strata/engine/internal/corpus"
 	"github.com/zbmowrey/strata/engine/internal/doc"
+	"github.com/zbmowrey/strata/engine/internal/schema"
 )
 
 // Record is one indexed document. A file yields one record, except project
 // logs, which yield one record per dated entry.
 type Record struct {
-	Meta            map[string]any
-	ID              string
-	Kind            string
-	Path            string
-	Src             string // the source file (instance-relative)
-	Anchor          string
-	Domain          string
-	Topic           string
-	Type            string
-	Status          string
-	Trust           string
-	Title           string
-	Summary         string
-	Created         string
-	Updated         string
-	VerifiedAt      string
-	SideEffect      string
-	Runtime         string
-	Body            string
-	Aliases         []string
-	Tags            []string
-	Headings        []doc.Heading
-	Links           []LinkRec
-	AppliesTo       []string
+	Meta       map[string]any
+	ID         string
+	Kind       string
+	Path       string
+	Src        string // the source file (instance-relative)
+	Anchor     string
+	Domain     string
+	Topic      string
+	Type       string
+	Status     string
+	Trust      string
+	Title      string
+	Summary    string
+	Created    string
+	Updated    string
+	VerifiedAt string
+	SideEffect string
+	Runtime    string
+	Body       string
+	Aliases    []string
+	Tags       []string
+	Headings   []doc.Heading
+	Links      []LinkRec
+	AppliesTo  []string
+	// Departures are the shard's departs_from edges (never ranked).
+	Departures      []schema.Departure
 	ReviewAfterDays int
 	Bytes           int
 	Lines           int
@@ -143,6 +146,11 @@ func (x *extractor) shard(r *Record, f corpus.File, d *doc.Doc, stem string) {
 		r.Status = "archived"
 	}
 	r.ReviewAfterDays = x.reviewDays(d.Meta)
+	for _, dep := range schema.Departures(d.Meta) {
+		if dep.Target != stem {
+			r.Departures = append(r.Departures, dep)
+		}
+	}
 	for _, ref := range []struct{ key, kind string }{{"scripts", "scripts"}, {"gates", "gates"}, {"supersedes", "supersedes"}} {
 		r.Links = append(r.Links, refLinks(d.Meta, ref.key, ref.kind)...)
 	}

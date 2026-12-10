@@ -37,6 +37,8 @@ gates: [semgrep:fixture-teardown]      # optional; gates that enforce this
 supersedes: [old-fixture-advice]       # optional
 compatible_with: [fixture-scope-advice] # optional; shards reviewed side by side with this one and found not to contradict it (suppresses resolve-conflict for the pair)
 distinct_from: [fixture-teardown-order] # optional; shards reviewed side by side with this one and found not to duplicate it (suppresses dup/candidate and merge-duplicates for the pair)
+departs_from:                          # optional; general shards this one breaks on purpose (§2.4)
+  db-fixture-scope-default: { reason: contract, what: "fixtures here are module-scoped; the session rule does not hold" }
 superseded_by: null                    # set when status=superseded
 occurrences: 2                         # optional; gotcha/correction recurrence count — promotion signal
 sensitive: false                       # optional; true only valid under knowledge/_private/
@@ -53,7 +55,7 @@ Drift is judged per source. With a `hash`, the source has drifted when the file'
 
 ### 2.2 Validation
 
-`strata lint` validates every shard against the schema (compiled into the engine; instance-level extra required fields allowed via `[knowledge] extra_required`). Errors are blocking at the edit stage for the touched file and at commit/CI for all files. Unknown frontmatter keys are a warning (allows user extensions; Obsidian adds its own keys).
+`strata lint` validates every shard against the schema (compiled into the engine; instance-level extra required fields allowed via `[knowledge] extra_required`). Errors are blocking at the edit stage for the touched file and at commit/CI for all files. Unknown frontmatter keys are a warning (allows user extensions; Obsidian adds its own keys). `departs_from` has its own rules (§2.4).
 
 Beyond the schema, the **write-time completeness rules** (D-034) check that knowledge is finished: `link/orphan` (a live public shard needs an inbound link: a wikilink from a non-hub shard, a playbook or a project file, or its id in the `shards:` list of a playbook, a project.md or a script manifest; the only live public shard is exempt, since nothing exists to link to it), `shard/placeholder` (no `TODO` skeleton or `<!-- fill: … -->` marker left in title, summary or body), `inbox/unfiled` (§8.1), `hubs/stale` (§6), `dup/candidate` (a shard whose title or body likely duplicates another live shard, unless `distinct_from` records the review) and `tag/new` (a tag no other shard or playbook uses, unless `.strata/vocabulary.txt` lists it; a warning). They never block an edit; they block the session's own work at `stop` and staged files at `commit`, and advise for legacy gaps. Severity per stage: [06](06-gates.md) §2.2.
 
@@ -63,6 +65,34 @@ Tags are a shared vocabulary: reuse an existing tag before inventing one. `tag/n
 no other shard or playbook uses and names the nearest existing tags. A tag that is meant to be new
 goes in `.strata/vocabulary.txt`, one per line (`#` comments and blank lines are ignored; matching is
 case-insensitive), which silences the warning for it.
+
+### 2.4 Departures
+
+A specific shard can break a general one on purpose: a repo's contract ("this service sends
+webhooks without retries or signatures") overrides a principle ("webhooks: retry with backoff, sign
+payloads"). The specific shard records it in `departs_from`, a mapping of document id to
+`{ reason, what }`: `reason` says why (from `[knowledge] departure_reasons` when the instance
+sets that list, else any word), and `what` is one clause, at most 120 characters, naming the part
+of the general shard that does not hold. Record only deliberate departures, never an accidental gap
+(that is a bug or a stale shard).
+
+Only the specific shard is written. The inverse ("these shards break me") is **derived, never
+stored** in the general shard's file: markdown is the source of truth and everything else is
+regenerable (D-007), so a departure lives in one place, is added or removed with one edit, and the
+general shard does not have to change (or be re-verified) when an exception appears. The index keeps
+the edges in a `departures` table ([03](03-search.md) §3), and `search` and `show` present them
+with the general shard: a `[departed: …]` marker on its hit line and a derived
+`## Departures (derived: shards that break this on purpose)` section after its body
+([03](03-search.md) §6.1, §6.2). Only live public shards count as sources (not archived, superseded,
+deprecated or private). The `what` text and the reasons never enter BM25, the embedding text or any
+ranking feature: rankings are identical with and without `departs_from`. `meta.` filters reach
+the entries like any other frontmatter: `meta.departs_from.<id>.reason:contract`.
+
+`strata lint` checks every entry (all errors): `departs/shape` (not a mapping of id to
+`{ reason, what }`, or another key inside an entry), `departs/unknown-target` (no document has the
+id; an alias is named with its id in the hint), `departs/reason` (missing, or outside
+`departure_reasons`), `departs/what` (missing, empty, longer than 120 characters or more than one
+line) and `departs/self` (a shard departing from itself).
 
 ## 3. Types
 
