@@ -6,6 +6,17 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+### Changed
+
+- **The duplicate check catches edited copies.** Body MinHash now hashes single words instead of
+  3-word shingles (`textsim.ShingleWords`). With 3-word shingles a copy with 1 word in 10 changed
+  scored about 0.57, under the 0.6 threshold: on duplicates planted from 200 real shards (know
+  L-036) the check flagged 15% of such copies and no paraphrase that kept the note's vocabulary.
+  With single words it flags all of both, with no false pair on the planted set and none among
+  934 real shards (closest pair 0.47). `strata new shard`, the `dup/candidate` lint rule and the
+  gardener's merge-duplicates task share the detector, so all three change. Reported `body MinHash`
+  values shift (goldens updated); thresholds are unchanged.
+
 ## [0.1.29] - 2026-12-09
 
 ### Added
