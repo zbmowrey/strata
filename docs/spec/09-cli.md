@@ -208,6 +208,7 @@ skip = ["cd", "ls", "cat", "git", "grep", "rg", "find", "echo", "sed", "head", "
 
 [dupes]
 dense_threshold = 0.88       # embedding cosine at or above which two shards are duplicate candidates (gardener, new shard, file --new, capture); 0 = lexical rules only; needs the model and stored vectors (docs/embeddings.md)
+dense_advisory = 0.75        # embedding cosine at or above which `new shard` and `file --new` list up to 5 nearest shards as "related:" to check (never blocks; negation ignored); 0 = off; must not exceed dense_threshold (know R-53)
 max_dense_tasks = 10         # dense-only merge-duplicates tasks per garden plan, closest first
 
 [telemetry]

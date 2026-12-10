@@ -42,10 +42,13 @@ type Dense struct {
 	Vectors map[string][]float32
 	// Threshold is the cosine at or above which a shard is a likely duplicate.
 	Threshold float64
+	// Advisory is the cosine at or above which a shard is listed as related
+	// (Candidate.Related) without blocking the create; 0 lists none.
+	Advisory float64
 }
 
 // WithDense adds the dense signal to the duplicate check of NewShard and
-// File (`[dupes] dense_threshold`); nil keeps it lexical.
+// File (`[dupes] dense_threshold`, `dense_advisory`); nil keeps it lexical.
 func (s *Store) WithDense(d *Dense) *Store {
 	s.dense = d
 	return s

@@ -17,23 +17,24 @@ type dupeDense struct {
 	model     denseModel
 	shards    []index.ShardVector
 	threshold float64
+	advisory  float64
 	failed    bool
 }
 
 // dupeDense returns the dense signal for write-time duplicate checks, or nil
-// (lexical only, silently) when `[dupes] dense_threshold` is 0, search.dense
-// is off, the model is not installed or the index holds no shard vectors.
+// (lexical only, silently) when `[dupes] dense_threshold` and
+// `dense_advisory` are both 0, search.dense is off, the model is not installed or the index holds no shard vectors.
 // It embeds no stored document; call close when done.
 func (a *app) dupeDense(ctx context.Context, inst *config.Instance) *dupeDense {
 	cfg := inst.Config
-	if cfg.Dupes.DenseThreshold <= 0 || cfg.Search.Dense != config.DenseAuto || !modelPresent() {
+	if (cfg.Dupes.DenseThreshold <= 0 && cfg.Dupes.DenseAdvisory <= 0) || cfg.Search.Dense != config.DenseAuto || !modelPresent() {
 		return nil
 	}
 	shards, err := index.StoredShardVectors(ctx, inst, embed.VectorModelID)
 	if err != nil || len(shards) == 0 {
 		return nil
 	}
-	return &dupeDense{shards: shards, threshold: cfg.Dupes.DenseThreshold}
+	return &dupeDense{shards: shards, threshold: cfg.Dupes.DenseThreshold, advisory: cfg.Dupes.DenseAdvisory}
 }
 
 // embed returns the document embedding of text, or nil when the model does
@@ -69,7 +70,7 @@ func (d *dupeDense) store() *knowledge.Dense {
 	for _, s := range d.shards {
 		vecs[s.ID] = s.Vec
 	}
-	return &knowledge.Dense{Embed: d.embed, Vectors: vecs, Threshold: d.threshold}
+	return &knowledge.Dense{Embed: d.embed, Vectors: vecs, Threshold: d.threshold, Advisory: d.advisory}
 }
 
 // neighbour is a shard near a text in embedding space.

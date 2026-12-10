@@ -207,3 +207,46 @@ func TestGardenDismissCLI(t *testing.T) {
 		t.Fatalf("non-dismissable: %d %q", code, errOut)
 	}
 }
+
+// TestFileNewRelatedList: neighbours under the duplicate threshold and at or
+// above `[dupes] dense_advisory` are listed on stderr and do not block.
+func TestFileNewRelatedList(t *testing.T) { //nolint:paralleltest // replaces the package-level model loader
+	t.Setenv(NowEnv, "2026-11-07T12:00:00Z")
+	withModel(t, func() (denseModel, error) { return &fixedModel{vec: angleVec(0)}, nil })
+	file := func(dir string, extra ...string) (string, string, int) {
+		out, _, _ := run(t, "--root", dir, "capture", paraphrase)
+		args := append([]string{"--root", dir, "file", strings.SplitN(out, "\n", 2)[0], "--new", "api/http/failure-document", "--title", "Failures are structured documents"}, extra...)
+		return run(t, args...)
+	}
+	// Defaults (0.88, 0.75): the 0.98 neighbour blocks, the 0.83 one is listed beside it.
+	_, errOut, code := file(vectorInstance(t, ""))
+	if code != fail.Blocking || !strings.Contains(errOut, "likely duplicate: api-error-format") ||
+		!strings.Contains(errOut, "strata: related: rate-limit-headers  knowledge/api/http/rate-limit-headers.md  embedding cosine 0.83  ") || strings.Contains(errOut, "image-tagging") {
+		t.Fatalf("defaults: %d %q", code, errOut)
+	}
+	// A threshold above both: the shard is created and both are listed, nearest first, with the hint.
+	out, errOut, code := file(vectorInstance(t, "\n[dupes]\ndense_threshold = 0.99\n"))
+	first, second := strings.Index(errOut, "related: api-error-format"), strings.Index(errOut, "related: rate-limit-headers")
+	if code != 0 || !strings.Contains(out, "failure-document.md") || first < 0 || second < first || !strings.Contains(errOut, relatedHint) || strings.Contains(errOut, "likely duplicate") {
+		t.Fatalf("threshold 0.99: %d %q %q", code, out, errOut)
+	}
+	// JSON carries them as candidates marked related.
+	out, _, code = file(vectorInstance(t, "\n[dupes]\ndense_threshold = 0.99\n"), "--format", "json")
+	var res struct {
+		Candidates []struct {
+			ID      string
+			Related bool
+			Cosine  float64
+		}
+	}
+	if err := json.Unmarshal([]byte(out), &res); err != nil || code != 0 || len(res.Candidates) != 2 || !res.Candidates[0].Related || res.Candidates[0].ID != "api-error-format" || res.Candidates[0].Cosine != 0.98 {
+		t.Fatalf("json: %d %v %q", code, err, out)
+	}
+	// The floor off restores the silent create; the refusal off keeps the list.
+	if _, errOut, code := file(vectorInstance(t, "\n[dupes]\ndense_threshold = 0.99\ndense_advisory = 0\n")); code != 0 || errOut != "" {
+		t.Fatalf("advisory 0: %d %q", code, errOut)
+	}
+	if _, errOut, code := file(vectorInstance(t, "\n[dupes]\ndense_threshold = 0\n")); code != 0 || !strings.Contains(errOut, "related: api-error-format") {
+		t.Fatalf("threshold 0: %d %q", code, errOut)
+	}
+}

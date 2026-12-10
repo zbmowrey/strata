@@ -30,6 +30,15 @@ Claude Code plugin are versioned together.
   joined shows, the median rank and the days already rolled up.
 - **`strata telemetry prune --dry-run`** and **`strata telemetry split [--dry-run]`** (rewrite the
   old monthly files as daily files; optional).
+- **Related shards at create time (`[dupes] dense_advisory`, default 0.75).** `strata new shard` and
+  `strata file --new` print, on stderr, up to 5 stored shards whose embedding cosine to the new text
+  is at or above the floor and below the refusal threshold: `strata: related: <id>  <path>
+  embedding cosine 0.84  <title>`, then one hint line. They never block, ignore the negation
+  exclusion, skip `--distinct-from` ids, and appear in `file --format json` under `candidates` with
+  `"related": true`. `dense_advisory = 0` restores the previous output; without the model or stored
+  vectors nothing is printed. Measured in know R-53: the refusal at 0.88 catches few paraphrased
+  restatements (the stored vector covers a shard's first 256 tokens, and the negation exclusion drops
+  a third of pairs), while a reader shown the related list picks out the original.
 
 ### Changed
 
