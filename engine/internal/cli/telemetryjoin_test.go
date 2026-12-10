@@ -153,7 +153,7 @@ func TestTelemetryPruneDryRunAndSplit(t *testing.T) {
 	t.Parallel()
 	dir := telemetryInstance(t)
 	out, _, code := run(t, "--root", dir, "telemetry", "prune", "--dry-run")
-	if code != 0 || !strings.Contains(out, "would prune 1 event before 2026-08-09 (days kept as counts: 1)") || !strings.Contains(out, "delete   .strata/telemetry/2026-03.jsonl") {
+	if code != 0 || !strings.Contains(out, "would prune 1 event before 2026-10-08 (days kept as counts: 1)") || !strings.Contains(out, "delete   .strata/telemetry/2026-03.jsonl") {
 		t.Fatalf("dry prune (%d):\n%s", code, out)
 	}
 	out, _, code = run(t, "--root", dir, "telemetry", "split", "--dry-run")

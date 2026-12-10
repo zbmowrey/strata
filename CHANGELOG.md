@@ -52,12 +52,17 @@ Claude Code plugin are versioned together.
   values shift (goldens updated); thresholds are unchanged.
 - **Telemetry is one file per UTC day** (`.strata/telemetry/YYYY-MM-DD.jsonl`), not one per month.
   Readers take daily and monthly files together; nothing is migrated on upgrade.
-- **Retention default is 90 days (was 180), and expired days are kept as counts.** Whole days
+- **Retention default is 30 days (was 180), and expired days are kept as counts.** Whole days
   expire. Before its raw events are deleted a day is counted into
   `.strata/telemetry/rollup/YYYY-MM.json`: events per name, sessions, searches, zero-result
-  searches, shown and joined ids, and per-document shown and surfaced counts; never query text,
-  filters or session ids. The gardener's cold-shard and idle-script analyses read these counts, so
-  their windows may exceed the retention. Set `[telemetry] retention = "180d"` to keep the old window.
+  searches, shown and joined ids, per-document shown and surfaced counts and per-script run
+  counts; never query text, filters, session ids or other free text. The gardener's cold-shard
+  (180 days) and idle-script (90 days) analyses read these counts, so their windows are unchanged.
+  Reader flags (`strata flag`) stay in the raw log for their 90 days whatever the retention. The
+  analyses that need query text, command hashes or sessions (gaps, bench growth, scriptify,
+  co-access) now see 30 days. Set `[telemetry] retention = "180d"` to keep the old window. The
+  first `strata telemetry prune` or garden run after the upgrade rolls up and deletes everything
+  older than 30 days; `strata telemetry prune --dry-run` lists it first.
 
 ## [0.1.29] - 2026-12-09
 

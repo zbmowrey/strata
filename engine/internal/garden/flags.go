@@ -3,10 +3,14 @@ package garden
 import (
 	"slices"
 	"time"
+
+	"github.com/zbmowrey/strata/engine/internal/telemetry"
 )
 
-// FlagWindow is how long a reader's flag stays open, in days.
-const FlagWindow = 90
+// FlagWindow is how long a reader's flag stays open, in days. Telemetry
+// retention keeps flag events that long even when [telemetry] retention is
+// shorter (telemetry.FlagDays).
+const FlagWindow = telemetry.FlagDays
 
 // flagReasons is how many of the latest reasons a task carries.
 const flagReasons = 3

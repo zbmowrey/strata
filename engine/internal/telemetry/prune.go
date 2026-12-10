@@ -2,6 +2,7 @@ package telemetry
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -18,7 +19,7 @@ import (
 type PruneReport struct {
 	Cutoff    string   `json:"cutoff"`    // first day kept (UTC); "" when retention is off
 	Deleted   []string `json:"deleted"`   // files removed whole
-	Rewritten []string `json:"rewritten"` // monthly files that lost their expired lines
+	Rewritten []string `json:"rewritten"` // files that lost their expired lines (a monthly file, or a day that keeps open flags)
 	Days      []string `json:"days"`      // days rolled into the monthly aggregates
 	Events    int      `json:"events"`    // raw events removed
 }
@@ -34,13 +35,27 @@ func Cutoff(inst *config.Instance, now time.Time) (cutoff time.Time, ok bool) {
 	return now.Add(-keep).UTC().Truncate(24 * time.Hour), true
 }
 
+// FlagDays is how long a reader's flag (the "flag" event of `strata flag`)
+// stays in the raw log, in days. A flag is a report waiting for the gardener,
+// not a usage record, so a retention shorter than this does not drop it:
+// Prune keeps the flag lines of an expired day until they are this old.
+const FlagDays = 90
+
+// flagHold is the first instant whose flag events Prune keeps past the
+// retention cutoff.
+func flagHold(now time.Time) time.Time {
+	return now.AddDate(0, 0, -FlagDays).UTC().Truncate(24 * time.Hour)
+}
+
 // Prune applies the retention window. A daily file whose day ended before
 // the cutoff is counted into its month's aggregate (rollup/YYYY-MM.json:
 // counts only, never query text) and deleted; a monthly file loses its
 // expired lines the same way and is deleted once empty. Files inside the
-// window are not touched. The aggregates are written before anything is
-// removed, and a day's entry replaces the earlier one, so a repeat after a
-// crash does not double count. With dry set nothing is written.
+// window are not touched. Flag events younger than FlagDays stay: an expired
+// day that has some is rewritten to hold only them. The aggregates are
+// written before anything is removed, and a day's entry replaces the earlier
+// one, so a repeat after a crash does not double count. With dry set nothing
+// is written.
 func Prune(inst *config.Instance, now time.Time, dry bool) (PruneReport, error) {
 	rep := PruneReport{Deleted: []string{}, Rewritten: []string{}, Days: []string{}}
 	if !dry {
@@ -56,11 +71,15 @@ func Prune(inst *config.Instance, now time.Time, dry bool) (PruneReport, error) 
 		return rep, err
 	}
 	agg := newRoller()
-	plans, err := planAll(files, cutoff, agg)
+	plans, err := planAll(files, cutoff, flagHold(now), agg)
 	if err != nil {
 		return rep, err
 	}
-	rep.Days = agg.days()
+	months, days, err := agg.merge(inst.Root)
+	if err != nil {
+		return rep, err
+	}
+	rep.Days = days
 	for _, p := range plans {
 		rel := relPath(inst.Root, p.file.path)
 		rep.Events += p.removed
@@ -73,7 +92,7 @@ func Prune(inst *config.Instance, now time.Time, dry bool) (PruneReport, error) 
 	if dry {
 		return rep, nil
 	}
-	if err := agg.write(inst.Root); err != nil {
+	if err := writeRollups(inst.Root, months); err != nil {
 		return rep, err
 	}
 	for _, p := range plans {
@@ -85,13 +104,13 @@ func Prune(inst *config.Instance, now time.Time, dry bool) (PruneReport, error) 
 }
 
 // planAll plans every file that starts before the cutoff.
-func planAll(files []logFile, cutoff time.Time, agg *roller) ([]prunePlan, error) {
+func planAll(files []logFile, cutoff, hold time.Time, agg *roller) ([]prunePlan, error) {
 	var plans []prunePlan
 	for _, f := range files {
 		if f.start.IsZero() || !f.start.Before(cutoff) {
 			continue
 		}
-		p, err := planPrune(f, cutoff, agg)
+		p, err := planPrune(f, cutoff, hold, agg)
 		if err != nil {
 			return nil, err
 		}
@@ -112,14 +131,23 @@ type prunePlan struct {
 
 // planPrune counts f's expired lines into agg. A daily file before the
 // cutoff expires whole, whatever its lines say; a monthly file expires line
-// by line (an undated line goes with the first day of its month).
-func planPrune(f logFile, cutoff time.Time, agg *roller) (prunePlan, error) {
+// by line (an undated line goes with the first day of its month). A flag
+// event at or after hold is kept in the file; it is counted with its day's
+// other lines when they go, and a day with nothing to remove is not counted
+// again, so a held flag neither drops out of the counts nor re-rolls its day.
+func planPrune(f logFile, cutoff, hold time.Time, agg *roller) (prunePlan, error) {
 	p := prunePlan{file: f}
 	raw, err := os.ReadFile(f.path) //nolint:gosec // G304: engine-owned telemetry file
 	if err != nil {
 		return p, fmt.Errorf("telemetry: %w", err)
 	}
+	type heldLine struct {
+		day  time.Time
+		line []byte
+	}
 	var kept bytes.Buffer
+	var held []heldLine
+	removedOn := map[time.Time]bool{}
 	for _, line := range lines(raw) {
 		t := lineTime(line)
 		if !f.daily && !t.IsZero() && !t.Before(cutoff) {
@@ -131,13 +159,33 @@ func planPrune(f logFile, cutoff time.Time, agg *roller) (prunePlan, error) {
 		if !f.daily && !t.IsZero() {
 			day = t.UTC().Truncate(24 * time.Hour)
 		}
+		if !t.IsZero() && !t.Before(hold) && isFlag(line) {
+			kept.Write(line)
+			kept.WriteByte('\n')
+			held = append(held, heldLine{day: day, line: line})
+			continue
+		}
 		agg.add(day, line)
+		removedOn[day] = true
 		p.removed++
+	}
+	for _, h := range held {
+		if removedOn[h.day] {
+			agg.add(h.day, h.line)
+		}
 	}
 	if kept.Len() > 0 {
 		p.kept = kept.Bytes()
 	}
 	return p, nil
+}
+
+// isFlag reports a "flag" event line.
+func isFlag(line []byte) bool {
+	var e struct {
+		Event string `json:"event"`
+	}
+	return json.Unmarshal(line, &e) == nil && e.Event == "flag"
 }
 
 func (p prunePlan) apply() error {

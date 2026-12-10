@@ -20,11 +20,12 @@ import (
 const RollupDir = Dir + "/rollup"
 
 // DayCounts is what stays of one expired day: counts and document ids, never
-// query text, filters or session ids.
+// query text, filters, session ids or any other free text.
 type DayCounts struct {
 	Events      map[string]int `json:"events"`             // per event name
 	Shown       map[string]int `json:"shown,omitempty"`    // document id: times shown
 	Surfaced    map[string]int `json:"surfaced,omitempty"` // document id: times in a search's top ids
+	Ran         map[string]int `json:"ran,omitempty"`      // script id: runs
 	Total       int            `json:"total"`
 	Sessions    int            `json:"sessions"`
 	Searches    int            `json:"searches"`
@@ -52,6 +53,7 @@ func newRoller() *roller {
 
 type rollLine struct {
 	Event   string   `json:"event"`
+	ID      string   `json:"id"`
 	Session string   `json:"session"`
 	TopIDs  []string `json:"top_ids"`
 	IDs     []string `json:"ids"`
@@ -65,7 +67,7 @@ func (r *roller) add(day time.Time, line []byte) {
 	key := day.Format(dayLayout)
 	d := r.byDay[key]
 	if d == nil {
-		d = &DayCounts{Events: map[string]int{}, Shown: map[string]int{}, Surfaced: map[string]int{}}
+		d = &DayCounts{Events: map[string]int{}, Shown: map[string]int{}, Surfaced: map[string]int{}, Ran: map[string]int{}}
 		r.byDay[key] = d
 		r.sessions[key] = map[string]bool{}
 	}
@@ -94,6 +96,10 @@ func (r *roller) add(day time.Time, line []byte) {
 		for _, id := range e.IDs {
 			d.Shown[baseID(id)]++
 		}
+	case "script_run":
+		if e.ID != "" {
+			d.Ran[e.ID]++
+		}
 	}
 }
 
@@ -106,25 +112,34 @@ func (r *roller) days() []string {
 	return out
 }
 
-// write merges the run's days into their monthly files. A day's entry
-// replaces the stored one unless the stored one counted more events: that is
-// a repeat after a crash that had already deleted some of the day's files.
-func (r *roller) write(root string) error {
+// merge puts the run's days into their monthly aggregates and returns the
+// months to write and the days it took. A day's entry replaces the stored one
+// unless the stored one counted more events: that is a repeat after a crash
+// that had already deleted some of the day's files, or the late removal of a
+// flag from a day counted before. Such a day is left as it is and not listed.
+func (r *roller) merge(root string) (map[string]*Rollup, []string, error) {
 	months := map[string]*Rollup{}
+	taken := []string{}
 	for _, day := range r.days() {
 		month := day[:len(monthLayout)]
 		ro := months[month]
 		if ro == nil {
 			var err error
 			if ro, err = readRollup(root, month); err != nil {
-				return err
+				return nil, nil, err
 			}
 			months[month] = ro
 		}
 		if old := ro.Days[day]; old == nil || old.Total <= r.byDay[day].Total {
 			ro.Days[day] = r.byDay[day]
+			taken = append(taken, day)
 		}
 	}
+	return months, taken, nil
+}
+
+// writeRollups writes the monthly aggregates merge returned.
+func writeRollups(root string, months map[string]*Rollup) error {
 	for month, ro := range months {
 		raw, err := json.MarshalIndent(ro, "", " ")
 		if err != nil {

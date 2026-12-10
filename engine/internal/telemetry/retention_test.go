@@ -62,7 +62,9 @@ func writeLines(t *testing.T, root, name string, lines []string) {
 }
 
 // TestRetentionWindow is know roadmap R-52's retention check (T3): on 200
-// days of telemetry in daily and legacy monthly files, a prune at 90 days
+// days of telemetry in daily and legacy monthly files, a prune at the default
+// 30 days (owner decision 2026-12-10: these are Strata's own logs, 30 is
+// plenty; it was 90 in the first draft and 180 before)
 // changes no file wholly inside the window, removes every older raw event,
 // keeps each expired day's counts in the monthly aggregate, keeps no query
 // text there, and is a no-op when repeated.
@@ -70,16 +72,16 @@ func TestRetentionWindow(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	cfg := config.Default()
-	if cfg.Telemetry.Retention != config.Days(90) {
-		t.Fatalf("default retention %v, want 90 days", cfg.Telemetry.Retention)
+	if cfg.Telemetry.Retention != config.Days(30) {
+		t.Fatalf("default retention %v, want 30 days", cfg.Telemetry.Retention)
 	}
 	inst := &config.Instance{Root: root, Config: cfg}
 	now := time.Date(2026, 12, 10, 15, 30, 0, 0, time.UTC)
-	cutoff := time.Date(2026, 9, 11, 0, 0, 0, 0, time.UTC)
+	cutoff := time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC)
 	first := now.Truncate(24*time.Hour).AddDate(0, 0, -199)
-	// Legacy layout up to 2026-09-19 (monthly files), daily from 2026-09-20:
-	// September is split between the two, as in the month of an upgrade.
-	upgrade := time.Date(2026, 9, 20, 0, 0, 0, 0, time.UTC)
+	// Legacy layout up to 2026-11-19 (monthly files), daily from 2026-11-20:
+	// November is split between the two, as in the month of an upgrade.
+	upgrade := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
 	monthly := map[string][]string{}
 	days := 0
 	for d := first; !d.After(now); d = d.AddDate(0, 0, 1) {
@@ -118,7 +120,7 @@ func TestRetentionWindow(t *testing.T) {
 		t.Fatalf("dry run reported %+v, prune did %+v", dry, rep)
 	}
 	expired := int(cutoff.Sub(first).Hours() / 24)
-	if rep.Cutoff != "2026-09-11" || len(rep.Days) != expired || rep.Events != expired*6+3 {
+	if rep.Cutoff != "2026-11-10" || len(rep.Days) != expired || rep.Events != expired*6+3 {
 		t.Fatalf("report %+v, want %d days", rep, expired)
 	}
 	after := dirHashes(t, root)
@@ -158,8 +160,8 @@ func TestRetentionWindow(t *testing.T) {
 			t.Fatalf("event older than the window survived: %v", r.Time)
 		}
 	}
-	// September's monthly file kept its unexpired lines byte for byte.
-	raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(Dir), "2026-09.jsonl"))
+	// November's monthly file kept its unexpired lines byte for byte.
+	raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(Dir), "2026-11.jsonl"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,6 +216,108 @@ func TestRetentionWindow(t *testing.T) {
 	st.AddRolled(rolled)
 	if st.RolledDays != expired || st.RolledEvents != expired*6+3 || st.Shows != keptDays*3 || st.ShowsJoined != keptDays*2 || st.MedianRank != 1 {
 		t.Fatalf("stats %+v", st)
+	}
+}
+
+// TestPruneKeepsOpenFlagsAndCountsRuns: with raw events kept 30 days, a
+// reader's flag stays in the log for FlagDays (the gardener's review-flag
+// window) and a script's runs stay as per-script counts (its idle window is
+// 90 days). The flag's reason never reaches an aggregate.
+func TestPruneKeepsOpenFlagsAndCountsRuns(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	inst := &config.Instance{Root: root, Config: config.Default()}
+	now := time.Date(2026, 12, 10, 15, 30, 0, 0, time.UTC)
+	today := now.Truncate(24 * time.Hour)
+	flag := func(day time.Time, id string) string {
+		return fmt.Sprintf(`{"event":"flag","id":%q,"kind":"stale","session":"s9","ts":"%sT07:00:00Z","v":1,"why":"CANARY reason"}`, id, day.Format(dayLayout))
+	}
+	ran := func(day time.Time, id string) string {
+		return fmt.Sprintf(`{"event":"script_run","exit":0,"id":%q,"session":"s9","ts":"%sT08:00:00Z","v":1}`, id, day.Format(dayLayout))
+	}
+	ancient, old, flagsOnly, recent := today.AddDate(0, 0, -100), today.AddDate(0, 0, -60), today.AddDate(0, 0, -50), today.AddDate(0, 0, -10)
+	name := func(d time.Time) string { return d.Format(dayLayout) + ".jsonl" }
+	writeLines(t, root, name(ancient), []string{flag(ancient, "doc-z"), ran(ancient, "script-a")})
+	writeLines(t, root, name(old), []string{ran(old, "script-a"), flag(old, "doc-a"), ran(old, "script-a"), ran(old, "script-b"), flag(old, "doc-b")})
+	writeLines(t, root, name(flagsOnly), []string{flag(flagsOnly, "doc-c")})
+	writeLines(t, root, name(recent), []string{flag(recent, "doc-d"), ran(recent, "script-a")})
+	before := dirHashes(t, root)
+
+	dry, err := Prune(inst, now, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep, err := Prune(inst, now, false)
+	if err != nil || fmt.Sprint(rep) != fmt.Sprint(dry) {
+		t.Fatalf("prune %v: dry %+v, real %+v", err, dry, rep)
+	}
+	if rep.Events != 5 || fmt.Sprint(rep.Deleted) != fmt.Sprint([]string{Dir + "/" + name(ancient)}) || fmt.Sprint(rep.Rewritten) != fmt.Sprint([]string{Dir + "/" + name(old)}) ||
+		fmt.Sprint(rep.Days) != fmt.Sprint([]string{ancient.Format(dayLayout), old.Format(dayLayout)}) {
+		t.Fatalf("report %+v", rep)
+	}
+	after := dirHashes(t, root)
+	if after[name(recent)] != before[name(recent)] || after[name(flagsOnly)] != before[name(flagsOnly)] {
+		t.Fatal("a day inside the window, or one holding only open flags, changed")
+	}
+	raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(Dir), name(old)))
+	if err != nil || string(raw) != flag(old, "doc-a")+"\n"+flag(old, "doc-b")+"\n" {
+		t.Fatalf("the expired day keeps exactly its flag lines (%v):\n%s", err, raw)
+	}
+	left, err := Read(inst, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range left {
+		if r.Time.Before(today.AddDate(0, 0, -30)) && (r.Name != "flag" || r.Time.Before(today.AddDate(0, 0, -FlagDays))) {
+			t.Fatalf("kept past retention: %s %v", r.Name, r.Time)
+		}
+	}
+	if len(left) != 5 { // doc-a, doc-b, doc-c, and the recent day's two events
+		t.Fatalf("%d events left", len(left))
+	}
+	rolled, err := Rolled(inst, time.Time{})
+	if err != nil || len(rolled) != 2 {
+		t.Fatalf("rolled %v %+v", err, rolled)
+	}
+	if d := rolled[1]; !d.Day.Equal(old) || d.Total != 5 || d.Events["flag"] != 2 || d.Events["script_run"] != 3 || d.Ran["script-a"] != 2 || d.Ran["script-b"] != 1 || len(d.Shown)+len(d.Surfaced) != 0 {
+		t.Fatalf("aggregate of the 60-day-old day: %+v", d.DayCounts)
+	}
+	if d := rolled[0]; !d.Day.Equal(ancient) || d.Total != 2 || d.Ran["script-a"] != 1 {
+		t.Fatalf("aggregate of the 100-day-old day: %+v", d.DayCounts)
+	}
+	agg, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(RollupDir), old.Format(monthLayout)+".json"))
+	if err != nil || strings.Contains(string(agg), "CANARY") || strings.Contains(string(agg), "doc-a") || strings.Contains(string(agg), "s9") {
+		t.Fatalf("a flag's reason, target or session reached the aggregate (%v):\n%s", err, agg)
+	}
+	again, err := Prune(inst, now, false)
+	if err != nil || again.Events != 0 || len(again.Deleted)+len(again.Rewritten)+len(again.Days) != 0 || fmt.Sprint(dirHashes(t, root)) != fmt.Sprint(after) {
+		t.Fatalf("second prune: %v %+v", err, again)
+	}
+
+	// 45 days on, the two older days' flags are past FlagDays: their lines
+	// go, and the day counted before keeps its counts. The day that held
+	// only a flag is counted now. The recent day leaves the window and keeps
+	// its flag.
+	later, err := Prune(inst, now.AddDate(0, 0, 45), false)
+	if err != nil || later.Events != 4 || len(later.Deleted) != 2 || fmt.Sprint(later.Rewritten) != fmt.Sprint([]string{Dir + "/" + name(recent)}) ||
+		fmt.Sprint(later.Days) != fmt.Sprint([]string{flagsOnly.Format(dayLayout), recent.Format(dayLayout)}) {
+		t.Fatalf("later prune: %v %+v", err, later)
+	}
+	if left, _ := Read(inst, time.Time{}); len(left) != 1 || left[0].Str("id") != "doc-d" {
+		t.Fatalf("after 45 more days only the youngest flag is left: %+v", left)
+	}
+	// 90 days on, that flag goes too, and its day is not counted twice.
+	last, err := Prune(inst, now.AddDate(0, 0, 90), false)
+	if err != nil || last.Events != 1 || len(last.Deleted) != 1 || len(last.Rewritten)+len(last.Days) != 0 {
+		t.Fatalf("last prune: %v %+v", err, last)
+	}
+	if left, _ := Read(inst, time.Time{}); len(left) != 0 {
+		t.Fatalf("%d events left after every window passed", len(left))
+	}
+	rolled, _ = Rolled(inst, time.Time{})
+	if len(rolled) != 4 || rolled[1].Total != 5 || rolled[1].Events["flag"] != 2 || rolled[2].Total != 1 || rolled[2].Events["flag"] != 1 ||
+		rolled[3].Total != 2 || rolled[3].Events["flag"] != 1 || rolled[3].Ran["script-a"] != 1 {
+		t.Fatalf("aggregates after the flags expired: %+v %+v %+v", rolled[1].DayCounts, rolled[2].DayCounts, rolled[3].DayCounts)
 	}
 }
 

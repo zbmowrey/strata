@@ -354,7 +354,7 @@ func Default() Config {
 			Scriptify: Scriptify{MinRepeats: 10, MinSessions: 3, MinDays: 3, MinLength: 20, MaxTasks: 5, Skip: DefaultScriptifySkip()},
 		},
 		Dupes:     Dupes{DenseThreshold: 0.88, DenseAdvisory: 0.75, MaxDenseTasks: 10},
-		Telemetry: Telemetry{Enabled: true, Retention: Days(90), StoreQueries: true},
+		Telemetry: Telemetry{Enabled: true, Retention: Days(30), StoreQueries: true},
 	}
 }
 
