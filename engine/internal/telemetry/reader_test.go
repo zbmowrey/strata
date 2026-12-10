@@ -27,7 +27,7 @@ func TestReadAndPrune(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	junk := filepath.Join(dir, filepath.FromSlash(Dir), "2026-11.jsonl")
+	junk := filepath.Join(dir, filepath.FromSlash(Dir), "2026-11-01.jsonl")
 	f, err := os.OpenFile(junk, os.O_APPEND|os.O_WRONLY, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -48,19 +48,19 @@ func TestReadAndPrune(t *testing.T) {
 		t.Fatalf("since+name: %v %d", err, len(recent))
 	}
 	inst.Config.Telemetry.Retention = config.Days(180)
-	n, err := Prune(inst, at("2026-11-08T00:00:00Z")())
-	if err != nil || n != 2 {
-		t.Fatalf("prune: %v %d", err, n)
+	rep, err := Prune(inst, at("2026-11-08T00:00:00Z")(), false)
+	if err != nil || rep.Events != 2 || rep.Cutoff != "2026-05-12" || len(rep.Deleted) != 2 || len(rep.Days) != 2 {
+		t.Fatalf("prune: %v %+v", err, rep)
 	}
 	left, _ := Read(inst, time.Time{})
 	if len(left) != 2 {
 		t.Fatalf("after prune: %d", len(left))
 	}
-	if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(Dir), "2026-01.jsonl")); !os.IsNotExist(err) {
-		t.Fatal("emptied month not deleted")
+	if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(Dir), "2026-01-10.jsonl")); !os.IsNotExist(err) {
+		t.Fatal("expired day not deleted")
 	}
 	inst.Config.Telemetry.Retention = config.Duration{}
-	if n, err := Prune(inst, time.Now()); n != 0 || err != nil {
+	if rep, err := Prune(inst, time.Now(), false); rep.Events != 0 || rep.Cutoff != "" || err != nil {
 		t.Fatal("zero retention should be a no-op")
 	}
 }

@@ -164,7 +164,7 @@ func TestCaptureAndCorrection(t *testing.T) {
 	if !strings.Contains(read(t, dir, "knowledge/api/http/http-timeouts.md"), "\noccurrences: 2\n") {
 		t.Fatal("occurrences not bumped twice")
 	}
-	tel := read(t, dir, ".strata/telemetry/2026-11.jsonl")
+	tel := read(t, dir, ".strata/telemetry/2026-11-07.jsonl")
 	if strings.Count(tel, `"event":"capture"`) != 4 || strings.Count(tel, `"event":"correction"`) != 2 {
 		t.Fatalf("telemetry:\n%s", tel)
 	}

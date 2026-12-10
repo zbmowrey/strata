@@ -179,6 +179,9 @@ func (r *run) deprecatedScripts() error {
 
 // telemetrySince reports whether telemetry reaches back to t.
 func (r *run) telemetrySince(t time.Time) bool {
+	if len(r.rolled) > 0 && !r.rolled[0].Day.After(t) {
+		return true
+	}
 	return len(r.tel) > 0 && !r.tel[0].Time.After(t)
 }
 

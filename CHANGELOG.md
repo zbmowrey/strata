@@ -17,6 +17,18 @@ Claude Code plugin are versioned together.
   The CLAUDE.md block names the command and it is on the generated allowlist. Measured in know
   (L-025): given one neutral line about the command, blind readers flagged 81 of 87 planted
   defective notes they retrieved (93%) and none of 256 clean ones.
+- **Usage logs that can be joined (know roadmap R-52).** Every search event carries a query id
+  (`qid`, 5 characters) and every listed id (`top_ids` stays the first 5; `more_ids` holds ranks 6
+  to 50). The listing prints the id last on its footer line (`q:<qid>`; JSON: `qid`). `strata show`
+  joins each shown id to a search by itself and records `from: [{id, qid, rank, how}]` on the show
+  event: the search named by the new `--q <qid>` flag or `STRATA_QID` when given, otherwise the
+  latest search of the same session in the last 24 hours that listed the id. The caller passes
+  nothing.
+- **`strata telemetry trail [<session>]`**: one session's searches in time order with the shows
+  joined to each (id and rank), then the shows no search listed. `telemetry stats` adds shown ids,
+  joined shows, the median rank and the days already rolled up.
+- **`strata telemetry prune --dry-run`** and **`strata telemetry split [--dry-run]`** (rewrite the
+  old monthly files as daily files; optional).
 
 ### Changed
 
@@ -28,6 +40,14 @@ Claude Code plugin are versioned together.
   934 real shards (closest pair 0.47). `strata new shard`, the `dup/candidate` lint rule and the
   gardener's merge-duplicates task share the detector, so all three change. Reported `body MinHash`
   values shift (goldens updated); thresholds are unchanged.
+- **Telemetry is one file per UTC day** (`.strata/telemetry/YYYY-MM-DD.jsonl`), not one per month.
+  Readers take daily and monthly files together; nothing is migrated on upgrade.
+- **Retention default is 90 days (was 180), and expired days are kept as counts.** Whole days
+  expire. Before its raw events are deleted a day is counted into
+  `.strata/telemetry/rollup/YYYY-MM.json`: events per name, sessions, searches, zero-result
+  searches, shown and joined ids, and per-document shown and surfaced counts; never query text,
+  filters or session ids. The gardener's cold-shard and idle-script analyses read these counts, so
+  their windows may exceed the retention. Set `[telemetry] retention = "180d"` to keep the old window.
 
 ## [0.1.29] - 2026-12-09
 

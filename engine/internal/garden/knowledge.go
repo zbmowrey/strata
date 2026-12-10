@@ -158,11 +158,38 @@ func dateOnly(s string) string {
 // instance would look cold).
 func (r *run) cold() error {
 	window := r.inst.Config.Knowledge.ColdAfter.D()
-	if window <= 0 || len(r.tel) == 0 || r.tel[0].Time.After(r.today.Add(-window)) {
+	if window <= 0 || !r.telemetrySince(r.today.Add(-window)) {
 		return nil
 	}
 	cutoff := r.today.Add(-window)
+	seen := r.seenSince(cutoff)
+	for _, rec := range r.data.shards {
+		created, err := time.Parse(time.DateOnly, dateOnly(rec.Created))
+		if seen[rec.ID] || r.data.inboundFrom(rec.ID, kindHub) > 0 || err != nil || created.After(cutoff) {
+			continue
+		}
+		r.add(newTask(ArchiveCold, Low, "move to _archive/ (never delete)", []string{rec.ID},
+			map[string]any{evPath: rec.Src, "window_days": int(window.Hours() / 24)}))
+	}
+	return nil
+}
+
+// seenSince is the set of documents a search surfaced or a show opened at or
+// after cutoff. Days past the telemetry retention survive as per-document
+// counts; a day the cutoff falls in counts whole, the generous side for a shard.
+func (r *run) seenSince(cutoff time.Time) map[string]bool {
 	seen := map[string]bool{}
+	for _, d := range r.rolled {
+		if d.Day.AddDate(0, 0, 1).Before(cutoff) {
+			continue
+		}
+		for id := range d.Shown {
+			seen[id] = true
+		}
+		for id := range d.Surfaced {
+			seen[id] = true
+		}
+	}
 	for _, e := range r.tel {
 		if e.Time.Before(cutoff) {
 			continue
@@ -178,15 +205,7 @@ func (r *run) cold() error {
 			}
 		}
 	}
-	for _, rec := range r.data.shards {
-		created, err := time.Parse(time.DateOnly, dateOnly(rec.Created))
-		if seen[rec.ID] || r.data.inboundFrom(rec.ID, kindHub) > 0 || err != nil || created.After(cutoff) {
-			continue
-		}
-		r.add(newTask(ArchiveCold, Low, "move to _archive/ (never delete)", []string{rec.ID},
-			map[string]any{evPath: rec.Src, "window_days": int(window.Hours() / 24)}))
-	}
-	return nil
+	return seen
 }
 
 // answers: answered questions waiting to be applied.

@@ -82,9 +82,9 @@ A search hit that other shards break on purpose (`departs_from`, [02](02-knowled
 `strata embed install [--from DIR]` (download the pinned model, ~134 MB, sha256-verified, atomic per file, idempotent; the only networked command; `--from` copies a local directory instead) · `embed status` (installed?, path, size, model id, `search.dense`, documents with vectors; `--format json`) · `embed index` (refresh, then embed every shard and inbox item that lacks a vector; search does this on demand) · `embed remove` (delete the model directory). See [embeddings](../embeddings.md).
 
 ### Bench, telemetry
-`strata bench retrieval [--update-baseline]` · `strata bench protocol [--scenario id]… [--model …]` · `strata bench perf` (engine repo) · `strata telemetry stats [--since 30d]` · `strata telemetry prune`.
+`strata bench retrieval [--update-baseline]` · `strata bench protocol [--scenario id]… [--model …]` · `strata bench perf` (engine repo) · `strata telemetry stats [--since 30d]` · `strata telemetry trail [<session>] [--since 7d]` · `strata telemetry prune [--dry-run]` · `strata telemetry split [--dry-run]`.
 
-`telemetry stats` reports event counts, distinct sessions, the top 10 bash programs (`first_token`), search count and zero-result rate, hook latency p50/p95 per hook, and pass/fail/other per gate (`--format json`: `{"v":1,"since":…,"stats":{…}}`). `telemetry prune` deletes events older than `[telemetry] retention` and reports the count on stderr only.
+`telemetry stats` reports event counts, distinct sessions, the top 10 bash programs (`first_token`), search count and zero-result rate, hook latency p50/p95 per hook, and pass/fail/other per gate (`--format json`: `{"v":1,"since":…,"stats":{…}}`). It reads every daily and monthly file in the window, and adds shown ids, how many of them the engine joined to a search, their median rank, and the days and events already rolled up inside the window (`shows`, `shows_joined`, `median_rank`, `rolled_days`, `rolled_events`). `telemetry trail` prints one session's searches in time order (time, `q:<qid>`, hit count, query), each followed by the documents shown from it with their rank, then the shows no search of the session listed; `<session>` may be a prefix and defaults to the current session; shows logged before 0.1.30 are placed by the latest earlier search whose top ids list them and marked `inferred` (`--format json`: `{"v":1,"trail":{…}}`). `telemetry prune` applies `[telemetry] retention` (01 §8): expired days are counted into `rollup/YYYY-MM.json` and their raw events deleted; it reports the count on stderr only, and `--dry-run` lists the files it would delete or rewrite and writes nothing. `telemetry split` rewrites monthly files as daily files (`--dry-run` lists them). `strata show --q <qid>` names the search the ids came from; it is optional (01 §8).
 
 ### Lifecycle
 `strata status [--session id] [--format json]` — cheap snapshot for status lines (counts, last edit/stop gate result of the session, active `/garden` run). `strata init [--profile go,python,ts,…] [--projects-vcs local|records|all] [--ci] [--scripts] [--no-hooks] [--dry-run]` · `strata upgrade [--dry-run]` · `strata doctor [--fix]` · `strata version [--format json]` · `strata completion <shell>`.
@@ -212,7 +212,7 @@ max_dense_tasks = 10         # dense-only merge-duplicates tasks per garden plan
 
 [telemetry]
 enabled = true
-retention = "180d"
+retention = "90d"             # raw events kept; older days stay as counts in telemetry/rollup/
 
 [federation]
 members = []

@@ -100,7 +100,7 @@ All paths are configurable in `.strata/config.toml`; these are defaults.
     ├── evals/protocol/*.yaml     # protocol eval scenarios (committed)
     ├── synonyms.txt              # query expansion (committed)
     ├── index.db  index.db-wal    # GENERATED (gitignored)
-    ├── telemetry/*.jsonl         # local only (gitignored)
+    ├── telemetry/YYYY-MM-DD.jsonl  # local only (gitignored); rollup/YYYY-MM.json = counts of expired days
     ├── session/<session_id>.json # hook session state (gitignored)
     ├── garden/plan.json  garden.lock   # gitignored
     └── bin/                      # compiled script cache (gitignored)
@@ -166,12 +166,16 @@ Measured on the synthetic corpus from `engine/tools/corpusgen` (10,000 shards av
 
 ## 8. Telemetry
 
-Local, append-only JSONL under `.strata/telemetry/YYYY-MM.jsonl`; gitignored; retention configurable (default 180 days, pruned by the gardener). Never transmitted anywhere. Each event: `{ts, v, session, event, ...fields}`.
+Local, append-only JSONL, one file per UTC day: `.strata/telemetry/YYYY-MM-DD.jsonl`; gitignored. Never transmitted anywhere. Each event: `{ts, v, session, event, ...fields}`. Files named `YYYY-MM.jsonl` are the monthly files engines before 0.1.30 wrote; every reader takes both, and `strata telemetry split` rewrites them as daily files (optional).
+
+**Retention.** `[telemetry] retention` (default 90 days), applied by the gardener and `strata telemetry prune`. Whole UTC days expire: a day is past the window when it ended before the start of the day of now minus the retention. An expired day is first counted into `.strata/telemetry/rollup/YYYY-MM.json` and then its raw events are deleted (a daily file whole; a monthly file loses the expired lines). A rollup day holds counts only: events per name, sessions, searches, zero-result searches, shown ids, shown ids joined to a search, and per-document shown and surfaced counts. It never holds query text, filters or session ids. The gardener's cold-shard and idle-script windows read the rollups, so they may be longer than the retention.
+
+**Joining a show to its search.** Every search event carries a query id (`qid`: 5 characters, derived from the time and the query), printed last on the listing's footer line as `q:<qid>` (JSON: `qid`; nothing with telemetry off). `strata show` joins each shown id to a search itself and records it in `from`: the search named by `--q <qid>` or `STRATA_QID` when one is given, otherwise the latest search of the same session in the last 24 hours that listed the id. So the caller passes nothing. With no session id only an explicit query id is used. `strata telemetry trail [<session>]` prints one session's searches with the shows joined to each.
 
 | Event | Fields | Consumer |
 |---|---|---|
-| `search` | query, filters, n_results, top_ids[≤5], zero (bool), ms | gaps list, bench growth, hit counts |
-| `show` | ids, missing, bytes | hit counts, cold-shard detection |
+| `search` | qid, query, filters, n_results, top_ids[≤5], more_ids (listed ids at ranks 6 to 50), zero (bool), ms | gaps list, bench growth, hit counts, the show join |
+| `show` | ids, missing, bytes, from[{id, qid, rank, how: flag\|env\|session}] (joined ids only) | hit counts, cold-shard detection, usage analysis |
 | `script_run` | id, exit, ms, side_effect | usage, flaky-script detection |
 | `gate` | gate, stage, files_n, result, rules[{id,count}] | recurring-failure promotion |
 | `hook` | hook (the hook event, e.g. `post-edit`; `event` is the envelope key), ms, outcome | performance, protocol evals |
