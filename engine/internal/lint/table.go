@@ -186,6 +186,30 @@ func (t *table) refs(it *item) []finding.Finding {
 	return out
 }
 
+// departures reports departs_from targets that are no document (an error,
+// unlike ref/unresolved: the derived inverse would point nowhere).
+func (t *table) departures(it *item) []finding.Finding {
+	if it.file.Kind != corpus.Shard {
+		return nil
+	}
+	var out []finding.Finding
+	for _, d := range schema.Departures(it.meta) {
+		if _, ok := t.target(d.Target); ok {
+			continue
+		}
+		hint := "use the id of an existing document"
+		if canon, isAlias := t.aliases[d.Target]; isAlias {
+			hint = "use the id " + canon + ", not an alias"
+		}
+		line, col := it.meta.Pos(schema.KeyDepartsFrom)
+		out = append(out, finding.Finding{
+			Rule: schema.RuleDepartsTarget, Severity: finding.Error, File: it.file.Rel, Line: max(line, 1), Col: max(col, 1),
+			Message: fmt.Sprintf("departs_from: no document with id %q", d.Target), FixHint: hint,
+		})
+	}
+	return out
+}
+
 func nonEmpty(s string) []string {
 	if s == "" {
 		return nil

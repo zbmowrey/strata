@@ -101,6 +101,9 @@ type Knowledge struct {
 	MaxTitle      int                 `toml:"max_title"`
 	MaxSections   int                 `toml:"max_sections"`
 	MaxLinks      int                 `toml:"max_links"`
+	// DepartureReasons is the vocabulary of a departs_from entry's reason
+	// (docs/spec/02-knowledge.md §2.4); empty accepts any non-empty reason.
+	DepartureReasons []string `toml:"departure_reasons"`
 }
 
 // Search holds ranking configuration.

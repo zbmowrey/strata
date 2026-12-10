@@ -18,6 +18,7 @@ import { paneSections } from '../hooks/pane'
 import { COMMANDS } from '../hooks/register'
 import {
   parseGardenStart,
+  departedLine,
   hitMarkers,
   renderDoctor,
   renderFinish,
@@ -341,6 +342,25 @@ test('renderers', () => {
   )
   expect(hitMarkers({ status: 'archived', expired: true })).toBe(' (archived) (expired)')
   expect(hitMarkers({ status: 'active', stale: false, score: 0.9 })).toBe('')
+  expect(hitMarkers({ proposed: true, departures: ['a', 'b'] })).toBe(' [proposed]')
+  expect(departedLine({ departures: ['a-b'] })).toBe('\n  ↳ departed by: a-b')
+  expect(departedLine({})).toBe('')
+  expect(
+    renderSearch({
+      total: 2,
+      results: [
+        {
+          id: 'gen',
+          kind: 'shard',
+          type: 'standard',
+          summary: 'G',
+          proposed: true,
+          departures: ['a', 'b', 'c', 'd'],
+        },
+        { id: 'a', kind: 'shard', type: 'fact', summary: 'A' },
+      ],
+    }),
+  ).toBe('gen [shard/standard] [proposed] — G\n  ↳ departed by: a, b +2\na [shard/fact] — A')
   expect(renderFinish({ pr: { number: 41, url: 'https://x/41' }, ready: true })).toBe(
     'Garden PR #41 ready for review: https://x/41',
   )

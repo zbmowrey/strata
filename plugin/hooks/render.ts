@@ -107,6 +107,19 @@ export function hitMarkers(h: Record<string, unknown>): string {
   return marks.map(m => ` ${m}`).join('')
 }
 
+/**
+ * The continuation line under a hit that other shards break on purpose
+ * (`departures`), as the engine's line output prints it: at most two ids, then +N.
+ */
+export function departedLine(h: Record<string, unknown>): string {
+  const ids = asArr(h.departures).map(asStr)
+  if (ids.length === 0) {
+    return ''
+  }
+  const more = ids.length > 2 ? ` +${ids.length - 2}` : ''
+  return `\n  ↳ departed by: ${ids.slice(0, 2).join(', ')}${more}`
+}
+
 /** `strata search --format json` → one compact line per hit, for the model. */
 export function renderSearch(raw: unknown): string {
   const r = asObj(raw)
@@ -119,7 +132,7 @@ export function renderSearch(raw: unknown): string {
   }
   const lines = hits.map(h => {
     const kind = asStr(h.type) === '' ? asStr(h.kind) : `${asStr(h.kind)}/${asStr(h.type)}`
-    return `${asStr(h.id)} [${kind}]${hitMarkers(h)} — ${asStr(h.summary) || asStr(h.title)}`
+    return `${asStr(h.id)} [${kind}]${hitMarkers(h)} — ${asStr(h.summary) || asStr(h.title)}${departedLine(h)}`
   })
   const total = asNum(r.total)
   if (total > hits.length) {

@@ -98,6 +98,14 @@ created, updated`; `sources` (kind ∈ user/url/file/commit/session/script/doc, 
   file, the same day included, marks the shard `(drifted)` in search and plans the garden's
   `reverify-drift`. Stamp only what you checked: a stamp says "this shard matches the file as
   it is now". Without a hash, drift falls back to the file's last change date against `at`.
+- A specific shard that deliberately breaks a general one (a repo contract against a fleet
+  principle) records it on the **specific** shard, never the general one:
+  `departs_from: { webhooks-principle: { reason: contract, what: "no retries or signatures; a failed send is dropped" } }`.
+  `reason` comes from `[knowledge] departure_reasons` when the instance sets it; `what` is one
+  clause (≤ 120 chars) naming the part of the target that does not hold. Search and show derive
+  the inverse on the general shard. Only for deliberate departures: an accidental gap is a bug
+  to fix or a shard to correct, not a departure. `strata lint` checks the shape, the target id,
+  the reason and `what` (`departs/*`, errors).
 - Useful: `aliases` (other names people search), `applies_to` (code globs → pre-edit
   advisory), `scripts:`/`gates:` (enforcement), `verify: {script: …}`, `review_after`,
   `expires: YYYY-MM-DD` (a dated claim; archived after that day).

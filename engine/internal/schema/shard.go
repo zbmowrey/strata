@@ -26,7 +26,7 @@ var (
 var ShardKeys = []string{
 	"id", "title", "summary", "type", KeyTags, KeyAliases, "status", "trust", "created", "updated",
 	"sources", "verified_at", "review_after", KeyExpires, "verify", "applies_to", "scripts", "gates",
-	"supersedes", "superseded_by", "compatible_with", KeyDistinctFrom, "occurrences", "sensitive",
+	"supersedes", "superseded_by", "compatible_with", KeyDistinctFrom, KeyDepartsFrom, "occurrences", "sensitive",
 }
 
 // FillMarker opens an explicit template placeholder, `<!-- fill: … -->`
@@ -84,6 +84,7 @@ func Shard(in ShardInput, k config.Knowledge) []finding.Finding {
 	}
 	c.globs("applies_to")
 	checkSources(c, trust)
+	checkDepartures(c, id, k.DepartureReasons)
 	checkLifecycle(c, status, in)
 	shardSizes(c, in.Doc, k)
 	c.unknown(shardKnown)
