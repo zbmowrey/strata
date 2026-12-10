@@ -6,6 +6,8 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.1.30] - 2026-12-10
+
 ### Added
 
 - **The CLAUDE.md block tells readers to check for the other scope.** One sentence under "Search
