@@ -155,7 +155,9 @@ The stored vectors also feed duplicate detection ([spec 07](spec/07-gardener.md)
 whose cosine is at or above `[dupes] dense_threshold` (default 0.88; 0 turns it off) are duplicate
 candidates in the garden plan, `strata new shard` and `strata file --new` refuse a new shard that
 close to an existing one (suggesting `--into <id>` or `--distinct-from <id>`), and `strata capture`
-lists the nearest shards. Only the write-time commands load the model, to embed the new text (about
+lists the nearest shards. Below the refusal line, `strata new shard` and `strata file --new` also print up to 5
+shards at cosine ≥ `[dupes] dense_advisory` (default 0.75; 0 turns it off) as "related:" lines to check before
+keeping a second copy; they never block. Only the write-time commands load the model, to embed the new text (about
 30 ms on a warm cache); the garden plan reads stored vectors and embeds nothing. Without the model
 or vectors all of this falls back to the lexical rules without a message.
 

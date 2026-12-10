@@ -160,9 +160,19 @@ func (r *run) coAccess() {
 }
 
 // deprecatedScripts: deprecated scripts nobody ran for DeprecatedIdle days.
+// Runs on days past the telemetry retention survive as per-script counts; a
+// day the cutoff falls in counts whole, the generous side for a script.
 func (r *run) deprecatedScripts() error {
 	cutoff := r.today.AddDate(0, 0, -DeprecatedIdle)
 	ran := map[string]bool{}
+	for _, d := range r.rolled {
+		if d.Day.AddDate(0, 0, 1).Before(cutoff) {
+			continue
+		}
+		for id := range d.Ran {
+			ran[id] = true
+		}
+	}
 	for _, e := range r.tel {
 		if e.Name == "script_run" && e.Time.After(cutoff) {
 			ran[e.Str("id")] = true
@@ -179,6 +189,9 @@ func (r *run) deprecatedScripts() error {
 
 // telemetrySince reports whether telemetry reaches back to t.
 func (r *run) telemetrySince(t time.Time) bool {
+	if len(r.rolled) > 0 && !r.rolled[0].Day.After(t) {
+		return true
+	}
 	return len(r.tel) > 0 && !r.tel[0].Time.After(t)
 }
 

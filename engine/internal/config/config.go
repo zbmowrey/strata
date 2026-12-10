@@ -48,6 +48,11 @@ type Dupes struct {
 	// are duplicate candidates (stored vectors, docs/embeddings.md). 0 turns
 	// the dense signal off; the lexical rules always apply.
 	DenseThreshold float64 `toml:"dense_threshold"`
+	// DenseAdvisory is the embedding cosine at or above which `strata new
+	// shard` and `strata file --new` list a stored shard as related: the
+	// nearest few are printed for the writer to check and never block the
+	// create (know R-53). 0 turns the list off.
+	DenseAdvisory float64 `toml:"dense_advisory"`
 	// MaxDenseTasks caps the dense-only merge-duplicates tasks in one garden
 	// plan (highest cosine first).
 	MaxDenseTasks int `toml:"max_dense_tasks"`
@@ -348,8 +353,8 @@ func Default() Config {
 			MaxOpenPRs: 1, LaunchPerDay: 1, DebtInboxDays: 3, DebtTasks: 10, DebtDays: 7,
 			Scriptify: Scriptify{MinRepeats: 10, MinSessions: 3, MinDays: 3, MinLength: 20, MaxTasks: 5, Skip: DefaultScriptifySkip()},
 		},
-		Dupes:     Dupes{DenseThreshold: 0.88, MaxDenseTasks: 10},
-		Telemetry: Telemetry{Enabled: true, Retention: Days(180), StoreQueries: true},
+		Dupes:     Dupes{DenseThreshold: 0.88, DenseAdvisory: 0.75, MaxDenseTasks: 10},
+		Telemetry: Telemetry{Enabled: true, Retention: Days(30), StoreQueries: true},
 	}
 }
 
@@ -476,6 +481,11 @@ func (d *Dupes) validate() []error {
 	var errs []error
 	if t := d.DenseThreshold; t != 0 && (t < 0.5 || t > 1) {
 		errs = append(errs, fmt.Errorf("dupes.dense_threshold must be 0 (off) or between 0.5 and 1, got %g", t))
+	}
+	if a := d.DenseAdvisory; a != 0 && (a < 0.5 || a > 1) {
+		errs = append(errs, fmt.Errorf("dupes.dense_advisory must be 0 (off) or between 0.5 and 1, got %g", a))
+	} else if a > d.DenseThreshold && d.DenseThreshold > 0 {
+		errs = append(errs, fmt.Errorf("dupes.dense_advisory (%g) must not exceed dupes.dense_threshold (%g)", a, d.DenseThreshold))
 	}
 	if d.MaxDenseTasks < 0 {
 		errs = append(errs, fmt.Errorf("dupes.max_dense_tasks must be >= 0, got %d", d.MaxDenseTasks))

@@ -483,6 +483,11 @@ func (a *app) searchFooter(res *search.Result) error {
 	if len(res.Hits) == 0 {
 		parts = append(parts, "no results")
 	}
+	if res.QID != "" {
+		// The query id, last on the footer: a few tokens that let a later
+		// show (and anyone reading the telemetry) name this search.
+		parts = append(parts, "q:"+res.QID)
+	}
 	if len(parts) > 0 {
 		if err := a.printf("%s\n", strings.Join(parts, " · ")); err != nil {
 			return err

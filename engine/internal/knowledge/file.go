@@ -43,7 +43,7 @@ type FileResult struct {
 	Shard      string      `json:"shard,omitempty"`
 	Written    []string    `json:"written"`
 	Removed    []string    `json:"removed"`
-	Candidates []Candidate `json:"candidates,omitempty"` // likely duplicates a --force create went past
+	Candidates []Candidate `json:"candidates,omitempty"` // likely duplicates a --force create went past, then the related shards a create listed ("related": true)
 }
 
 // inboxItem is a parsed inbox file.

@@ -6,6 +6,49 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.1.31] - 2026-12-10
+
+### Added
+
+- **Usage logs that can be joined (know roadmap R-52).** Every search event carries a query id
+  (`qid`, 5 characters) and every listed id (`top_ids` stays the first 5; `more_ids` holds ranks 6
+  to 50). The listing prints the id last on its footer line (`q:<qid>`; JSON: `qid`). `strata show`
+  joins each shown id to a search by itself and records `from: [{id, qid, rank, how}]` on the show
+  event: the search named by the new `--q <qid>` flag or `STRATA_QID` when given, otherwise the
+  latest search of the same session in the last 24 hours that listed the id. The caller passes
+  nothing. The session's listings are cached in `.strata/telemetry/join/` (one small file per
+  session, removed by `prune` after 24 idle hours), so `show` does not scan the day's events.
+- **`strata telemetry trail [<session>]`**: one session's searches in time order with the shows
+  joined to each (id and rank), then the shows no search listed. `telemetry stats` adds shown ids,
+  joined shows, the median rank and the days already rolled up.
+- **`strata telemetry prune --dry-run`** and **`strata telemetry split [--dry-run]`** (rewrite the
+  old monthly files as daily files; optional).
+- **Related shards at create time (`[dupes] dense_advisory`, default 0.75).** `strata new shard` and
+  `strata file --new` print, on stderr, up to 5 stored shards whose embedding cosine to the new text
+  is at or above the floor and below the refusal threshold: `strata: related: <id>  <path>
+  embedding cosine 0.84  <title>`, then one hint line. They never block, ignore the negation
+  exclusion, skip `--distinct-from` ids, and appear in `file --format json` under `candidates` with
+  `"related": true`. `dense_advisory = 0` restores the previous output; without the model or stored
+  vectors nothing is printed. Measured in know R-53: the refusal at 0.88 catches few paraphrased
+  restatements (the stored vector covers a shard's first 256 tokens, and the negation exclusion drops
+  a third of pairs), while a reader shown the related list picks out the original.
+
+### Changed
+
+- **Telemetry is one file per UTC day** (`.strata/telemetry/YYYY-MM-DD.jsonl`), not one per month.
+  Readers take daily and monthly files together; nothing is migrated on upgrade.
+- **Retention default is 30 days (was 180), and expired days are kept as counts.** Whole days
+  expire. Before its raw events are deleted a day is counted into
+  `.strata/telemetry/rollup/YYYY-MM.json`: events per name, sessions, searches, zero-result
+  searches, shown and joined ids, per-document shown and surfaced counts and per-script run
+  counts; never query text, filters, session ids or other free text. The gardener's cold-shard
+  (180 days) and idle-script (90 days) analyses read these counts, so their windows are unchanged.
+  Reader flags (`strata flag`) stay in the raw log for their 90 days whatever the retention. The
+  analyses that need query text, command hashes or sessions (gaps, bench growth, scriptify,
+  co-access) now see 30 days. Set `[telemetry] retention = "180d"` to keep the old window. The
+  first `strata telemetry prune` or garden run after the upgrade rolls up and deletes everything
+  older than 30 days; `strata telemetry prune --dry-run` lists it first.
+
 ## [0.1.30] - 2026-12-10
 
 ### Added

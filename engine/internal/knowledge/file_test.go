@@ -111,7 +111,7 @@ func TestFileDeferAndDrop(t *testing.T) {
 	if err != nil || res.Removed[0] != fileItem || itemExists(dir) {
 		t.Fatal(err, res)
 	}
-	tel := read(t, dir, ".strata/telemetry/2026-11.jsonl")
+	tel := read(t, dir, ".strata/telemetry/2026-11-07.jsonl")
 	for _, want := range []string{`"event":"file"`, `"outcome":"defer"`, `"outcome":"drop"`, `"reason":"already in the partner docs"`, `"type":"gotcha"`} {
 		if !strings.Contains(tel, want) {
 			t.Errorf("telemetry lacks %s:\n%s", want, tel)

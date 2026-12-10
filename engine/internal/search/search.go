@@ -113,6 +113,9 @@ type Result struct {
 	MS          int64    `json:"ms"`
 	Stale       int      `json:"stale"`
 	Also        []string `json:"also,omitempty"` // the extra wordings merged in (--also)
+	// QID is the query id the telemetry event of this search carries; a
+	// later show is joined to the search by it. "" with telemetry off.
+	QID string `json:"qid,omitempty"`
 	// ActiveScopes are the search scopes the request activated; DemotedScopes
 	// are inactive scopes that lost a top-3 place and have no hit listed.
 	ActiveScopes  []string       `json:"active_scopes,omitempty"`

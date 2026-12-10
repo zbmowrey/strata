@@ -228,7 +228,7 @@ topics = ["shelf"]
 func TestParseDupesAndScriptify(t *testing.T) {
 	t.Parallel()
 	d := Default()
-	if d.Dupes.DenseThreshold != 0.88 || d.Dupes.MaxDenseTasks != 10 {
+	if d.Dupes.DenseThreshold != 0.88 || d.Dupes.DenseAdvisory != 0.75 || d.Dupes.MaxDenseTasks != 10 {
 		t.Fatalf("dupes defaults: %+v", d.Dupes)
 	}
 	s := d.Garden.Scriptify
@@ -267,6 +267,8 @@ skip = ["cd", "kubectl"]
 	for raw, want := range map[string]string{
 		"[dupes]\ndense_threshold = 0.3\n":       "dupes.dense_threshold must be 0 (off) or between 0.5 and 1",
 		"[dupes]\ndense_threshold = 1.2\n":       "dupes.dense_threshold must be 0 (off) or between 0.5 and 1",
+		"[dupes]\ndense_advisory = 0.3\n":        "dupes.dense_advisory must be 0 (off) or between 0.5 and 1",
+		"[dupes]\ndense_advisory = 0.9\n":        "dupes.dense_advisory (0.9) must not exceed dupes.dense_threshold (0.88)",
 		"[dupes]\nmax_dense_tasks = -1\n":        "dupes.max_dense_tasks must be >= 0",
 		"[garden.scriptify]\nmin_repeats = 0\n":  "garden.scriptify.min_repeats must be >= 1",
 		"[garden.scriptify]\nmin_sessions = 0\n": "garden.scriptify.min_sessions must be >= 1",

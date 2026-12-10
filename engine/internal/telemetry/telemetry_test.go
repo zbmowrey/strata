@@ -30,7 +30,7 @@ func TestEmit(t *testing.T) {
 	if err := w.WithSession("s-hook").Emit("hook", nil); err != nil {
 		t.Fatal(err)
 	}
-	f, err := os.Open(filepath.Join(dir, ".strata", "telemetry", "2026-11.jsonl"))
+	f, err := os.Open(filepath.Join(dir, ".strata", "telemetry", "2026-11-07.jsonl"))
 	if err != nil {
 		t.Fatal(err)
 	}

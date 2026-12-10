@@ -68,7 +68,9 @@ Fill every <!-- fill: … --> marker and link the shard from a related one befor
 A likely duplicate (title Dice ≥ 0.8, an alias collision, body MinHash ≥ 0.6, or, with the
 embedding model installed and indexed, embedding cosine ≥ [dupes] dense_threshold) is listed
 on stderr and blocks the create: extend that shard instead, or pass --distinct-from <id>
-after review (recorded as distinct_from), or --force.`,
+after review (recorded as distinct_from), or --force. Below that threshold the nearest
+shards at embedding cosine ≥ [dupes] dense_advisory are listed as "related:" to check;
+they do not block.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			inst, err := a.instance()
@@ -107,15 +109,27 @@ func shardFlags(cmd *cobra.Command, in *knowledge.NewShardInput) {
 	f.BoolVar(&in.Force, "force", false, "create despite likely duplicates")
 }
 
+// relatedHint follows the related shards a create lists.
+const relatedHint = "check the related shards: if one already states this, merge it there (strata file <item> --into <id>, or edit that shard) and keep one copy"
+
 // reportCandidates lists likely duplicates on stderr: the reason a create
-// was blocked, or (created with --force) a warning.
+// was blocked, or (created with --force) a warning. Related shards
+// (`[dupes] dense_advisory`) follow with one hint; they never block.
 func (a *app) reportCandidates(cands []knowledge.Candidate, created bool) {
+	related := false
 	for _, c := range cands {
-		if created {
+		switch {
+		case c.Related:
+			related = true
+			_, _ = fmt.Fprintf(a.io.Err, "strata: related: %s  %s\n", c.Describe(), render.OneLine(c.Title))
+		case created:
 			a.warnf("likely duplicate: %s", c.Describe())
-			continue
+		default:
+			_, _ = fmt.Fprintf(a.io.Err, "strata: likely duplicate: %s\n", c.Describe())
 		}
-		_, _ = fmt.Fprintf(a.io.Err, "strata: likely duplicate: %s\n", c.Describe())
+	}
+	if related {
+		_, _ = fmt.Fprintf(a.io.Err, "strata: %s\n", relatedHint)
 	}
 }
 
@@ -130,6 +144,9 @@ func (a *app) addNearest(ctx context.Context, inst *config.Instance, text string
 		return related
 	}
 	defer dense.close()
+	if dense.threshold <= 0 {
+		return related // dense_threshold = 0 keeps capture's list lexical, as before dense_advisory
+	}
 	near := dense.nearest(text)
 	listed := map[string]int{}
 	for i, r := range related {

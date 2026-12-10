@@ -100,7 +100,7 @@ All paths are configurable in `.strata/config.toml`; these are defaults.
     ├── evals/protocol/*.yaml     # protocol eval scenarios (committed)
     ├── synonyms.txt              # query expansion (committed)
     ├── index.db  index.db-wal    # GENERATED (gitignored)
-    ├── telemetry/*.jsonl         # local only (gitignored)
+    ├── telemetry/YYYY-MM-DD.jsonl  # local only (gitignored); rollup/YYYY-MM.json = counts of expired days
     ├── session/<session_id>.json # hook session state (gitignored)
     ├── garden/plan.json  garden.lock   # gitignored
     └── bin/                      # compiled script cache (gitignored)
@@ -166,12 +166,18 @@ Measured on the synthetic corpus from `engine/tools/corpusgen` (10,000 shards av
 
 ## 8. Telemetry
 
-Local, append-only JSONL under `.strata/telemetry/YYYY-MM.jsonl`; gitignored; retention configurable (default 180 days, pruned by the gardener). Never transmitted anywhere. Each event: `{ts, v, session, event, ...fields}`.
+Local, append-only JSONL, one file per UTC day: `.strata/telemetry/YYYY-MM-DD.jsonl`; gitignored. Never transmitted anywhere. Each event: `{ts, v, session, event, ...fields}`. Files named `YYYY-MM.jsonl` are the monthly files engines before 0.1.31 wrote; every reader takes both, and `strata telemetry split` rewrites them as daily files (optional).
+
+**Retention.** `[telemetry] retention` (default 30 days: these are Strata's own logs, and the analyses that need longer read counts), applied by the gardener and `strata telemetry prune`. Whole UTC days expire: a day is past the window when it ended before the start of the day of now minus the retention. An expired day is first counted into `.strata/telemetry/rollup/YYYY-MM.json` and then its raw events are deleted (a daily file whole; a monthly file loses the expired lines). A rollup day holds counts only: events per name, sessions, searches, zero-result searches, shown ids, shown ids joined to a search, per-document shown and surfaced counts, and per-script run counts. It never holds query text, filters, session ids or any other free text. The gardener's cold-shard window (`cold_after`, 180 days) and idle-script window (90 days) read the rollups, so they are longer than the retention. The analyses that need query text, command hashes or sessions (gaps, bench growth, scriptify, co-access) see the raw events only, so at most the retention.
+
+**Flags outlive the retention.** A `flag` event is a reader's report waiting for the gardener ([07](07-gardener.md) §2, `review-flag`), not a usage record. A flag younger than 90 days stays in the raw log whatever the retention: an expired day that has some is rewritten to hold only its flag lines, and the file goes when the last of them is 90 days old. The day's rollup counts them once, with the day's other events.
+
+**Joining a show to its search.** Every search event carries a query id (`qid`: 5 characters, derived from the time and the query), printed last on the listing's footer line as `q:<qid>` (JSON: `qid`; nothing with telemetry off). `strata show` joins each shown id to a search itself and records it in `from`: the search named by `--q <qid>` or `STRATA_QID` when one is given, otherwise the latest search of the same session in the last 24 hours that listed the id. So the caller passes nothing. To keep `show` fast the session's listings are also appended to a small cache file per session, `.strata/telemetry/join/<hash of the session id>.jsonl` (`show` reads its last 256 KB, several hundred searches; `prune` removes files idle for 24 hours); the daily event files stay the record. With no session id only an explicit query id is used. `strata telemetry trail [<session>]` prints one session's searches with the shows joined to each.
 
 | Event | Fields | Consumer |
 |---|---|---|
-| `search` | query, filters, n_results, top_ids[≤5], zero (bool), ms | gaps list, bench growth, hit counts |
-| `show` | ids, missing, bytes | hit counts, cold-shard detection |
+| `search` | qid, query, filters, n_results, top_ids[≤5], more_ids (listed ids at ranks 6 to 50), zero (bool), ms | gaps list, bench growth, hit counts, the show join |
+| `show` | ids, missing, bytes, from[{id, qid, rank, how: flag\|env\|session}] (joined ids only) | hit counts, cold-shard detection, usage analysis |
 | `script_run` | id, exit, ms, side_effect | usage, flaky-script detection |
 | `gate` | gate, stage, files_n, result, rules[{id,count}] | recurring-failure promotion |
 | `hook` | hook (the hook event, e.g. `post-edit`; `event` is the envelope key), ms, outcome | performance, protocol evals |
