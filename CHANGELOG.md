@@ -6,7 +6,16 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.1.32] - 2026-12-10
+
 ### Fixed
+
+- **`--no-refresh` no longer empties an index of another schema version (know lab L-082).** A
+  version mismatch rebuilds the index, but with `--no-refresh` nothing filled the new one: the
+  command deleted the old index, exited 0 and printed `no results`. It now leaves the index alone
+  and exits 1 with `index schema version mismatch: the index has schema version 2, this strata
+  reads 3`, and a hint to run once without `--no-refresh`. The default path is unchanged (rebuild,
+  then answer).
 
 - **A headless garden pass can run its own recipes (know lab L-085).** `strata garden launch` now
   allows the gardener `strata archive`, `strata supersede`, `strata hubs` and `strata sources stamp`,

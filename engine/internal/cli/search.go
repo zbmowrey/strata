@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/zbmowrey/strata/engine/internal/config"
 	"github.com/zbmowrey/strata/engine/internal/fail"
+	"github.com/zbmowrey/strata/engine/internal/index"
 	"github.com/zbmowrey/strata/engine/internal/render"
 	"github.com/zbmowrey/strata/engine/internal/search"
 )
@@ -262,7 +264,10 @@ func (a *app) execSearch(ctx context.Context, raw string, q search.Query, alsos 
 func (a *app) searchRunner(ctx context.Context, inst *config.Instance, scope string) (func(search.Request) (*search.Result, error), func(), error) {
 	_, ix, err := a.openIndex(ctx)
 	if err != nil {
-		if fail.CodeOf(err) == fail.Locked {
+		// A lock is retryable, and an index of another schema version must
+		// stop the search: a full scan ranks differently, and a caller that
+		// passed --no-refresh is measuring the index.
+		if fail.CodeOf(err) == fail.Locked || errors.Is(err, index.ErrSchemaMismatch) {
 			return nil, nil, err
 		}
 		a.warnf("index unavailable (%v); falling back to a full scan without BM25 statistics", err)
