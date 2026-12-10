@@ -46,7 +46,7 @@ rewrites) and `limit` (5 is enough for one focused question); `strata_show` take
 `id#section` ids and `budget`. A hit line marks state: `(superseded)`, `(deprecated)`,
 `(archived)`, `(expired <date>)`, `[proposed]`, `⚠ stale`, `⚠ drifted`. Prefer current hits.
 
-**Departures.** `[departed: <a>, <b> +N]` on a hit, or a
+**Departures.** A `↳ departed by: <a>, <b> +N` line under a hit, or a
 `## Departures (derived: shards that break this on purpose)` section at the end of a shown
 shard (`departures: N (…)` with `--meta`/`--brief`), means those specific shards break this
 general one on purpose (`departs_from` in their frontmatter: a repo contract, a legacy

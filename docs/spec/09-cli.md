@@ -38,7 +38,7 @@ Binary: `strata`. All commands run from anywhere inside an instance (repo root d
 | `context` | `strata context <path>… [--limit N]` |
 | `map` | `strata map [domain] [--depth 1-3]` |
 
-A search hit that other shards break on purpose (`departs_from`, [02](02-knowledge.md) §2.4) carries `[departed: <src1>, <src2> +N]` after its other markers (`json`: `"departures": ["<src>", …]`). `show` of such a document appends `## Departures (derived: shards that break this on purpose)` after the body, one `- <src> (<reason>): <what>` line per departing shard; `--meta`/`--brief` print one `departures: N (<ids>)` line instead, an `id#section` show and `--body` nothing (`json`: `"departures": [{"id","reason","what"}]`). Ranking is unaffected ([03](03-search.md) §6.1, §6.2).
+A search hit that other shards break on purpose (`departs_from`, [02](02-knowledge.md) §2.4) gets a continuation line directly under its unchanged hit line, `  ↳ departed by: <src1>, <src2> +N`, never truncated (`json`: `"departures": ["<src>", …]`). `show` of such a document appends `## Departures (derived: shards that break this on purpose)` after the body, one `- <src> (<reason>): <what>` line per departing shard; `--meta`/`--brief` print one `departures: N (<ids>)` line instead, an `id#section` show and `--body` nothing (`json`: `"departures": [{"id","reason","what"}]`). Ranking is unaffected ([03](03-search.md) §6.1, §6.2).
 
 ### Knowledge
 | Command | Synopsis |

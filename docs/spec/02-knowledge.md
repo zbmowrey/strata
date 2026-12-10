@@ -81,7 +81,7 @@ stored** in the general shard's file: markdown is the source of truth and everyt
 regenerable (D-007), so a departure lives in one place, is added or removed with one edit, and the
 general shard does not have to change (or be re-verified) when an exception appears. The index keeps
 the edges in a `departures` table ([03](03-search.md) §3), and `search` and `show` present them
-with the general shard: a `[departed: …]` marker on its hit line and a derived
+with the general shard: a `↳ departed by: …` line under its search hit and a derived
 `## Departures (derived: shards that break this on purpose)` section after its body
 ([03](03-search.md) §6.1, §6.2). Only live public shards count as sources (not archived, superseded,
 deprecated or private). The `what` text and the reasons never enter BM25, the embedding text or any

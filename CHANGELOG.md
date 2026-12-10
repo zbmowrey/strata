@@ -15,13 +15,14 @@ Claude Code plugin are versioned together.
   characters, naming the part that does not hold), written only on the specific shard. The inverse
   is derived from the index, never stored (D-007): `strata show` of the general shard appends
   `## Departures (derived: shards that break this on purpose)` after the body (`--meta`/`--brief`:
-  one `departures: N (…)` line; `id#section` and `--body`: nothing), a search hit carries
-  `[departed: a, b +N]` after its other markers, and both JSON outputs carry `departures`. Only
+  one `departures: N (…)` line; `id#section` and `--body`: nothing), a search hit gets a
+  continuation line `  ↳ departed by: a, b +N` under its unchanged hit line (never truncated),
+  and both JSON outputs carry `departures`. Only
   live public shards count as sources. Lint errors: `departs/shape`, `departs/unknown-target`,
   `departs/reason` (vocabulary from the new `[knowledge] departure_reasons`; empty accepts any
   reason), `departs/what`, `departs/self`. The relation never reaches BM25, the embedding text
   or any ranking feature; a test proves rankings and scores are identical with and without it,
-  lexical and fused. The plugin's `strata_search` hit line shows the marker too.
+  lexical and fused. The plugin's `strata_search` hit lines get the same continuation line.
 - **Dotted `meta.` filters.** `meta.departs_from.<id>.reason:contract` reaches into a mapping;
   a dotted key was rejected as a search term before.
 

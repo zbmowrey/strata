@@ -83,9 +83,17 @@ func TestShowDepartures(t *testing.T) {
 func TestSearchDepartedMarker(t *testing.T) {
 	t.Parallel()
 	dir := departedInstance(t)
+	// The hit line is unchanged; the departing ids go on a continuation line
+	// right under it, never truncated, even on a narrow terminal.
 	out, _, code := run(t, "--root", dir, "search", "rollback procedure", "--limit", "3")
-	if code != 0 || !strings.Contains(out, "[departed: deploy-flow, migration-rollback +1] Roll back a bad release") {
+	lines := strings.Split(out, "\n")
+	if code != 0 || len(lines) < 2 || !strings.HasPrefix(lines[0], "rollback-procedure ") || strings.Contains(lines[0], "departed") ||
+		lines[1] != "  ↳ departed by: deploy-flow, migration-rollback +1" || strings.Count(out, "departed by") != 1 {
 		t.Fatalf("line: code=%d\n%s", code, out)
+	}
+	out, _, _ = run(t, "--root", dir, "--format", "md", "search", "rollback procedure", "--limit", "1")
+	if !strings.Contains(out, "Roll back a bad release") || !strings.Contains(out, "\n  ↳ departed by: deploy-flow, migration-rollback +1\n") {
+		t.Fatalf("md: %s", out)
 	}
 	out, _, code = run(t, "--root", dir, "--format", "json", "search", "rollback procedure", "--limit", "3")
 	var res struct {
