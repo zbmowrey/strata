@@ -6,6 +6,18 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+### Added
+
+- **`strata flag <id> unclear|contradicts|stale "<why>"`.** A reader's one-line report on a document
+  it could not fix on the spot. Nothing is blocked and no human is asked (that is
+  `strata questions ask`): the flag is a local telemetry event, and the gardener plans a
+  `review-flag` task (validation, low risk) for each document with open flags in the last 90 days,
+  carrying the kinds, the latest three reasons and the session count.
+  `strata flag <id> resolved "<what was done>"` closes them; a later flag reopens the document.
+  The CLAUDE.md block names the command and it is on the generated allowlist. Measured in know
+  (L-025): given one neutral line about the command, blind readers flagged 81 of 87 planted
+  defective notes they retrieved (93%) and none of 256 clean ones.
+
 ## [0.1.28] - 2026-12-08
 
 ### Added

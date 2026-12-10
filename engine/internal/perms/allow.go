@@ -24,7 +24,7 @@ var Always = []string{
 	"Bash(strata search:*)", "Bash(strata show:*)", "Bash(strata context:*)", "Bash(strata related:*)",
 	"Bash(strata map:*)", "Bash(strata capture:*)", "Bash(strata check:*)", "Bash(strata lint:*)",
 	"Bash(strata resume:*)", "Bash(strata project:*)", "Bash(strata questions list:*)",
-	"Bash(strata file:*)", "Bash(strata new shard:*)",
+	"Bash(strata file:*)", "Bash(strata new shard:*)", "Bash(strata flag:*)",
 }
 
 // Allowlist computes the entries Strata wants allowed.

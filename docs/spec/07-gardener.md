@@ -47,6 +47,7 @@ Sessions the gardener starts set `STRATA_GARDEN=1`; the `pre-edit` hook then ref
 | `archive-superseded` | retirement | `status: superseded` with `updated` more than `[garden] superseded_grace_days` (default 30) ago | low; user-stated too (D-037) |
 | `aging-draft` | retirement | `status: draft` with `updated` more than `[garden] aging_days` (default 90) ago | → question |
 | `aging-deprecated` | retirement | `status: deprecated` with `updated` more than `aging_days` ago | → question |
+| `review-flag` | validation | a document readers reported with `strata flag <id> unclear\|contradicts\|stale "<why>"` in the last 90 days and nobody has closed with `strata flag <id> resolved "<what was done>"` (a later flag reopens it; a missing or archived document plans nothing). Flags are local telemetry events (`flag`: `id`, `kind`, `why` ≤ 300 chars), so they need `[telemetry] enabled`. Evidence `{path, flags, sessions, kinds, reasons (latest 3), last}`; ranked by flag count | low |
 | `fill-gap` | patterns | zero-result queries recurring ≥ 2× in 30 days | low |
 | `distill-project` | housekeeping | project done (not archived) whose project.md `shards:` list is empty or has an entry that resolves to no shard (by id or alias, either tier; evidence `unresolved_shards`); a non-empty list that resolves in full means the session distilled at close ([14](14-write-time-knowledge.md) §7) and plans nothing. Also `_adhoc` log entries > 30 days old | low |
 | `promote` | patterns | see §4 | varies |

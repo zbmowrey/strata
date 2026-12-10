@@ -111,7 +111,12 @@ func seeded(t *testing.T) *config.Instance {
 	nov = append(nov,
 		ev("2026-10-20", "s4", "search", `"query":"helm rollback","zero":true,"top_ids":[]`),
 		ev("2026-10-21", "s5", "search", `"query":"helm rollback","zero":true,"top_ids":[]`),
-		ev("2026-11-04", "s6", "search", `"query":"helm rollback","zero":false,"top_ids":["helm-values-layering"]`))
+		ev("2026-11-04", "s6", "search", `"query":"helm rollback","zero":false,"top_ids":["helm-values-layering"]`),
+		// review-flag: two readers flag one shard; another shard's flag was resolved since.
+		ev("2026-11-05", "s7", "flag", `"id":"jwt-clock-skew","kind":"unclear","why":"says both 30 s and 60 s of leeway"`),
+		ev("2026-11-06", "s8", "flag", `"id":"jwt-clock-skew","kind":"stale","why":"cites the library we replaced in March"`),
+		ev("2026-11-05", "s7", "flag", `"id":"helm-values-layering","kind":"contradicts","why":"order differs from the deploy runbook"`),
+		ev("2026-11-07", "s9", "flag", `"id":"helm-values-layering","kind":"resolved","why":"runbook corrected"`))
 	tel(t, root, "2026-11", nov...)
 	inst, err := config.Open(root, "")
 	if err != nil {
