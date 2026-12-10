@@ -60,7 +60,7 @@ CREATE TABLE departures (src INT, dst_id TEXT, reason TEXT, what TEXT);  -- depa
 CREATE INDEX departures_dst ON departures(dst_id);
 ```
 
-Schema version 2 added `vectors`, version 3 `departures`; as with every schema change, a version mismatch rebuilds the index.
+Schema version 2 added `vectors`, version 3 `departures`; as with every schema change, a version mismatch rebuilds the index. With `--no-refresh` nothing would fill the rebuilt index, so a mismatch is refused instead: exit 1 with both versions named, and the index left as it is.
 
 One table sits outside the versioned schema and is created on first use: `source_stat (path TEXT PRIMARY KEY, size INT, mtime_ns INT, hash TEXT)`, the cache behind the drift marker (§6.1). It holds the content hash of each cited file that a search or show had to read, with the size and mtime it was read at. Like the rest of the index it is disposable.
 
