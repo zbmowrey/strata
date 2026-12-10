@@ -56,6 +56,7 @@ func (a *app) emitSearch(inst *config.Instance, raw string, q search.Query, res 
 		}
 	}
 	_ = tel.Emit("search", fields)
+	_ = telemetry.RememberSearch(inst, tel.Session(), a.now(), res.QID, top, more)
 }
 
 // emitShow records a show event, joined to the search that listed each id:

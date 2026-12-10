@@ -43,6 +43,9 @@ func Cutoff(inst *config.Instance, now time.Time) (cutoff time.Time, ok bool) {
 // crash does not double count. With dry set nothing is written.
 func Prune(inst *config.Instance, now time.Time, dry bool) (PruneReport, error) {
 	rep := PruneReport{Deleted: []string{}, Rewritten: []string{}, Days: []string{}}
+	if !dry {
+		pruneJoin(inst.Root, now)
+	}
 	cutoff, ok := Cutoff(inst, now)
 	if !ok {
 		return rep, nil
@@ -53,18 +56,9 @@ func Prune(inst *config.Instance, now time.Time, dry bool) (PruneReport, error) 
 		return rep, err
 	}
 	agg := newRoller()
-	var plans []prunePlan
-	for _, f := range files {
-		if f.start.IsZero() || !f.start.Before(cutoff) {
-			continue
-		}
-		p, err := planPrune(f, cutoff, agg)
-		if err != nil {
-			return rep, err
-		}
-		if p.removed > 0 || p.kept == nil {
-			plans = append(plans, p)
-		}
+	plans, err := planAll(files, cutoff, agg)
+	if err != nil {
+		return rep, err
 	}
 	rep.Days = agg.days()
 	for _, p := range plans {
@@ -88,6 +82,24 @@ func Prune(inst *config.Instance, now time.Time, dry bool) (PruneReport, error) 
 		}
 	}
 	return rep, nil
+}
+
+// planAll plans every file that starts before the cutoff.
+func planAll(files []logFile, cutoff time.Time, agg *roller) ([]prunePlan, error) {
+	var plans []prunePlan
+	for _, f := range files {
+		if f.start.IsZero() || !f.start.Before(cutoff) {
+			continue
+		}
+		p, err := planPrune(f, cutoff, agg)
+		if err != nil {
+			return nil, err
+		}
+		if p.removed > 0 || p.kept == nil {
+			plans = append(plans, p)
+		}
+	}
+	return plans, nil
 }
 
 // prunePlan is what happens to one file: kept nil deletes it, otherwise it

@@ -2,6 +2,7 @@ package telemetry
 
 import (
 	"fmt"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -37,6 +38,9 @@ func TestJoin(t *testing.T) {
 		if err := New(inst, now).WithSession(session).Emit("search", map[string]any{"qid": qid, "top_ids": top, "more_ids": more, "query": "q " + qid}); err != nil {
 			t.Fatal(err)
 		}
+		if err := RememberSearch(inst, session, clock, qid, top, more); err != nil {
+			t.Fatal(err)
+		}
 		clock = clock.Add(time.Minute)
 	}
 	search("s1", "q1aaa", "a", "b", "c")
@@ -61,9 +65,26 @@ func TestJoin(t *testing.T) {
 			t.Errorf("%s: got %s, want %s", c.name, c.got, c.want)
 		}
 	}
+	// The session files are a cache: Prune drops the idle ones, keeps the fresh.
+	files := func() int {
+		got, _ := filepath.Glob(filepath.Join(root, filepath.FromSlash(JoinDir), "*.jsonl"))
+		return len(got)
+	}
+	if _, err := Prune(inst, time.Now(), true); err != nil || files() != 2 {
+		t.Fatalf("dry prune touched the session files: %v %d", err, files())
+	}
+	if _, err := Prune(inst, time.Now(), false); err != nil || files() != 2 {
+		t.Fatalf("prune removed fresh session files: %v %d", err, files())
+	}
 	// Older than the window: not joined.
 	if late := fmt.Sprint(Join(inst, "s1", []string{"a"}, "", "", clock.Add(25*time.Hour))); late != "[]" {
 		t.Errorf("past the window: %s", late)
+	}
+	if _, err := Prune(inst, time.Now().Add(25*time.Hour), false); err != nil || files() != 0 {
+		t.Fatalf("prune kept idle session files: %v %d", err, files())
+	}
+	if RememberSearch(inst, "", clock, "q9aaa", nil, nil) != nil || files() != 0 {
+		t.Fatal("a search without a session was remembered")
 	}
 	inst.Config.Telemetry.Enabled = false
 	if off := Join(inst, "s1", []string{"a"}, "", "", clock); len(off) != 0 {

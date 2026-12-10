@@ -23,7 +23,8 @@ Claude Code plugin are versioned together.
   joins each shown id to a search by itself and records `from: [{id, qid, rank, how}]` on the show
   event: the search named by the new `--q <qid>` flag or `STRATA_QID` when given, otherwise the
   latest search of the same session in the last 24 hours that listed the id. The caller passes
-  nothing.
+  nothing. The session's listings are cached in `.strata/telemetry/join/` (one small file per
+  session, removed by `prune` after 24 idle hours), so `show` does not scan the day's events.
 - **`strata telemetry trail [<session>]`**: one session's searches in time order with the shows
   joined to each (id and rank), then the shows no search listed. `telemetry stats` adds shown ids,
   joined shows, the median rank and the days already rolled up.

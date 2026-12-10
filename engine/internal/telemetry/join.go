@@ -2,7 +2,11 @@ package telemetry
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -56,56 +60,138 @@ func (s joinSearch) rank(id string) int {
 	return 0
 }
 
+// JoinDir holds one small file per session with the ids its recent searches
+// listed, relative to the instance root. It is a cache for Join: the daily
+// event files stay the record. Prune removes files idle for JoinWindow.
+const JoinDir = Dir + "/join"
+
+// joinTail is how much of a session's file Join reads: its latest searches
+// (several hundred), so a show stays fast however long the session is.
+const joinTail = 256 << 10
+
+func joinPath(root, session string) string {
+	sum := sha256.Sum256([]byte(session))
+	return filepath.Join(root, filepath.FromSlash(JoinDir), hex.EncodeToString(sum[:8])+".jsonl")
+}
+
+// RememberSearch notes what a search listed, for the shows that follow in
+// the same session. Nothing is kept without a session id (unrelated commands
+// would share one file) or with telemetry off.
+func RememberSearch(inst *config.Instance, session string, at time.Time, qid string, top, more []string) error {
+	if !inst.Config.Telemetry.Enabled || session == "" || qid == "" {
+		return nil
+	}
+	line, err := json.Marshal(joinSearch{TS: at.UTC().Format(time.RFC3339Nano), QID: qid, Session: session, TopIDs: top, MoreIDs: more})
+	if err != nil {
+		return fmt.Errorf("telemetry: %w", err)
+	}
+	path := joinPath(inst.Root, session)
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		return fmt.Errorf("telemetry: %w", err)
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600) //nolint:gosec // G304: engine-chosen path under .strata/
+	if err != nil {
+		return fmt.Errorf("telemetry: %w", err)
+	}
+	_, werr := f.Write(append(line, '\n'))
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr != nil {
+		return fmt.Errorf("telemetry: %w", werr)
+	}
+	return nil
+}
+
+// readTail returns the last limit bytes of a file, from the start of a line.
+func readTail(path string, limit int64) []byte {
+	f, err := os.Open(path) //nolint:gosec // G304: engine-chosen path under .strata/
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = f.Close() }()
+	if st, err := f.Stat(); err == nil && st.Size() > limit {
+		if _, err := f.Seek(-limit, io.SeekEnd); err != nil {
+			return nil
+		}
+		raw, _ := io.ReadAll(f)
+		if i := bytes.IndexByte(raw, '\n'); i >= 0 {
+			return raw[i+1:]
+		}
+		return nil
+	}
+	raw, _ := io.ReadAll(f)
+	return raw
+}
+
+// pruneJoin removes the session files no search has touched for JoinWindow.
+func pruneJoin(root string, now time.Time) {
+	paths, _ := filepath.Glob(filepath.Join(root, filepath.FromSlash(JoinDir), "*.jsonl"))
+	for _, p := range paths {
+		if st, err := os.Stat(p); err == nil && now.Sub(st.ModTime()) > JoinWindow {
+			_ = os.Remove(p)
+		}
+	}
+}
+
 // Join resolves each shown id to a search, so the caller passes nothing:
 // the search named by explicit (how says where it came from) when one is
 // given, otherwise the latest search of the same session within JoinWindow
 // that listed the id. Ids no search listed are left out. With an empty
-// session only an explicit id is used: unrelated commands share "". Only
-// daily files are read (searches older engines logged carry no id).
+// session only an explicit id is used: unrelated commands share "". The
+// session's searches come from its file under JoinDir; an explicit id that
+// is not there is looked up in the daily event files of the window.
 func Join(inst *config.Instance, session string, ids []string, explicit, how string, now time.Time) []From {
 	out := []From{}
 	if !inst.Config.Telemetry.Enabled || len(ids) == 0 || (explicit == "" && session == "") {
 		return out
 	}
 	now = now.UTC()
-	left := slices.Clone(ids)
+	var mine []byte
+	if session != "" {
+		mine = readTail(joinPath(inst.Root, session), joinTail)
+	}
+	if explicit == "" {
+		out, _ = joinIn(lines(mine), session, ids, "", "", now)
+		return ordered(out, ids)
+	}
+	out, done := joinIn(lines(mine), session, ids, explicit, how, now)
 	for _, day := range []time.Time{now, now.Add(-JoinWindow)} {
-		path := filepath.Join(inst.Root, filepath.FromSlash(Dir), day.Format(dayLayout)+".jsonl")
-		raw, err := os.ReadFile(path) //nolint:gosec // G304: engine-owned telemetry file
+		if done {
+			break
+		}
+		raw, err := os.ReadFile(filepath.Join(inst.Root, filepath.FromSlash(Dir), day.Format(dayLayout)+".jsonl")) //nolint:gosec // G304: engine-owned telemetry file
 		if err != nil {
 			continue
 		}
-		found, done := joinIn(raw, session, left, explicit, how, now.Add(-JoinWindow))
-		out = append(out, found...)
-		left = slices.DeleteFunc(left, func(id string) bool {
-			return slices.ContainsFunc(found, func(f From) bool { return f.ID == id })
-		})
-		if done || len(left) == 0 {
-			break
-		}
+		quoted, _ := json.Marshal(explicit)
+		out, done = joinIn(linesWith(raw, []byte(`"qid":`+string(quoted))), "", ids, explicit, how, now)
 	}
-	if explicit != "" && len(out) == 0 && session != "" {
+	if !done && session != "" {
 		// A stale STRATA_QID names no search of the last day: use the session.
 		return Join(inst, session, ids, "", "", now)
 	}
+	return ordered(out, ids)
+}
+
+func ordered(out []From, ids []string) []From {
 	slices.SortStableFunc(out, func(a, b From) int { return slices.Index(ids, a.ID) - slices.Index(ids, b.ID) })
 	return out
 }
 
-// joinIn walks one day's lines newest first. done reports that the explicit
-// search was found, so no older file can add anything.
-func joinIn(raw []byte, session string, ids []string, explicit, how string, oldest time.Time) (found []From, done bool) {
-	needle, _ := json.Marshal(session)
-	if explicit != "" {
-		needle, _ = json.Marshal(explicit)
-	}
+// joinIn reads search lines newest first. With explicit set it wants that
+// one search (done: found, nothing else can add anything); otherwise the
+// latest search of session inside the window, per id.
+func joinIn(searches [][]byte, session string, ids []string, explicit, how string, now time.Time) (found []From, done bool) {
+	found = []From{}
 	left := slices.Clone(ids)
-	for end := len(raw); end > 0 && len(left) > 0; {
-		start := bytes.LastIndexByte(raw[:max(end-1, 0)], '\n') + 1
-		s, ok := parseJoinSearch(raw[start:end], needle)
-		end = start
+	for i := len(searches) - 1; i >= 0 && len(left) > 0; i-- {
+		var s joinSearch
+		if json.Unmarshal(searches[i], &s) != nil || s.QID == "" {
+			continue
+		}
+		at, _ := time.Parse(time.RFC3339Nano, s.TS)
 		switch {
-		case !ok:
 		case explicit != "":
 			if s.QID != explicit {
 				continue
@@ -114,7 +200,7 @@ func joinIn(raw []byte, session string, ids []string, explicit, how string, olde
 				found = append(found, From{ID: id, QID: s.QID, How: how, Rank: s.rank(id)})
 			}
 			return found, true
-		case s.Session == session && !s.at().Before(oldest):
+		case s.Session == session && !at.Before(now.Add(-JoinWindow)) && !at.After(now):
 			left = slices.DeleteFunc(left, func(id string) bool {
 				r := s.rank(id)
 				if r > 0 {
@@ -127,23 +213,22 @@ func joinIn(raw []byte, session string, ids []string, explicit, how string, olde
 	return found, false
 }
 
-var searchMark = []byte(`"event":"search"`)
-
-// parseJoinSearch decodes a line when it is a search event with a query id
-// that mentions needle (cheap byte checks first: most lines are neither).
-func parseJoinSearch(line, needle []byte) (joinSearch, bool) {
-	var s joinSearch
-	if !bytes.Contains(line, searchMark) || !bytes.Contains(line, needle) {
-		return s, false
+// linesWith returns the lines of raw that contain needle, in file order.
+func linesWith(raw, needle []byte) [][]byte {
+	var out [][]byte
+	for off := 0; off < len(raw); {
+		i := bytes.Index(raw[off:], needle)
+		if i < 0 {
+			break
+		}
+		pos := off + i
+		start := bytes.LastIndexByte(raw[:pos], '\n') + 1
+		end := len(raw)
+		if j := bytes.IndexByte(raw[pos:], '\n'); j >= 0 {
+			end = pos + j
+		}
+		out = append(out, raw[start:end])
+		off = end + 1
 	}
-	if json.Unmarshal(line, &s) != nil || s.QID == "" {
-		return s, false
-	}
-	return s, true
-}
-
-// at is the search's time (zero when unreadable, which is before any window).
-func (s joinSearch) at() time.Time {
-	t, _ := time.Parse(time.RFC3339Nano, s.TS)
-	return t
+	return out
 }
