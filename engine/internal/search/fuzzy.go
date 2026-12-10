@@ -166,13 +166,19 @@ func (s *Searcher) fuzzy(ctx context.Context, q Query, w *where, cands map[int64
 	tokens := fuzzyTokens(q)
 	sel, ranked := tokens, false
 	if s.cfg.FuzzyRanked {
-		if miss := s.missingWords(ctx, tokens); len(miss) > 0 {
-			// Select and score on the misspelled words only; the words that
-			// are spelled right already match lexically. Averaging them in
-			// let a wrong name that shares a title word outrank the right
-			// one (know R-26 T1: typo-name recall@1 0.37 -> 0.78 at 100k).
-			sel, tokens, ranked = miss, miss, true
+		miss := s.missingWords(ctx, tokens)
+		if len(miss) == 0 {
+			// A token can miss as a phrase while each of its words matches
+			// ("domain's"): nothing is misspelled. The unranked pass would
+			// read the first names in rowid order, so an edit, which moves a
+			// document to a new rowid, would change the results (know R-47).
+			return nil
 		}
+		// Select and score on the misspelled words only; the words that
+		// are spelled right already match lexically. Averaging them in
+		// let a wrong name that shares a title word outrank the right
+		// one (know R-26 T1: typo-name recall@1 0.37 -> 0.78 at 100k).
+		sel, tokens, ranked = miss, miss, true
 	}
 	// Known limit: a short word with two letters swapped can share no trigram
 	// with its target. An all-token fallback cost p95 31 -> 107 ms at 100k

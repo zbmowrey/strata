@@ -26,6 +26,15 @@ Claude Code plugin are versioned together.
 - **Dotted `meta.` filters.** `meta.departs_from.<id>.reason:contract` reaches into a mapping;
   a dotted key was rejected as a search term before.
 
+### Fixed
+
+- **`fuzzy_ranked` results no longer depend on edit history.** A query word that misses as a
+  phrase while each of its parts matches (`domain's`) sent the typo stage down the unranked path,
+  which reads the first 400 names in rowid order. Editing a shard re-inserts it at a new rowid, so
+  any frontmatter edit (found with `departs_from` on 25 know shards: 15 of 424 bench queries
+  reordered) could move it past that cut and drop it as a bm25=0 typo candidate. With
+  `fuzzy_ranked`, the typo stage now runs only for a misspelled word, as documented.
+
 ### Changed
 
 - **Index schema version 3** (the `departures` table): existing indexes rebuild once on first use.

@@ -112,6 +112,56 @@ func TestDeparturesDoNotChangeRanking(t *testing.T) {
 	}
 }
 
+// An edit re-inserts a document at a new rowid. With fuzzy_ranked, a query
+// token that misses as a phrase while its words match ("fixture's") used to
+// send the typo stage down the unranked path, which reads the first 400
+// names in rowid order: adding departs_from to a shard moved it past that
+// cut and out of the candidates as a bm25=0 fuzzy hit (know R-47 repro).
+// Rankings must not depend on the edit history.
+func TestDeparturesEditKeepsRanking(t *testing.T) {
+	t.Parallel()
+	dir := testutil.CopyFixture(t, "instance-basic")
+	testutil.WriteFile(t, dir, ".strata/config.toml", "[engine]\nmin_version = \"0.1.0\"\n[search]\nfuzzy_ranked = true\ndense = \"off\"\n")
+	for i := range 450 {
+		id := fmt.Sprintf("zz-filler-%03d", i)
+		testutil.WriteFile(t, dir, "knowledge/zz/filler/"+id+".md", "---\nid: "+id+"\ntitle: Tearful downtown fixings "+id+"\nsummary: s\ntype: fact\ntags: [zz]\nstatus: active\ntrust: inferred\ncreated: 2026-01-01\nupdated: 2026-01-01\n---\nunrelated words only\n")
+	}
+	inst, err := config.Open(dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dump := func() string {
+		t.Helper()
+		ix, _, err := index.Open(t.Context(), inst, index.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = ix.Close() }()
+		var b strings.Builder
+		for _, q := range []string{"fixture's teardown", "deploy's flow", "rollback's procedure"} {
+			parsed, err := Parse(q)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res, err := New(ix).Search(t.Context(), Request{Query: parsed, Raw: q, Limit: 40, Explain: true, Scope: Scope{Today: today}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, h := range res.Hits {
+				fmt.Fprintf(&b, "%s %v %+v\n", h.ID, h.raw, *h.Explain)
+			}
+		}
+		return b.String()
+	}
+	before := dump()
+	for rel, block := range departing {
+		addFrontmatter(t, filepath.Join(dir, "knowledge", rel), "departs_from:\n"+block)
+	}
+	if after := dump(); after != before {
+		t.Fatalf("an edit changed the ranking\n--- before\n%s\n--- after\n%s", before, after)
+	}
+}
+
 func TestDeparturesMarkHits(t *testing.T) {
 	t.Parallel()
 	s := departsIndex(t, true, false)
