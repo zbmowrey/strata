@@ -143,7 +143,7 @@ func staleCatalogs(inst *config.Instance, sr string, keep map[string][]byte) ([]
 		if !e.IsDir() || keep[rel] != nil {
 			continue
 		}
-		b, err := os.ReadFile(filepath.Join(inst.Root, filepath.FromSlash(rel))) //nolint:gosec // G304: catalog path inside the instance
+		b, err := os.ReadFile(filepath.Join(inst.Root, filepath.FromSlash(rel)))
 		if err == nil && bytes.HasPrefix(b, []byte(CatalogHeader)) {
 			out = append(out, rel)
 		}

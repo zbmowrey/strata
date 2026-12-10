@@ -178,7 +178,7 @@ func TestPluginCheck(t *testing.T) {
 	}
 }
 
-func TestDefaultPluginsFile(t *testing.T) { //nolint:paralleltest // t.Setenv cannot run in a parallel test
+func TestDefaultPluginsFile(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("CLAUDE_CONFIG_DIR", dir)
 	if got := DefaultPluginsFile(); got != filepath.Join(dir, "plugins", "installed_plugins.json") {

@@ -53,7 +53,7 @@ func loadState(root, session string) *State {
 // readState reads a session's state and reports whether it exists.
 func readState(root, session string) (*State, bool) {
 	s := &State{}
-	raw, err := os.ReadFile(statePath(root, session)) //nolint:gosec // G304: sanitized engine-owned path
+	raw, err := os.ReadFile(statePath(root, session))
 	if err != nil {
 		return s, false
 	}

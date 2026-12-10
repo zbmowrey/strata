@@ -124,7 +124,7 @@ func TestStopScopeAndHubs(t *testing.T) {
 	if !got.Scope.OwnKnown || !slices.Equal(got.Scope.Own, []string{"knowledge/testing/pytest/fresh-claim.md"}) {
 		t.Fatalf("scope %+v", got.Scope)
 	}
-	raw, err := os.ReadFile(hub) //nolint:gosec // G304: test fixture path
+	raw, err := os.ReadFile(hub)
 	if err != nil || !strings.Contains(string(raw), "[[fresh-claim]] — A fresh claim.") {
 		t.Fatalf("hub not regenerated: %v\n%s", err, raw)
 	}

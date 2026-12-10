@@ -95,7 +95,7 @@ func NewFingerprinter(root string) *Fingerprinter {
 func (fp *Fingerprinter) Of(f *finding.Finding) string {
 	lines, ok := fp.files[f.File]
 	if !ok {
-		raw, err := os.ReadFile(filepath.Join(fp.root, filepath.FromSlash(f.File))) //nolint:gosec // G304: finding paths are repo-relative
+		raw, err := os.ReadFile(filepath.Join(fp.root, filepath.FromSlash(f.File)))
 		if err == nil {
 			lines = strings.Split(string(raw), "\n")
 		}

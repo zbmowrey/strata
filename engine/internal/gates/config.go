@@ -134,7 +134,7 @@ func (c *Config) Get(id string) (*Gate, bool) {
 
 // Load reads gates.toml from the instance (a missing file is an empty config).
 func Load(inst *config.Instance) (*Config, error) {
-	raw, err := os.ReadFile(inst.Path(filepath.FromSlash(File))) //nolint:gosec // G304: the instance's own gate config
+	raw, err := os.ReadFile(inst.Path(filepath.FromSlash(File)))
 	if errors.Is(err, os.ErrNotExist) {
 		return &Config{}, nil
 	}

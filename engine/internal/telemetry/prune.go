@@ -137,7 +137,7 @@ type prunePlan struct {
 // again, so a held flag neither drops out of the counts nor re-rolls its day.
 func planPrune(f logFile, cutoff, hold time.Time, agg *roller) (prunePlan, error) {
 	p := prunePlan{file: f}
-	raw, err := os.ReadFile(f.path) //nolint:gosec // G304: engine-owned telemetry file
+	raw, err := os.ReadFile(f.path)
 	if err != nil {
 		return p, fmt.Errorf("telemetry: %w", err)
 	}
@@ -242,7 +242,7 @@ func Split(inst *config.Instance, dry bool) ([]SplitFile, error) {
 
 func splitMonth(root string, f logFile, dry bool) (SplitFile, error) {
 	sf := SplitFile{File: relPath(root, f.path), Days: []string{}}
-	raw, err := os.ReadFile(f.path) //nolint:gosec // G304: engine-owned telemetry file
+	raw, err := os.ReadFile(f.path)
 	if err != nil {
 		return sf, fmt.Errorf("telemetry: %w", err)
 	}

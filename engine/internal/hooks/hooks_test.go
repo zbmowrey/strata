@@ -156,7 +156,7 @@ func TestPreEditGuards(t *testing.T) {
 	}
 }
 
-func TestPreEditPrivateDuringGarden(t *testing.T) { //nolint:paralleltest // sets an environment variable
+func TestPreEditPrivateDuringGarden(t *testing.T) {
 	root := fixture(t)
 	t.Setenv(GardenEnv, "1")
 	stdin := `{"session_id":"g","cwd":"` + root + `","tool_input":{"file_path":"` + filepath.Join(root, "knowledge", "_private", "x.md") + `","content":"x"}}`

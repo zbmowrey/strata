@@ -44,7 +44,7 @@ func gitInstance(t *testing.T, prList string) *config.Instance {
 	}
 	bin := t.TempDir()
 	fake := "#!/bin/sh\ncase \"$1 $2\" in\n\"pr create\") echo https://github.com/o/r/pull/7 ;;\n\"pr list\") echo '" + prList + "' ;;\nesac\n"
-	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(fake), 0o755); err != nil { //nolint:gosec // G306: test fake must be executable
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(fake), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -232,7 +232,7 @@ func recordingLauncher(calls *[][]string) launcher {
 	}
 }
 
-func TestSessionLine(t *testing.T) { //nolint:paralleltest // sets environment variables
+func TestSessionLine(t *testing.T) {
 	at := launchNow
 	lease := func(beat time.Time, attempt int) string {
 		return `{"v":2,"run":"r1","fence":1,"attempt":` + fmt.Sprint(attempt) + `,"started":"2026-11-07T11:00:00Z","heartbeat_at":"` +

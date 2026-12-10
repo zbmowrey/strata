@@ -225,7 +225,7 @@ func (m *Model) encode(ly *layer, h []float32, s *scratch) []float32 {
 }
 
 func layerNorm(x, w, b []float32, hid int, eps float64) {
-	for t := 0; t < len(x)/hid; t++ {
+	for t := range len(x) / hid {
 		r := x[t*hid : (t+1)*hid]
 		var mean float64
 		for _, v := range r {
