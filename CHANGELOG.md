@@ -6,6 +6,8 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.1.30] - 2026-12-10
+
 ### Added
 
 - **`strata flag <id> unclear|contradicts|stale "<why>"`.** A reader's one-line report on a document
