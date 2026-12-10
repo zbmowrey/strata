@@ -6,19 +6,10 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
-## [0.1.30] - 2026-12-10
+## [0.1.31] - 2026-12-10
 
 ### Added
 
-- **`strata flag <id> unclear|contradicts|stale "<why>"`.** A reader's one-line report on a document
-  it could not fix on the spot. Nothing is blocked and no human is asked (that is
-  `strata questions ask`): the flag is a local telemetry event, and the gardener plans a
-  `review-flag` task (validation, low risk) for each document with open flags in the last 90 days,
-  carrying the kinds, the latest three reasons and the session count.
-  `strata flag <id> resolved "<what was done>"` closes them; a later flag reopens the document.
-  The CLAUDE.md block names the command and it is on the generated allowlist. Measured in know
-  (L-025): given one neutral line about the command, blind readers flagged 81 of 87 planted
-  defective notes they retrieved (93%) and none of 256 clean ones.
 - **Usage logs that can be joined (know roadmap R-52).** Every search event carries a query id
   (`qid`, 5 characters) and every listed id (`top_ids` stays the first 5; `more_ids` holds ranks 6
   to 50). The listing prints the id last on its footer line (`q:<qid>`; JSON: `qid`). `strata show`
@@ -44,14 +35,6 @@ Claude Code plugin are versioned together.
 
 ### Changed
 
-- **The duplicate check catches edited copies.** Body MinHash now hashes single words instead of
-  3-word shingles (`textsim.ShingleWords`). With 3-word shingles a copy with 1 word in 10 changed
-  scored about 0.57, under the 0.6 threshold: on duplicates planted from 200 real shards (know
-  L-036) the check flagged 15% of such copies and no paraphrase that kept the note's vocabulary.
-  With single words it flags all of both, with no false pair on the planted set and none among
-  934 real shards (closest pair 0.47). `strata new shard`, the `dup/candidate` lint rule and the
-  gardener's merge-duplicates task share the detector, so all three change. Reported `body MinHash`
-  values shift (goldens updated); thresholds are unchanged.
 - **Telemetry is one file per UTC day** (`.strata/telemetry/YYYY-MM-DD.jsonl`), not one per month.
   Readers take daily and monthly files together; nothing is migrated on upgrade.
 - **Retention default is 30 days (was 180), and expired days are kept as counts.** Whole days
@@ -65,6 +48,31 @@ Claude Code plugin are versioned together.
   co-access) now see 30 days. Set `[telemetry] retention = "180d"` to keep the old window. The
   first `strata telemetry prune` or garden run after the upgrade rolls up and deletes everything
   older than 30 days; `strata telemetry prune --dry-run` lists it first.
+
+## [0.1.30] - 2026-12-10
+
+### Added
+
+- **`strata flag <id> unclear|contradicts|stale "<why>"`.** A reader's one-line report on a document
+  it could not fix on the spot. Nothing is blocked and no human is asked (that is
+  `strata questions ask`): the flag is a local telemetry event, and the gardener plans a
+  `review-flag` task (validation, low risk) for each document with open flags in the last 90 days,
+  carrying the kinds, the latest three reasons and the session count.
+  `strata flag <id> resolved "<what was done>"` closes them; a later flag reopens the document.
+  The CLAUDE.md block names the command and it is on the generated allowlist. Measured in know
+  (L-025): given one neutral line about the command, blind readers flagged 81 of 87 planted
+  defective notes they retrieved (93%) and none of 256 clean ones.
+
+### Changed
+
+- **The duplicate check catches edited copies.** Body MinHash now hashes single words instead of
+  3-word shingles (`textsim.ShingleWords`). With 3-word shingles a copy with 1 word in 10 changed
+  scored about 0.57, under the 0.6 threshold: on duplicates planted from 200 real shards (know
+  L-036) the check flagged 15% of such copies and no paraphrase that kept the note's vocabulary.
+  With single words it flags all of both, with no false pair on the planted set and none among
+  934 real shards (closest pair 0.47). `strata new shard`, the `dup/candidate` lint rule and the
+  gardener's merge-duplicates task share the detector, so all three change. Reported `body MinHash`
+  values shift (goldens updated); thresholds are unchanged.
 
 ## [0.1.29] - 2026-12-09
 
