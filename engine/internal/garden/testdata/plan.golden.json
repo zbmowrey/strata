@@ -66,7 +66,7 @@
     },
     {
       "evidence": {
-        "body_jaccard": 0.66,
+        "body_jaccard": 0.7,
         "paths": [
           "knowledge/database/postgres/pg-connection-pool-size.md",
           "knowledge/database/postgres/postgres-connection-pool.md"

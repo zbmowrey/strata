@@ -44,7 +44,16 @@ interleave round-robin; the question as written always ranks first.
 The model tools take the same options: `strata_search` has `also` (a list of up to 4
 rewrites) and `limit` (5 is enough for one focused question); `strata_show` takes
 `id#section` ids and `budget`. A hit line marks state: `(superseded)`, `(deprecated)`,
-`(archived)`, `(expired <date>)`, `[proposed]`, `⚠ stale`. Prefer current hits.
+`(archived)`, `(expired <date>)`, `[proposed]`, `⚠ stale`, `⚠ drifted`. Prefer current hits.
+
+**Departures.** A `↳ departed by: <a>, <b> +N` line under a hit, or a
+`## Departures (derived: shards that break this on purpose)` section at the end of a shown
+shard (`departures: N (…)` with `--meta`/`--brief`), means those specific shards break this
+general one on purpose (`departs_from` in their frontmatter: a repo contract, a legacy
+constraint). The section is derived by the engine, not written in the file; each line says why
+and which part does not hold. When you work in a departing shard's context (its repo, app or
+component), read that shard first and follow it where the two disagree; elsewhere the general
+shard holds.
 
 **Scoped notes.** An instance can declare search scopes (`[[search.scopes]]`): notes about one
 app or client that rank lower unless the search is about it. Name the app in the query, run the

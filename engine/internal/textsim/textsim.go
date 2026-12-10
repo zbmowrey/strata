@@ -45,8 +45,16 @@ const SigSize = 64
 // Signature is a MinHash signature; Empty reports a text with no shingles.
 type Signature [SigSize]uint64
 
-// MinHash computes the signature of text's word k-shingles (k = 3, or the
-// whole text when shorter). It returns ok = false for empty text.
+// ShingleWords is the shingle size in words. One word (the set of distinct
+// words) since know L-036: with 3-word shingles, changing 1 word in 10 drops
+// the Jaccard of a copy to about 0.57, under BodyJaccard, so 85% of lightly
+// edited copies and every paraphrase passed the duplicate check; with 1-word
+// shingles all were flagged, with no false pair among 934 real shards (the
+// closest scored 0.47).
+const ShingleWords = 1
+
+// MinHash computes the signature of text's word k-shingles (k = ShingleWords,
+// or the whole text when shorter). It returns ok = false for empty text.
 func MinHash(text string) (sig Signature, ok bool) {
 	words := Words(text)
 	if len(words) == 0 {
@@ -55,7 +63,7 @@ func MinHash(text string) (sig Signature, ok bool) {
 	for i := range sig {
 		sig[i] = ^uint64(0)
 	}
-	k := min(3, len(words))
+	k := min(ShingleWords, len(words))
 	for i := 0; i+k <= len(words); i++ {
 		h := xxh3.HashString(strings.Join(words[i:i+k], " "))
 		for j := range sig {

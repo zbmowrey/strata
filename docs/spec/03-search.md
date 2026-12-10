@@ -56,9 +56,11 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);  -- schema version, corpus
 CREATE TABLE vectors (doc INTEGER PRIMARY KEY, model TEXT NOT NULL, dim INT NOT NULL, vec BLOB NOT NULL);
   -- dense retrieval (§4 step 7): one little-endian float32 vector per shard/inbox doc; filled only
   -- when search.dense = "auto" and the model is installed; deleted with its doc; other models' rows dropped
+CREATE TABLE departures (src INT, dst_id TEXT, reason TEXT, what TEXT);  -- departs_from edges (02 §2.4); shown, never searched or ranked
+CREATE INDEX departures_dst ON departures(dst_id);
 ```
 
-Schema version 2 added `vectors`; as with every schema change, a version mismatch rebuilds the index.
+Schema version 2 added `vectors`, version 3 `departures`; as with every schema change, a version mismatch rebuilds the index.
 
 One table sits outside the versioned schema and is created on first use: `source_stat (path TEXT PRIMARY KEY, size INT, mtime_ns INT, hash TEXT)`, the cache behind the drift marker (§6.1). It holds the content hash of each cited file that a search or show had to read, with the size and mtime it was read at. Like the rest of the index it is disposable.
 
@@ -132,7 +134,7 @@ strata search 'path:knowledge/infra/**  status:any'
 | `stale:` | true/false | `--stale` |
 | `path:` | doublestar glob | `--path` |
 | `project:` | slug (project docs) | `--project` |
-| `meta.<key>:` | arbitrary frontmatter key equality | `--meta key=value` |
+| `meta.<key>:` | arbitrary frontmatter key equality (or list membership); a dotted key reaches into a mapping: `meta.departs_from.<id>.reason:contract` | `--meta key=value` |
 
 Syntax: whitespace = AND; `OR` (uppercase) between terms; `"…"` phrases; `-term` excludes; `term*` prefix. Parse errors exit 4 with a caret-pointed message.
 
@@ -154,7 +156,9 @@ ci-flake:log#2026-11-07   project        0.52  tried: pytest -x --timeout … fa
 
 Script rows show the side-effect class abbreviation (`ro`, `wl`, `net`, `DESTR`). Normative shards with insufficient trust show `[proposed]`; expired shards show `(expired YYYY-MM-DD)` (and `show` marks them `[expired YYYY-MM-DD]`).
 
-`json` emits `{"query":…, "results":[{"id","kind","type","score","title","summary","path","status","trust","stale","side_effect","expires","expired","drifted","drifted_sources"}], "total":N, "ms":N}`.
+`json` emits `{"query":…, "results":[{"id","kind","type","score","title","summary","path","status","trust","stale","side_effect","expires","expired","drifted","drifted_sources","departures"}], "total":N, "ms":N}`.
+
+**Departure line.** A hit that live shards break on purpose ([02](02-knowledge.md) §2.4) gets a continuation line directly under its hit line, `  ↳ departed by: <src1>, <src2> +N` (at most two source ids, by id, then the count of the rest), in the `line`, `table` and `md` formats. The hit line itself is unchanged, and the continuation line is never truncated, so the ids stay readable however long the title is. In `json` (and `jsonl`) the hit carries `"departures": ["<src>", …]`, absent otherwise. Read the departing shard before following the general one in its context. Like the drift marker, only the hits returned are looked up (one indexed query), and nothing changes a score or the order.
 
 **Drift marker.** A shard hit with a `kind: file` source whose recorded `hash` ([02](02-knowledge.md) §2.1) no longer matches the cited file shows `(drifted)` before its title, and the footer counts them (`2 drifted (a cited file changed; `strata show` names it)`). In `json` (and `jsonl`) such a hit carries `"drifted": true` and `"drifted_sources": ["<ref>", …]`, the refs of the sources that changed, exactly as the shard writes them; both keys are absent otherwise. The marker never changes a score or the order. It is cheap by construction: only the hits being returned are checked (at most `--limit` per wording), their sources come from the index, and each cited file costs one `stat` while its size and mtime match `source_stat` (§3); a file is read and hashed again only when either changed. The cache row is written under the index writer lock if it is free, and skipped otherwise, so a search never waits for a refresh. Not checked here, and left to the gardener's `reverify-drift`: sources without a hash, `<dir> <rev>:<path>` refs (they need git), and missing files (which may only mean another machine). Fleet members are checked against their own roots; the no-index fallback scan does not mark. `[search] drift_check = false` turns the marker off. Measured on a 811-file instance with 996 hashed sources: p50 wall time of `strata search --no-refresh` 54.8 ms off, 53.8 ms on (240 runs each; in-process p50 35 ms both).
 
@@ -185,6 +189,15 @@ trust: observed · updated 2026-11-07 · verified 2026-11-07 · links: 3 out / 5
 ```
 
 A shard with a drifted hashed source (§6.1) gets one line under the metadata line, naming each changed ref: `⚠ drifted: <ref>[; <ref>…] changed since this shard was checked against it: read the file before relying on this, then fix the shard and `strata sources stamp <id>``. In `json` the document carries `"drifted": true` and `"drifted_sources": […]`. `show` reads the sources from the file on disk, so a fresh stamp clears the line at once.
+
+A document that live shards break on purpose ([02](02-knowledge.md) §2.4) gets a derived section after its body in full mode, one line per departing shard, by id:
+
+```
+## Departures (derived: shards that break this on purpose)
+- sonarr-rust-outbound-notifications (contract): no outbox, retries or signatures; a failed send is dropped
+```
+
+An `id#section` show and `--body` add nothing; `--meta` and `--brief` (and `--linked-brief` neighbours) add one line under the metadata line instead, `departures: 2 (a, b)` (at most three ids, then `+N`). In `json` the document carries `"departures": [{"id","reason","what"}]`, absent when there are none; `content` stays the file's own text. The departing shard itself gets nothing derived: its frontmatter states the relation.
 
 ### 6.3 `strata related <id> [--depth 1|2] [--limit N]`
 

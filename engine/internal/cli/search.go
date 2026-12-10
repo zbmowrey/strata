@@ -336,7 +336,19 @@ func kindLabel(h search.Hit) string {
 	return h.Kind
 }
 
-// hitText is the descriptive column.
+// departedListed is how many departing shard ids the continuation line names.
+const departedListed = 2
+
+// departedLine is the continuation line under a hit that other shards break
+// on purpose (departs_from); it is never truncated. "" for other hits.
+func departedLine(h search.Hit) string {
+	if len(h.Departures) == 0 {
+		return ""
+	}
+	return "  ↳ departed by: " + search.ListIDs(h.Departures, departedListed) + "\n"
+}
+
+// hitText is the descriptive column: state markers, then title and summary.
 func hitText(h search.Hit) string {
 	text := h.Title
 	if h.Summary != "" && h.Title != h.Summary {
@@ -445,7 +457,7 @@ func (a *app) searchLines(res *search.Result, table, explain bool) error {
 	for _, h := range res.Hits {
 		prefix := fmt.Sprintf("%s  %s  %4.2f  ", render.PadKeep(h.ID, idW), render.Pad(kindLabel(h), kindW), h.Score)
 		line := prefix + render.Truncate(hitText(h), width-render.Runes(prefix))
-		if err := a.printf("%s\n", strings.TrimRight(line, " ")); err != nil {
+		if err := a.printf("%s\n%s", strings.TrimRight(line, " "), departedLine(h)); err != nil {
 			return err
 		}
 		if explain {
@@ -501,7 +513,7 @@ func driftedHits(hits []search.Hit) int {
 
 func (a *app) searchMD(res *search.Result) error {
 	for _, h := range res.Hits {
-		if err := a.printf("- **%s** (%s, %.2f) — %s\n", h.ID, kindLabel(h), h.Score, hitText(h)); err != nil {
+		if err := a.printf("- **%s** (%s, %.2f) — %s\n%s", h.ID, kindLabel(h), h.Score, hitText(h), departedLine(h)); err != nil {
 			return err
 		}
 	}
