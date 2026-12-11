@@ -6,6 +6,8 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.1.33] - 2026-12-10
+
 ### Fixed
 
 - **Source refs `<path>@<sha>` and `<name>@<semver>:<path>` no longer plan false drift (know
