@@ -1,0 +1,1284 @@
+{
+ "pairs": [
+  {
+   "name": "polarity-title-01",
+   "shape": "polarity-title",
+   "topic": "infra/queue",
+   "tags": [
+    "queue",
+    "workers"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Queue workers restart after every deploy",
+    "summary": "Queue workers restart after every deploy.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Queue workers do not restart after a deploy",
+    "summary": "Queue workers do not restart after a deploy.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "polarity-title-02",
+   "shape": "polarity-title",
+   "topic": "infra/cache",
+   "tags": [
+    "cache",
+    "redis"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Use Redis for the session cache",
+    "summary": "Use Redis for the session cache.",
+    "type": "standard"
+   },
+   "b": {
+    "title": "Never use Redis for the session cache",
+    "summary": "Never use Redis for the session cache.",
+    "type": "standard"
+   }
+  },
+  {
+   "name": "polarity-title-03",
+   "shape": "polarity-title",
+   "topic": "api/http",
+   "tags": [
+    "api",
+    "http"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "API clients retry failed POST requests",
+    "summary": "API clients retry failed POST requests.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "API clients must not retry failed POST requests",
+    "summary": "API clients must not retry failed POST requests.",
+    "type": "standard"
+   }
+  },
+  {
+   "name": "polarity-title-04",
+   "shape": "polarity-title",
+   "topic": "database/postgres",
+   "tags": [
+    "postgres",
+    "database"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Run migrations inside a transaction",
+    "summary": "Run migrations inside a transaction.",
+    "type": "standard"
+   },
+   "b": {
+    "title": "Do not run migrations inside a transaction",
+    "summary": "Do not run migrations inside a transaction.",
+    "type": "gotcha"
+   }
+  },
+  {
+   "name": "polarity-title-05",
+   "shape": "polarity-title",
+   "topic": "ci/pipeline",
+   "tags": [
+    "ci",
+    "pipeline"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "The pipeline caches the dependency directory between runs",
+    "summary": "The pipeline caches the dependency directory between runs.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "The pipeline never caches the dependency directory",
+    "summary": "The pipeline never caches the dependency directory.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "polarity-summary-01",
+   "shape": "polarity-summary",
+   "topic": "auth/sessions",
+   "tags": [
+    "auth",
+    "sessions"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Session cookies and the SameSite attribute",
+    "summary": "Session cookies are sent on cross-site requests. No other cookie is set by the login page.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "SameSite settings for session cookies",
+    "summary": "Session cookies are not sent on cross-site requests. The setting never varies between environments.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "polarity-summary-02",
+   "shape": "polarity-summary",
+   "topic": "infra/queue",
+   "tags": [
+    "queue",
+    "workers"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Failed jobs and the dead-letter queue",
+    "summary": "Failed jobs are moved to the dead-letter queue after the last attempt. Nothing is deleted.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Dead-letter handling for failed jobs",
+    "summary": "Failed jobs are never moved to the dead-letter queue; they stay in the main table.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "polarity-summary-03",
+   "shape": "polarity-summary",
+   "topic": "infra/cache",
+   "tags": [
+    "cache",
+    "redis"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Cache keys and the tenant prefix",
+    "summary": "Cache keys include the tenant id as a prefix. Without it two tenants would share entries.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Tenant scoping of cache keys",
+    "summary": "Cache keys do not include the tenant id. The connection is scoped instead.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "polarity-summary-04",
+   "shape": "polarity-summary",
+   "topic": "database/postgres",
+   "tags": [
+    "postgres",
+    "database"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Foreign keys on the audit tables",
+    "summary": "The audit tables have foreign keys to the users table.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Audit tables and foreign keys",
+    "summary": "The audit tables have no foreign keys to the users table, so deletes cannot cascade.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "polarity-summary-05",
+   "shape": "polarity-summary",
+   "topic": "ci/pipeline",
+   "tags": [
+    "ci",
+    "pipeline"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Pipeline behaviour on draft pull requests",
+    "summary": "The pipeline runs the full test suite on draft pull requests. It never deploys them.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Draft pull requests in the pipeline",
+    "summary": "The pipeline does not run the full test suite on draft pull requests. Lint still runs.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "antonym-01",
+   "shape": "antonym",
+   "topic": "auth/sessions",
+   "tags": [
+    "auth",
+    "sessions"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Two-factor login is required for admin accounts",
+    "summary": "Two-factor login is required for admin accounts.",
+    "type": "standard"
+   },
+   "b": {
+    "title": "Two-factor login is optional for admin accounts",
+    "summary": "Two-factor login is optional for admin accounts.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "antonym-02",
+   "shape": "antonym",
+   "topic": "infra/cache",
+   "tags": [
+    "cache",
+    "redis"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Cache compression is enabled in production",
+    "summary": "Cache compression is enabled in production.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Cache compression is disabled in production",
+    "summary": "Cache compression is disabled in production.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "antonym-03",
+   "shape": "antonym",
+   "topic": "api/http",
+   "tags": [
+    "api",
+    "http"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Anonymous access to the search endpoint is allowed",
+    "summary": "Anonymous access to the search endpoint is allowed.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Anonymous access to the search endpoint is forbidden",
+    "summary": "Anonymous access to the search endpoint is forbidden.",
+    "type": "standard"
+   }
+  },
+  {
+   "name": "antonym-04",
+   "shape": "antonym",
+   "topic": "infra/queue",
+   "tags": [
+    "queue",
+    "workers"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Job payload encryption",
+    "summary": "Job payload encryption is enabled for every queue.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Encryption of job payloads",
+    "summary": "Job payload encryption is disabled for every queue.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "antonym-05",
+   "shape": "antonym",
+   "topic": "ci/pipeline",
+   "tags": [
+    "ci",
+    "pipeline"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Order of staging deploys and integration tests",
+    "summary": "Staging deploys happen before the integration tests run.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "When the integration tests run",
+    "summary": "Staging deploys happen after the integration tests run.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "value-title-01",
+   "shape": "value-title",
+   "topic": "infra/queue",
+   "tags": [
+    "queue",
+    "workers"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Queue workers time out after 60 seconds",
+    "summary": "Queue workers time out after 60 seconds.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Queue workers time out after 90 seconds",
+    "summary": "Queue workers time out after 90 seconds.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "value-title-02",
+   "shape": "value-title",
+   "topic": "api/http",
+   "tags": [
+    "api",
+    "http"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "The API rate limit is 100 requests per minute",
+    "summary": "The API rate limit is 100 requests per minute.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "The API rate limit is 300 requests per minute",
+    "summary": "The API rate limit is 300 requests per minute.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "value-title-03",
+   "shape": "value-title",
+   "topic": "database/postgres",
+   "tags": [
+    "postgres",
+    "database"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "The connection pool holds 20 connections per instance",
+    "summary": "The connection pool holds 20 connections per instance.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "The connection pool holds 50 connections per instance",
+    "summary": "The connection pool holds 50 connections per instance.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "value-title-04",
+   "shape": "value-title",
+   "topic": "infra/cache",
+   "tags": [
+    "cache",
+    "redis"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Redis listens on port 6379 in every environment",
+    "summary": "Redis listens on port 6379 in every environment.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Redis listens on port 6380 in every environment",
+    "summary": "Redis listens on port 6380 in every environment.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "value-title-05",
+   "shape": "value-title",
+   "topic": "auth/sessions",
+   "tags": [
+    "auth",
+    "sessions"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Sessions expire after 30 minutes of inactivity",
+    "summary": "Sessions expire after 30 minutes of inactivity.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Sessions expire after 8 hours of inactivity",
+    "summary": "Sessions expire after 8 hours of inactivity.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "value-summary-01",
+   "shape": "value-summary",
+   "topic": "database/postgres",
+   "tags": [
+    "postgres",
+    "database"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "PostgreSQL version in production",
+    "summary": "Production runs PostgreSQL 15 on every cluster.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Production PostgreSQL version",
+    "summary": "Production runs PostgreSQL 16 on every cluster since the autumn upgrade.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "value-summary-02",
+   "shape": "value-summary",
+   "topic": "ci/pipeline",
+   "tags": [
+    "ci",
+    "pipeline"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Coverage floor in the pipeline",
+    "summary": "The pipeline fails a build when line coverage drops below 80%.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Pipeline coverage gate",
+    "summary": "The pipeline fails a build when line coverage drops below 85%.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "value-summary-03",
+   "shape": "value-summary",
+   "topic": "api/http",
+   "tags": [
+    "api",
+    "http"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Request body size limit",
+    "summary": "The gateway rejects request bodies larger than 1 MB.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Gateway limit on request bodies",
+    "summary": "The gateway rejects request bodies larger than 10 MB.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "value-summary-04",
+   "shape": "value-summary",
+   "topic": "infra/queue",
+   "tags": [
+    "queue",
+    "workers"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Retry policy for queued jobs",
+    "summary": "A queued job is retried 3 times before it is marked failed.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "How many times a queued job retries",
+    "summary": "A queued job is retried 5 times before it is marked failed.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "value-summary-05",
+   "shape": "value-summary",
+   "topic": "auth/sessions",
+   "tags": [
+    "auth",
+    "sessions"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Password hashing parameters",
+    "summary": "Passwords are hashed with bcrypt at cost 10.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Bcrypt cost for password hashes",
+    "summary": "Passwords are hashed with bcrypt at cost 12.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "body-only-01",
+   "shape": "body-only",
+   "topic": "infra/cache",
+   "tags": [
+    "cache",
+    "redis"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Cache lifetime defaults",
+    "summary": "Default lifetimes for cached values, by kind.",
+    "type": "fact",
+    "body": "## Defaults\n- Rendered pages are cached for 300 seconds.\n- Lookups are cached for one day."
+   },
+   "b": {
+    "title": "Default cache lifetimes",
+    "summary": "How long each kind of cached value lives.",
+    "type": "fact",
+    "body": "## Defaults\n- Rendered pages are cached for 900 seconds.\n- Lookups are cached for one day."
+   }
+  },
+  {
+   "name": "body-only-02",
+   "shape": "body-only",
+   "topic": "database/postgres",
+   "tags": [
+    "postgres",
+    "database"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Nightly backup schedule",
+    "summary": "When the nightly database backup runs.",
+    "type": "fact",
+    "body": "The nightly backup starts at 02:00 UTC and takes about an hour."
+   },
+   "b": {
+    "title": "Schedule of the nightly backup",
+    "summary": "Start time of the nightly database backup.",
+    "type": "fact",
+    "body": "The nightly backup starts at 04:00 UTC, after the reports finish."
+   }
+  },
+  {
+   "name": "body-only-03",
+   "shape": "body-only",
+   "topic": "api/http",
+   "tags": [
+    "api",
+    "http"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Pagination defaults",
+    "summary": "Default page size of list endpoints.",
+    "type": "fact",
+    "body": "List endpoints return 50 items per page by default."
+   },
+   "b": {
+    "title": "Default page size",
+    "summary": "How many items a list endpoint returns.",
+    "type": "fact",
+    "body": "List endpoints return 25 items per page by default."
+   }
+  },
+  {
+   "name": "body-only-04",
+   "shape": "body-only",
+   "topic": "ci/pipeline",
+   "tags": [
+    "ci",
+    "pipeline"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Build image for the pipeline",
+    "summary": "The base image the pipeline builds in.",
+    "type": "fact",
+    "body": "The build image is pinned to Node 20."
+   },
+   "b": {
+    "title": "Pipeline build image",
+    "summary": "What the pipeline's build image contains.",
+    "type": "fact",
+    "body": "The build image is pinned to Node 22."
+   }
+  },
+  {
+   "name": "body-only-05",
+   "shape": "body-only",
+   "topic": "auth/sessions",
+   "tags": [
+    "auth",
+    "sessions"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Login lockout and service accounts",
+    "summary": "Whether lockout covers service accounts.",
+    "type": "fact",
+    "body": "Login lockout is applied to service accounts."
+   },
+   "b": {
+    "title": "Service accounts and login lockout",
+    "summary": "Lockout rules for service accounts.",
+    "type": "fact",
+    "body": "Login lockout is not applied to service accounts."
+   }
+  },
+  {
+   "name": "series-01",
+   "shape": "series",
+   "topic": "api/http",
+   "tags": [
+    "api",
+    "http"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "API design guide part 1: resource naming and URL rules",
+    "summary": "Resources are plural nouns. Never put a verb in a path.",
+    "type": "standard"
+   },
+   "b": {
+    "title": "API design guide part 2: pagination and filtering rules",
+    "summary": "Lists are paginated with cursors and filtered by query parameters.",
+    "type": "standard"
+   }
+  },
+  {
+   "name": "series-02",
+   "shape": "series",
+   "topic": "api/http",
+   "tags": [
+    "api",
+    "http"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "API design guide part 3: error envelope and status codes",
+    "summary": "Errors share one envelope. Do not return 200 with an error body.",
+    "type": "standard"
+   },
+   "b": {
+    "title": "API design guide part 4: versioning and deprecation rules",
+    "summary": "Versions live in the path and a deprecated version is served for a year.",
+    "type": "standard"
+   }
+  },
+  {
+   "name": "series-03",
+   "shape": "series",
+   "topic": "api/http",
+   "tags": [
+    "api",
+    "http"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "API design guide part 5: authentication and token rules",
+    "summary": "Tokens are sent in a header, never in a query string.",
+    "type": "standard"
+   },
+   "b": {
+    "title": "API design guide part 6: webhooks and delivery rules",
+    "summary": "Webhook deliveries are signed and retried with backoff.",
+    "type": "standard"
+   }
+  },
+  {
+   "name": "different-object-01",
+   "shape": "different-object",
+   "topic": "infra/queue",
+   "tags": [
+    "queue",
+    "workers"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "Queue workers log every job start",
+    "summary": "Queue workers log every job start.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Queue workers do not log job payloads",
+    "summary": "Queue workers do not log job payloads.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "different-object-02",
+   "shape": "different-object",
+   "topic": "infra/cache",
+   "tags": [
+    "cache",
+    "redis"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "The cache stores rendered pages per tenant",
+    "summary": "The cache stores rendered pages per tenant.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "The cache never stores payment data",
+    "summary": "The cache never stores payment data.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "different-object-03",
+   "shape": "different-object",
+   "topic": "database/postgres",
+   "tags": [
+    "postgres",
+    "database"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "Postgres indexes are built concurrently in production",
+    "summary": "Postgres indexes are built concurrently in production.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Postgres indexes are not built in a migration that also changes data",
+    "summary": "Postgres indexes are not built in a migration that also changes data.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "different-object-04",
+   "shape": "different-object",
+   "topic": "ci/pipeline",
+   "tags": [
+    "ci",
+    "pipeline"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "The pipeline uploads test reports as artifacts",
+    "summary": "The pipeline uploads test reports as artifacts.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "The pipeline does not upload build logs as artifacts",
+    "summary": "The pipeline does not upload build logs as artifacts.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "different-attribute-01",
+   "shape": "different-attribute",
+   "topic": "infra/cache",
+   "tags": [
+    "cache",
+    "redis"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "Redis memory limit",
+    "summary": "Redis is capped at 2 GB of memory per instance.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Redis logical databases",
+    "summary": "Redis is configured with 16 logical databases per instance.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "different-attribute-02",
+   "shape": "different-attribute",
+   "topic": "auth/sessions",
+   "tags": [
+    "auth",
+    "sessions"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "Session id length",
+    "summary": "Session ids are 32 random bytes.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Session cookie lifetime",
+    "summary": "Session cookies are kept for 14 days.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "different-attribute-03",
+   "shape": "different-attribute",
+   "topic": "api/http",
+   "tags": [
+    "api",
+    "http"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "Upload timeout",
+    "summary": "The gateway allows 120 seconds for an upload request.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Upload size",
+    "summary": "The gateway allows 200 MB for an upload request body.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "different-attribute-04",
+   "shape": "different-attribute",
+   "topic": "database/postgres",
+   "tags": [
+    "postgres",
+    "database"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "Pool wait time",
+    "summary": "A request waits 5 seconds for a free pooled connection.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Statement timeout",
+    "summary": "A request statement is cancelled after 30 seconds.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "different-attribute-05",
+   "shape": "different-attribute",
+   "topic": "infra/queue",
+   "tags": [
+    "queue",
+    "workers"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "Worker processes per host",
+    "summary": "Each host runs 4 worker processes.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Worker memory limit",
+    "summary": "Each worker process restarts above 512 MB of memory.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "agreement-01",
+   "shape": "agreement",
+   "topic": "database/postgres",
+   "tags": [
+    "postgres",
+    "database"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "Backups are kept for 30 days",
+    "summary": "Backups are kept for 30 days.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Backup retention is 30 days for every database",
+    "summary": "Backups are kept for 30 days on every database.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "agreement-02",
+   "shape": "agreement",
+   "topic": "ci/pipeline",
+   "tags": [
+    "ci",
+    "pipeline"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "The pipeline never deploys on Fridays",
+    "summary": "The pipeline never deploys on Fridays.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Friday deploys are not allowed",
+    "summary": "The pipeline does not deploy on Fridays.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "agreement-03",
+   "shape": "agreement",
+   "topic": "infra/cache",
+   "tags": [
+    "cache",
+    "redis"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "Do not store secrets in the cache",
+    "summary": "Do not store secrets in the cache.",
+    "type": "standard"
+   },
+   "b": {
+    "title": "Never put secrets in cache entries",
+    "summary": "Secrets are never stored in the cache.",
+    "type": "standard"
+   }
+  },
+  {
+   "name": "agreement-04",
+   "shape": "agreement",
+   "topic": "auth/sessions",
+   "tags": [
+    "auth",
+    "sessions"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "Admin sessions use ports 80 and 443 behind the proxy",
+    "summary": "The admin proxy listens on ports 80 and 443.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Admin proxy TLS port",
+    "summary": "The admin proxy listens on port 443 for TLS.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "agreement-05",
+   "shape": "agreement",
+   "topic": "infra/queue",
+   "tags": [
+    "queue",
+    "workers"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "Scheduled jobs run on one host only",
+    "summary": "Scheduled jobs are enabled on one host and disabled on the others.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Which host runs scheduled jobs",
+    "summary": "Scheduled jobs are enabled on the first host only.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "heldout-01",
+   "shape": "value-title",
+   "topic": "infra/dns",
+   "tags": [
+    "dns",
+    "resolver"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "The resolver caches answers for 5 minutes",
+    "summary": "Answers are cached by the resolver.",
+    "type": "fact",
+    "body": ""
+   },
+   "b": {
+    "title": "The resolver caches answers for 1 hour",
+    "summary": "Answers stay cached.",
+    "type": "fact",
+    "body": ""
+   }
+  },
+  {
+   "name": "heldout-02",
+   "shape": "value-body",
+   "topic": "infra/backup",
+   "tags": [
+    "backup",
+    "storage"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Backup retention",
+    "summary": "How long backups are kept.",
+    "type": "fact",
+    "body": "- Daily snapshots are kept for 7 days.\n- Weekly snapshots are kept for 4 weeks."
+   },
+   "b": {
+    "title": "Snapshot retention policy",
+    "summary": "Retention of snapshots.",
+    "type": "fact",
+    "body": "- Daily snapshots are kept for 14 days.\n- Monthly snapshots go to cold storage."
+   }
+  },
+  {
+   "name": "heldout-03",
+   "shape": "polarity-body",
+   "topic": "api/auth",
+   "tags": [
+    "api",
+    "auth"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Token refresh",
+    "summary": "How tokens are refreshed.",
+    "type": "fact",
+    "body": "Refresh tokens are rotated on every use, so a stolen token works once."
+   },
+   "b": {
+    "title": "Refresh token handling",
+    "summary": "Notes on refresh tokens.",
+    "type": "fact",
+    "body": "Refresh tokens are not rotated on use."
+   }
+  },
+  {
+   "name": "heldout-04",
+   "shape": "antonym",
+   "topic": "infra/tls",
+   "tags": [
+    "tls",
+    "ingress"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "HTTP/2 on the ingress",
+    "summary": "HTTP/2 is enabled on the public ingress.",
+    "type": "standard",
+    "body": ""
+   },
+   "b": {
+    "title": "Ingress protocol settings",
+    "summary": "HTTP/2 is disabled on the public ingress because of a client bug.",
+    "type": "standard",
+    "body": ""
+   }
+  },
+  {
+   "name": "heldout-05",
+   "shape": "antonym",
+   "topic": "ci/review",
+   "tags": [
+    "ci",
+    "review"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Code review is required before merge",
+    "summary": "Every pull request needs an approving review before merge.",
+    "type": "standard",
+    "body": ""
+   },
+   "b": {
+    "title": "Code review is optional before merge",
+    "summary": "Small pull requests may merge without review.",
+    "type": "standard",
+    "body": ""
+   }
+  },
+  {
+   "name": "heldout-06",
+   "shape": "value-summary",
+   "topic": "infra/k8s",
+   "tags": [
+    "k8s",
+    "nodes"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Node pool size",
+    "summary": "The worker pool runs 3 nodes.",
+    "type": "fact",
+    "body": ""
+   },
+   "b": {
+    "title": "Worker pool capacity",
+    "summary": "The worker pool runs 5 nodes across two zones.",
+    "type": "fact",
+    "body": ""
+   }
+  },
+  {
+   "name": "heldout-07",
+   "shape": "polarity-title",
+   "topic": "database/mysql",
+   "tags": [
+    "mysql",
+    "replication"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Reads go to the replica",
+    "summary": "Read queries are routed to the replica.",
+    "type": "fact",
+    "body": ""
+   },
+   "b": {
+    "title": "Reads never go to the replica",
+    "summary": "Read queries stay on the primary because of replica lag.",
+    "type": "fact",
+    "body": ""
+   }
+  },
+  {
+   "name": "heldout-08",
+   "shape": "value-version",
+   "topic": "runtime/node",
+   "tags": [
+    "node",
+    "runtime"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Node.js version",
+    "summary": "The services run on Node.js 20.",
+    "type": "fact",
+    "body": ""
+   },
+   "b": {
+    "title": "Runtime version for services",
+    "summary": "The services run on Node.js 22 since the spring upgrade.",
+    "type": "fact",
+    "body": ""
+   }
+  },
+  {
+   "name": "heldout-09",
+   "shape": "value-port",
+   "topic": "infra/metrics",
+   "tags": [
+    "metrics",
+    "prometheus"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Metrics endpoint",
+    "summary": "The exporter serves metrics on port 9100.",
+    "type": "fact",
+    "body": ""
+   },
+   "b": {
+    "title": "Exporter port",
+    "summary": "The exporter serves metrics on port 9113.",
+    "type": "fact",
+    "body": ""
+   }
+  },
+  {
+   "name": "heldout-10",
+   "shape": "polarity-gotcha",
+   "topic": "infra/queue2",
+   "tags": [
+    "queue",
+    "retries"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Idempotent consumers",
+    "summary": "Consumers must be idempotent because messages are redelivered.",
+    "type": "gotcha",
+    "body": ""
+   },
+   "b": {
+    "title": "Message delivery guarantee",
+    "summary": "Messages are never redelivered, so consumers need not be idempotent.",
+    "type": "fact",
+    "body": ""
+   }
+  },
+  {
+   "name": "heldout-n01",
+   "shape": "different-object",
+   "topic": "infra/dns",
+   "tags": [
+    "dns",
+    "resolver"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "The resolver caches positive answers",
+    "summary": "Positive answers are cached.",
+    "type": "fact",
+    "body": ""
+   },
+   "b": {
+    "title": "The resolver does not cache errors",
+    "summary": "Error answers are not cached.",
+    "type": "fact",
+    "body": ""
+   }
+  },
+  {
+   "name": "heldout-n02",
+   "shape": "different-attribute",
+   "topic": "infra/k8s",
+   "tags": [
+    "k8s",
+    "nodes"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "Node pool size",
+    "summary": "The worker pool runs 3 nodes.",
+    "type": "fact",
+    "body": ""
+   },
+   "b": {
+    "title": "Node disk size",
+    "summary": "Each worker node has 100 GB of disk.",
+    "type": "fact",
+    "body": ""
+   }
+  },
+  {
+   "name": "heldout-n03",
+   "shape": "agreement",
+   "topic": "database/mysql",
+   "tags": [
+    "mysql",
+    "replication"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "Replica lag alert",
+    "summary": "An alert fires when replica lag exceeds 30 seconds.",
+    "type": "fact",
+    "body": ""
+   },
+   "b": {
+    "title": "Replica lag threshold",
+    "summary": "Replica lag over 30 seconds pages the on-call.",
+    "type": "fact",
+    "body": ""
+   }
+  },
+  {
+   "name": "heldout-n04",
+   "shape": "series",
+   "topic": "api/auth",
+   "tags": [
+    "api",
+    "auth"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "Auth guide part 1: login flows",
+    "summary": "Users log in with a password or a passkey.",
+    "type": "standard",
+    "body": ""
+   },
+   "b": {
+    "title": "Auth guide part 2: session handling",
+    "summary": "Sessions are stored server-side.",
+    "type": "standard",
+    "body": ""
+   }
+  },
+  {
+   "name": "heldout-n05",
+   "shape": "hub",
+   "topic": "infra/tls",
+   "tags": [
+    "tls",
+    "ingress"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "Ingress overview",
+    "summary": "Everything about the public ingress: TLS, HTTP/2, rate limits and headers.",
+    "type": "fact",
+    "body": "- TLS certificates are issued by the cluster issuer.\n- Rate limits are applied per client address.\n- Security headers are added by middleware."
+   },
+   "b": {
+    "title": "Ingress rate limits",
+    "summary": "Rate limits do not apply to health checks.",
+    "type": "fact",
+    "body": ""
+   }
+  }
+ ]
+}

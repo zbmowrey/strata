@@ -930,6 +930,11 @@
     },
     {
       "evidence": {
+        "claims": [
+          "Never reuse the database connection pool in workers",
+          "Reuse the database connection pool in workers"
+        ],
+        "differs": "polarity",
         "titles": [
           "Never reuse the database connection pool in workers",
           "Reuse the database connection pool in workers"

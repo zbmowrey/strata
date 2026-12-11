@@ -2,6 +2,7 @@ package knowledge
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path"
 	"slices"
@@ -18,9 +19,10 @@ import (
 // (`strata sources stamp`, docs/spec/02-knowledge.md §2.1).
 type StampInput struct {
 	IDs         []string
-	All         bool // every live shard; skips sources that have already drifted
-	MissingOnly bool // leave sources that already carry a hash alone
-	KeepDates   bool // do not set `at` to today
+	Sources     []string // with IDs: only the sources whose ref is one of these (exact text)
+	All         bool     // every live shard; skips sources that have already drifted
+	MissingOnly bool     // leave sources that already carry a hash alone
+	KeepDates   bool     // do not set `at` to today
 }
 
 // Reasons a source is not stamped.
@@ -30,6 +32,7 @@ const (
 	SkipMissing      = "missing"      // the cited file does not exist
 	SkipDirectory    = "directory"    // a directory has no content hash
 	SkipUnreadable   = "unreadable"   // read or git failure, unknown rev
+	SkipVersioned    = "versioned"    // <name>@<semver>:<path>: a published version never changes
 	SkipHasHash      = "has-hash"     // --missing-only
 	SkipDrifted      = "drifted"      // --all: the file changed since the source was recorded
 )
@@ -78,6 +81,9 @@ func (s *Store) Stamp(ctx context.Context, in StampInput) (*StampResult, error) 
 	if in.All == (len(in.IDs) > 0) {
 		return nil, fail.New(fail.Usage, "pass shard ids, or --all", "stamp needs shard ids or --all (not both)")
 	}
+	if in.All && len(in.Sources) > 0 {
+		return nil, fail.New(fail.Usage, "name the shard that cites the source", "--source needs shard ids (not --all)")
+	}
 	lock, err := s.lock()
 	if err != nil {
 		return nil, err
@@ -85,6 +91,9 @@ func (s *Store) Stamp(ctx context.Context, in StampInput) (*StampResult, error) 
 	defer func() { _ = lock.Unlock() }()
 	files, err := s.stampTargets(in)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.checkStampSources(files, in.Sources); err != nil {
 		return nil, err
 	}
 	home, _ := os.UserHomeDir()
@@ -127,6 +136,50 @@ func (s *Store) stampTargets(in StampInput) ([]corpus.File, error) {
 	return out, nil
 }
 
+// checkStampSources refuses a run that names a source none of the shards
+// cite, before anything is written.
+func (s *Store) checkStampSources(files []corpus.File, want []string) error {
+	if len(want) == 0 {
+		return nil
+	}
+	have := map[string]bool{}
+	for _, f := range files {
+		raw, err := s.readFile(f.Rel)
+		if err != nil {
+			return err
+		}
+		meta, err := metaOf(raw)
+		if err != nil {
+			return fmt.Errorf("%s: %w", f.Rel, err)
+		}
+		v, _ := meta.Get("sources")
+		list, _ := v.([]any)
+		for _, it := range list {
+			if m, ok := it.(map[string]any); ok {
+				have[sourceRef(m)] = true
+			}
+		}
+	}
+	for _, w := range want {
+		if !have[strings.TrimSpace(w)] {
+			return fail.New(fail.Usage, "pass the source's ref exactly as the shard's frontmatter has it", "no source with ref %q in the given shards", w)
+		}
+	}
+	return nil
+}
+
+func sourceRef(m map[string]any) string { return strings.TrimSpace(doc.Scalar(m["ref"])) }
+
+// selected reports whether the run covers the source: every source, or
+// with Sources only the named refs.
+func (st *stamper) selected(m map[string]any) bool {
+	if len(st.in.Sources) == 0 {
+		return true
+	}
+	ref := sourceRef(m)
+	return slices.ContainsFunc(st.in.Sources, func(w string) bool { return strings.TrimSpace(w) == ref })
+}
+
 func (s *Store) stampShard(ctx context.Context, f corpus.File, st *stamper) error {
 	st.res.Shards++
 	id := shardID(f.Rel)
@@ -140,7 +193,7 @@ func (s *Store) stampShard(ctx context.Context, f corpus.File, st *stamper) erro
 		list, _ := v.([]any)
 		for i, it := range list {
 			m, ok := it.(map[string]any)
-			if !ok {
+			if !ok || !st.selected(m) {
 				continue
 			}
 			switch e, reason := st.source(ctx, m); {
@@ -184,14 +237,12 @@ func (st *stamper) source(ctx context.Context, m map[string]any) (*stampEdit, st
 	if !ok {
 		return nil, SkipUnresolvable
 	}
+	if ref.Versioned() {
+		return nil, SkipVersioned
+	}
 	c := st.prober.Content(ctx, ref)
-	switch {
-	case c.Missing:
-		return nil, SkipMissing
-	case c.Dir:
-		return nil, SkipDirectory
-	case c.Unresolved:
-		return nil, SkipUnreadable
+	if reason := contentSkip(c); reason != "" {
+		return nil, reason
 	}
 	at := dateOnly(doc.Scalar(m["at"]))
 	if st.in.All && st.drifted(ctx, ref, have, at, c) {
@@ -205,6 +256,19 @@ func (st *stamper) source(ctx context.Context, m map[string]any) (*stampEdit, st
 		return nil, ""
 	}
 	return e, ""
+}
+
+// contentSkip is why a cited file has no hash to record ("" = it has one).
+func contentSkip(c srcref.Content) string {
+	switch {
+	case c.Missing:
+		return SkipMissing
+	case c.Dir:
+		return SkipDirectory
+	case c.Unresolved:
+		return SkipUnreadable
+	}
+	return ""
 }
 
 // drifted reports whether the source's own evidence already says the file

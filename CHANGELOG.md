@@ -6,6 +6,53 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.1.34] - 2026-12-10
+
+### Fixed
+
+- **The garden no longer plans `resolve-conflict` for shards that only share a topic.** The
+  detector raised a pair when one side's title and summary held a negation word anywhere and the
+  titles shared two words; on the testbed instance that planned 889 tasks, and none of 25 reviewed
+  was a contradiction. It now aligns the two shards' statements (title, summary and body clauses)
+  and raises a pair only when two statements make the same claim and disagree in polarity (a
+  negation or an antonym such as disabled/enabled) or in a value of one unit (60 against 90
+  seconds, PostgreSQL 15 against 16). On the same corpus 10 tasks are planned (0 of the 25). In the
+  new fixture of planted contradictions it finds 39 of 40 and plans none of 22 topic-similar
+  non-contradictions; the old rule found 9 and planned 7. Evidence now carries the two `claims` and
+  `differs`. New `[garden]` keys `conflict_min_shared_words` (3), `conflict_max_word_diff` (1) and
+  `conflict_max_extra_words` (3); no existing key changed.
+
+- **A test that runs a fake tool no longer fails with "text file busy".** The tests wrote an
+  executable and ran it while other tests forked, so a forked child could still hold the file open
+  (seen once in CI on `TestModuleGatesRunPerModule`). Fake tools are now written by
+  `testutil.WriteExecutable`, which holds `syscall.ForkLock` while the file is open.
+
+## [0.1.33] - 2026-12-10
+
+### Fixed
+
+- **Source refs `<path>@<sha>` and `<name>@<semver>:<path>` no longer plan false drift (know
+  roadmap R-83).** The garden read both forms as paths that do not exist and planned
+  `reverify-drift` with `via: missing`. `<path>@<sha>` (a path inside a git checkout pinned to a
+  commit, no colon) is now read like `<dir>@<sha>:<path>`: when the suffix is 7 to 40 hex digits,
+  the path lies inside a git work tree and no file is literally named so, the working-tree file is
+  checked. `<name>@<semver>:<path>` (a file in a published package version, such as
+  `laravel-rust@0.1.4:src/foo.rs`) is immutable: it is never drifted, missing or unresolved in a
+  garden plan, search does not check it, and `strata sources stamp` skips it as `versioned`. No
+  registry is read. A directory named `<name>@<semver>` in the instance root keeps the old reading.
+
+### Added
+
+- **`strata sources stamp <id> --source <ref>`** stamps only the source with that ref (the exact
+  text in the shard's frontmatter; repeatable) and leaves the shard's other sources' `hash` and `at`
+  unchanged. A ref that none of the given shards cites is a usage error and nothing is written.
+  Without the flag the command behaves as before.
+
+### Security
+
+- Go toolchain 1.27.4 → 1.27.5 for four advisories (among them GO-2026-7052, net/http, and GO-2026-7038, encoding/json) in the
+  standard library, flagged by govulncheck.
+
 ## [0.1.32] - 2026-12-10
 
 ### Fixed

@@ -51,7 +51,7 @@ A search hit that other shards break on purpose (`departs_from`, [02](02-knowled
 | `archive` | `strata archive <id>…` (regenerates hubs) |
 | `lint` | `strata lint [paths…] [--fix] [--kind K] [--stage edit\|stop\|commit\|ci]` (the write-time rules' severity, default `ci`; [06](06-gates.md) §2.2) |
 | `hubs` | `strata hubs` (regenerate) |
-| `sources stamp` | `strata sources stamp [<id>…] [--all] [--missing-only] [--keep-dates]` records the content hash (`hash: "xxh3:<16 hex>"`) of each cited file in the shards' `kind: file` sources and sets their `at` to today ([02](02-knowledge.md) §2.1); ids or `--all`, not both. Prints the written paths, one `skipped (<reason>) <shard>: <ref>` line per source it could not stamp (`not-file` and `has-hash` are only counted), then `stamped N sources in M shards · U unchanged · K skipped (<reason> n, …)`; `--format json`: `{"v":1,"written":[…],"shards","stamped","unchanged","skipped":{"<reason>":n},"details":[{shard,ref,reason}]}`. Reasons: `not-file`, `unresolvable`, `missing`, `directory`, `unreadable`, `has-hash` (`--missing-only`), `drifted` (`--all`) |
+| `sources stamp` | `strata sources stamp [<id>…] [--all] [--source <ref>]… [--missing-only] [--keep-dates]` records the content hash (`hash: "xxh3:<16 hex>"`) of each cited file in the shards' `kind: file` sources and sets their `at` to today ([02](02-knowledge.md) §2.1); ids or `--all`, not both; `--source <ref>` (with ids) stamps only the source with that exact ref. Prints the written paths, one `skipped (<reason>) <shard>: <ref>` line per source it could not stamp (`not-file`, `has-hash` and `versioned` are only counted), then `stamped N sources in M shards · U unchanged · K skipped (<reason> n, …)`; `--format json`: `{"v":1,"written":[…],"shards","stamped","unchanged","skipped":{"<reason>":n},"details":[{shard,ref,reason}]}`. Reasons: `not-file`, `unresolvable`, `missing`, `directory`, `unreadable`, `has-hash` (`--missing-only`), `drifted` (`--all`) |
 | `questions` | `strata questions list\|show <id>\|ask "<q>" [--blocking id…]\|answer <id>` |
 
 ### Scripts
@@ -187,6 +187,9 @@ superseded_grace_days = 30   # archive-superseded after this many days since upd
 aging_days = 90              # draft/deprecated older than this → question
 local_merge = "off"          # off | ff — fast-forward the default branch at a remote-less finish (D-039)
 source_drift = true          # plan reverify-drift when a `kind: file` source's content hash differs, or (no hash) it changed after its `at` (07 §2)
+conflict_min_shared_words = 3 # resolve-conflict: content words two statements must share to be one claim (07 §2)
+conflict_max_word_diff = 1   # … and at most this many words in only one of them
+conflict_max_extra_words = 3 # … or one holds all the other's words plus at most this many (a qualifier)
 debt_inbox_days = 3          # debt is due when any threshold is crossed (07 §9.1)
 debt_tasks = 10
 debt_days = 7

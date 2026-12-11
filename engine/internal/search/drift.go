@@ -76,7 +76,7 @@ func (s *Searcher) driftedRefs(ctx context.Context, sources map[int64][]hashedSo
 				continue
 			}
 			r, ok := srcref.Parse(src.Ref, root, home)
-			if !ok || r.Rev != "" {
+			if !ok || r.Rev != "" || r.Versioned() {
 				continue
 			}
 			if _, seen := byPath[r.Path]; !seen {

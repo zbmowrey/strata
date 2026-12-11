@@ -211,3 +211,56 @@ func TestSourceDriftByHash(t *testing.T) {
 		t.Errorf("hash-rev: %v", s)
 	}
 }
+
+// TestSourceDriftRefForms: "<path>@<sha>" is checked as the working-tree
+// file (not reported missing), and "<name>@<semver>:<path>" is a published
+// package version that never drifts and is never listed as unresolved.
+func TestSourceDriftRefForms(t *testing.T) {
+	t.Parallel()
+	repo := t.TempDir()
+	gitOn(t, repo, "2026-10-01", "init", "--quiet", "-b", "main")
+	testutil.WriteFile(t, repo, "docs/a.md", "v1\n")
+	testutil.WriteFile(t, repo, "docs/b.md", "v1\n")
+	gitOn(t, repo, "2026-10-01", "add", "-A")
+	gitOn(t, repo, "2026-10-01", "commit", "--quiet", "-m", "v1")
+	testutil.WriteFile(t, repo, "docs/b.md", "v2\n")
+	gitOn(t, repo, "2026-11-03", "commit", "--quiet", "-am", "v2")
+
+	inst, err := config.Open(testutil.CopyFixture(t, "instance-basic"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := "knowledge/infra/drift/"
+	a, b := filepath.Join(repo, "docs", "a.md"), filepath.Join(repo, "docs", "b.md")
+	testutil.WriteFile(t, inst.Root, k+"pin-same.md", driftShardDoc("pin-same", [2]string{a + "@f509f54", "2026-10-15"}))
+	testutil.WriteFile(t, inst.Root, k+"pin-changed.md", driftShardDoc("pin-changed", [2]string{b + "@f509f54 (v1)", "2026-10-15"}))
+	testutil.WriteFile(t, inst.Root, k+"pin-gone.md", driftShardDoc("pin-gone", [2]string{filepath.Join(repo, "docs", "gone.md") + "@f509f54", "2026-10-15"}))
+	testutil.WriteFile(t, inst.Root, k+"pin-hash.md", hashShardDoc("pin-hash", [3]string{a + "@f509f54", "2026-10-15", srcref.HashBytes([]byte("v1\n"))}))
+	testutil.WriteFile(t, inst.Root, k+"pkg-only.md", driftShardDoc("pkg-only",
+		[2]string{"laravel-rust@0.1.4:src/foo.rs", "2026-10-15"}, [2]string{"laravel-rust@0.1.4:src/bar.rs:3-9 (args)", ""}))
+	testutil.WriteFile(t, inst.Root, k+"pkg-mixed.md", driftShardDoc("pkg-mixed",
+		[2]string{"laravel-rust@0.1.4:src/foo.rs", "2026-10-15"}, [2]string{b, "2026-10-15"}))
+	// An existing directory named like a package version is still a path.
+	testutil.WriteFile(t, inst.Root, "vendored@1.2.3/keep.md", "keep\n")
+	testutil.WriteFile(t, inst.Root, k+"dir-named.md", driftShardDoc("dir-named", [2]string{"vendored@1.2.3:src/a.rs", "2026-10-15"}))
+
+	got := driftTasks(t, inst)
+	for _, id := range []string{"pin-same", "pin-hash", "pkg-only"} {
+		if tk, ok := got[id]; ok {
+			t.Errorf("%s: no drift expected: %v", id, tk.Evidence)
+		}
+	}
+	if s := driftSrc(t, got["pin-changed"]); s["via"] != viaGit || s["last_change"] != "2026-11-03" {
+		t.Errorf("pin-changed: %v", s)
+	}
+	if s := driftSrc(t, got["pin-gone"]); s["via"] != viaMissing {
+		t.Errorf("pin-gone: %v", s)
+	}
+	mixed := got["pkg-mixed"]
+	if s := driftSrc(t, mixed); s[evRef] != b || mixed.Evidence["unresolved"] != nil {
+		t.Errorf("pkg-mixed: only the file source drifts, nothing unresolved: %v", mixed.Evidence)
+	}
+	if s := driftSrc(t, got["dir-named"]); s["via"] != viaMissing {
+		t.Errorf("dir-named: a path inside the instance, as before: %v", s)
+	}
+}
