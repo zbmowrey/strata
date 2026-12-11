@@ -376,10 +376,7 @@ func TestStrataLintAndKnowledgeDir(t *testing.T) {
 		t.Fatalf("knowledgeDir default = %q", got)
 	}
 	bin := filepath.Join(t.TempDir(), "strata")
-	testutil.WriteFile(t, filepath.Dir(bin), "strata", "#!/bin/sh\necho \"$@\"\n[ \"$5\" = commit ] && exit 0\nexit 2\n")
-	if err := os.Chmod(bin, 0o700); err != nil { //nolint:gosec // G302: a test stub must be executable
-		t.Fatal(err)
-	}
+	testutil.WriteExecutable(t, bin, "#!/bin/sh\necho \"$@\"\n[ \"$5\" = commit ] && exit 0\nexit 2\n")
 	ok, out := strataLint(context.Background(), bin, dir, []string{"kb/a.md"})
 	if !ok || strings.TrimSpace(out) != "--root "+dir+" lint --stage commit kb/a.md" {
 		t.Fatalf("strataLint: %v %q", ok, out)
