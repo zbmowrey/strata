@@ -22,6 +22,11 @@ Claude Code plugin are versioned together.
   `differs`. New `[garden]` keys `conflict_min_shared_words` (3), `conflict_max_word_diff` (1) and
   `conflict_max_extra_words` (3); no existing key changed.
 
+- **A test that runs a fake tool no longer fails with "text file busy".** The tests wrote an
+  executable and ran it while other tests forked, so a forked child could still hold the file open
+  (seen once in CI on `TestModuleGatesRunPerModule`). Fake tools are now written by
+  `testutil.WriteExecutable`, which holds `syscall.ForkLock` while the file is open.
+
 ## [0.1.33] - 2026-12-10
 
 ### Fixed

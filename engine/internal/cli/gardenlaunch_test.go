@@ -44,9 +44,7 @@ func gitInstance(t *testing.T, prList string) *config.Instance {
 	}
 	bin := t.TempDir()
 	fake := "#!/bin/sh\ncase \"$1 $2\" in\n\"pr create\") echo https://github.com/o/r/pull/7 ;;\n\"pr list\") echo '" + prList + "' ;;\nesac\n"
-	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(fake), 0o755); err != nil { //nolint:gosec // G306: test fake must be executable
-		t.Fatal(err)
-	}
+	testutil.WriteExecutable(t, filepath.Join(bin, "gh"), fake)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	bare := t.TempDir()
 	shell(t, bare, "git", "init", "--quiet", "--bare", "-b", "main")

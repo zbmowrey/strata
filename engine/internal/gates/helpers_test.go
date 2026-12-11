@@ -53,9 +53,7 @@ func tool(t *testing.T, name, body string) string {
 	t.Helper()
 	dir := t.TempDir()
 	p := filepath.Join(dir, name)
-	if err := os.WriteFile(p, []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil { //nolint:gosec // G306: test tool must be executable
-		t.Fatal(err)
-	}
+	testutil.WriteExecutable(t, p, "#!/bin/sh\n"+body+"\n")
 	return p
 }
 
