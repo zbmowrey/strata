@@ -46,7 +46,10 @@ func Specificity(glob string) int {
 }
 
 // Context returns active, non-private documents (shards and scripts) whose
-// applies_to globs match any of paths, ranked by glob specificity.
+// applies_to globs match any of paths, ranked by glob specificity. Paths are
+// instance-relative, or absolute for code outside the instance; a glob that
+// starts with ~/ is expanded and matches absolute paths (a decision recorded
+// in one repository about another).
 func (s *Searcher) Context(ctx context.Context, paths []string, limit int) ([]ContextHit, error) {
 	rows, err := s.db().QueryContext(ctx, `SELECT d.id, d.kind, coalesce(d.type, ''), d.title, coalesce(d.summary, ''), coalesce(d.side_effect, ''), a.glob
 		FROM applies_to a JOIN docs d ON d.rowid = a.doc
@@ -62,7 +65,7 @@ func (s *Searcher) Context(ctx context.Context, paths []string, limit int) ([]Co
 			return nil, fmt.Errorf("context: %w", err)
 		}
 		for _, p := range paths {
-			if ok, _ := doublestar.Match(h.Glob, strings.TrimPrefix(p, "./")); ok {
+			if ok, _ := doublestar.Match(ExpandHome(h.Glob), strings.TrimPrefix(p, "./")); ok {
 				h.Path, h.Specificity = p, Specificity(h.Glob)
 				if prev, seen := best[h.ID]; !seen || h.Specificity > prev.Specificity {
 					best[h.ID] = h

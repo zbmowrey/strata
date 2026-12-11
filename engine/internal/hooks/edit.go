@@ -45,7 +45,7 @@ func (h *handler) preEdit() (outcome, error) {
 	abs := h.in.EditPath()
 	rel, ok := h.rel(abs)
 	if !ok {
-		return outcome{label: "outside"}, nil
+		return h.outsideAdvisory(abs)
 	}
 	if msg := h.guard(abs, rel); msg != "" {
 		return outcome{stderr: msg + "\n", code: 2, label: "blocked"}, nil
@@ -63,6 +63,31 @@ func (h *handler) preEdit() (outcome, error) {
 	text, err := h.advisory(rel)
 	if err != nil || text == "" {
 		return outcome{label: "ok"}, err
+	}
+	return outcome{stdout: additionalContext("PreToolUse", text), label: "advised"}, nil
+}
+
+// labelOutside marks a pre-edit outcome for a file outside the instance.
+const labelOutside = "outside"
+
+// outsideAdvisory surfaces, once per path, the documents whose ~/ applies_to
+// globs match a file outside the instance (a decision about another
+// repository). Nothing outside the instance is guarded.
+func (h *handler) outsideAdvisory(abs string) (outcome, error) {
+	if abs == "" || !filepath.IsAbs(abs) || !h.inst.Config.Hooks.PreEditContext {
+		return outcome{label: labelOutside}, nil
+	}
+	abs = filepath.ToSlash(filepath.Clean(abs))
+	first := false
+	if err := update(h.inst.Root, h.in.SessionID, func(s *State) { first = s.markEdited(abs) }); err != nil {
+		return outcome{}, err
+	}
+	if !first {
+		return outcome{label: labelOutside}, nil
+	}
+	text, err := h.advisory(abs)
+	if err != nil || text == "" {
+		return outcome{label: labelOutside}, err
 	}
 	return outcome{stdout: additionalContext("PreToolUse", text), label: "advised"}, nil
 }
@@ -166,7 +191,7 @@ func cmpOr(a, b string) string {
 func (h *handler) postEdit() (outcome, error) {
 	rel, ok := h.rel(h.in.EditPath())
 	if !ok {
-		return outcome{label: "outside"}, nil
+		return outcome{label: labelOutside}, nil
 	}
 	var reports []string
 	// With gates wired, knowledge lint runs as the strata-lint gate; the

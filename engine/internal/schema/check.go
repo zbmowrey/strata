@@ -44,6 +44,7 @@ const (
 	RuleTrustSources = "trust/sources"
 	RuleTrustEvid    = "trust/evidence"
 	RuleSuperseded   = "status/superseded-by"
+	RuleDecisionPath = "decision/applies-to"
 	RuleSensitive    = "sensitive/location"
 	RuleBodyLines    = "size/body-lines"
 	RuleBodyBytes    = "size/body-bytes"
