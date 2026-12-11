@@ -11,6 +11,7 @@ created: 2026-06-01
 updated: 2026-10-01
 sources:
   - { kind: user, ref: "agreed in planning", at: 2026-06-01 }
+applies_to: []
 ---
 Promotions to production are frozen from Friday 14:00 until Monday 08:00.
 

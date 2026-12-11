@@ -12,6 +12,7 @@ updated: 2026-10-01
 sources:
   - { kind: file, ref: "README.md", at: 2026-06-01 }
 verified_at: 2026-10-01
+applies_to: []
 ---
 New tables use application-generated UUIDv7 keys.
 

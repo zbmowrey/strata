@@ -11,6 +11,7 @@ updated: 2026-10-01
 sources:
   - { kind: file, ref: "README.md", at: 2026-06-01 }
 verified_at: 2026-10-01
+applies_to: []
 ---
 List endpoints return `next_cursor`; offset pagination is not offered.
 
