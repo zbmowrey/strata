@@ -5,6 +5,7 @@
 package srcref
 
 import (
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -16,9 +17,17 @@ const KindFile = "file"
 // Ref is a resolved `kind: file` source reference. Repo and Rev are set
 // for the "<dir> <rev>:<path>" form (Path is then relative to the repo's
 // top level); otherwise Path is absolute and the working tree is read.
+// Pkg is set ("<name>@<version>") for a file in a published package
+// version: Path is then relative to the package, nothing is read, and the
+// source cannot drift (see Versioned).
 type Ref struct {
-	Repo, Rev, Path string
+	Repo, Rev, Path, Pkg string
 }
+
+// Versioned reports whether r names a file in a published package version
+// ("<name>@<semver>:<path>"). Such a file never changes, so it has no
+// content hash to record and is never drifted or missing.
+func (r Ref) Versioned() bool { return r.Pkg != "" }
 
 var (
 	lineSuffix = regexp.MustCompile(`:\d+(-\d+)?$`)
@@ -27,12 +36,24 @@ var (
 	// claim still holds, so such a ref reads the working-tree file instead.
 	shaRev = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
 	atSha  = regexp.MustCompile(`^([^@\s]+)@([0-9a-f]{7,40}):(.+)$`)
+	// pathAtSha is "<path>@<sha>": a path inside a git checkout, pinned to
+	// a commit, with no colon.
+	pathAtSha = regexp.MustCompile(`^(.+)@([0-9a-f]{7,40})$`)
+	// pkgVersion is "<name>@<semver>:<path>": the name holds no path
+	// separator, the version is MAJOR.MINOR.PATCH with an optional
+	// pre-release or build suffix.
+	pkgVersion = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9_.-]*@\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?):(.+)$`)
 )
 
 // Parse resolves a file source ref (docs/spec/02-knowledge.md §2.1):
 // a path relative to root, an absolute or "~/" path, or "<dir> <rev>:<path>".
 // A commit sha as the rev ("<dir> <sha>:<path>", or the legacy
 // "<dir>@<sha>:<path>") is ignored: the working-tree file at <dir>/<path> is read.
+// "<path>@<sha>" is read the same way when <path> lies inside a git work
+// tree and no file is literally named so. "<name>@<semver>:<path>" is a
+// file in a published package version (Ref.Pkg) unless a directory of that
+// name exists under root. Those two forms stat the file system; nothing
+// else here does.
 // A trailing " (…)" annotation, a "#anchor" and a ":N"/":N-M" line suffix
 // are stripped. ok is false for refs it cannot resolve to one file: globs,
 // brace lists, placeholders and free text.
@@ -52,12 +73,60 @@ func Parse(ref, root, home string) (Ref, bool) {
 	if dir, rest, spaced := strings.Cut(s, " "); spaced {
 		return parseRevRef(dir, rest, root, home)
 	}
+	if r, ok := pkgRef(s, root); ok {
+		return r, true
+	}
 	p := stripLocator(s)
 	if p == "" {
 		return Ref{}, false
 	}
 	abs, ok := expandPath(p, root, home)
-	return Ref{Path: abs}, ok
+	if !ok {
+		return Ref{}, false
+	}
+	if m := pathAtSha.FindStringSubmatch(p); m != nil && !exists(abs) {
+		if left, ok := expandPath(m[1], root, home); ok && inWorkTree(left) {
+			return Ref{Path: left}, true
+		}
+	}
+	return Ref{Path: abs}, true
+}
+
+// pkgRef reads "<name>@<semver>:<path>" as a file in a published package
+// version. A directory named "<name>@<semver>" under root wins: the ref is
+// then a path inside the instance, as it always was.
+func pkgRef(s, root string) (Ref, bool) {
+	m := pkgVersion.FindStringSubmatch(s)
+	if m == nil {
+		return Ref{}, false
+	}
+	p := strings.TrimPrefix(stripLocator(m[2]), "./")
+	if p == "" || strings.ContainsAny(p, " \t") {
+		return Ref{}, false
+	}
+	if fi, err := os.Stat(filepath.Join(root, m[1])); err == nil && fi.IsDir() {
+		return Ref{}, false
+	}
+	return Ref{Pkg: m[1], Path: filepath.ToSlash(filepath.Clean(p))}, true
+}
+
+func exists(p string) bool {
+	_, err := os.Lstat(p)
+	return err == nil
+}
+
+// inWorkTree reports whether p lies inside a git work tree: p or one of
+// its parents holds a ".git" entry (a directory, or the file of a linked
+// work tree or submodule). p itself need not exist.
+func inWorkTree(p string) bool {
+	for d := filepath.Clean(p); ; d = filepath.Dir(d) {
+		if exists(filepath.Join(d, ".git")) {
+			return true
+		}
+		if d == filepath.Dir(d) {
+			return false
+		}
+	}
 }
 
 // parseRevRef parses the "<dir> <rev>:<path>" form.

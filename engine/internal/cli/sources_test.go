@@ -36,6 +36,13 @@ func TestSourcesStampAndDriftMarkers(t *testing.T) { //nolint:paralleltest // se
 	if err := json.Unmarshal([]byte(out), &res); err != nil || code != 0 || res.V != 1 || res.Unchanged != 1 || res.Stamped != 0 || res.Written == nil || res.Skipped["missing"] != 1 {
 		t.Fatalf("stamp json: %d %v %q", code, err, out)
 	}
+	// --source: one source by its ref; an unknown ref is a usage error.
+	if out, _, code = run(t, "--root", dir, "sources", "stamp", "zebra-cli", "--source", "notes/a.yaml (replicas)"); code != 0 || out != "stamped 0 sources in 0 shards · 1 unchanged\n" {
+		t.Fatalf("stamp --source: %d %q", code, out)
+	}
+	if _, _, code = run(t, "--root", dir, "sources", "stamp", "zebra-cli", "--source", "notes/a.yaml"); code != fail.Usage {
+		t.Fatalf("stamp --source with an unknown ref: %d", code)
+	}
 	if _, _, code = run(t, "--root", dir, "sources", "stamp"); code != fail.Usage {
 		t.Fatalf("no ids: %d", code)
 	}
