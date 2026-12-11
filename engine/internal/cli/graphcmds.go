@@ -89,7 +89,7 @@ func newContextCmd(a *app) *cobra.Command {
 				return err
 			}
 			defer func() { _ = ix.Close() }()
-			paths, err := relPaths(inst.Root, args)
+			paths, err := contextPaths(inst.Root, args)
 			if err != nil {
 				return err
 			}

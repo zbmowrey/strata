@@ -205,7 +205,7 @@ Neighbors in the link graph (outbound, inbound, shared tags weighted by IDF), as
 
 ### 6.4 `strata context <path…>`
 
-Documents whose `applies_to` globs match the given code paths, plus scripts whose manifest `applies_to` match, ranked by glob specificity. Used by the pre-edit advisory hook ([08](08-claude-integration.md) §4.2) and directly by Claude before working in an unfamiliar area.
+Documents whose `applies_to` globs match the given code paths, plus scripts whose manifest `applies_to` match, ranked by glob specificity. A path inside the instance is matched instance-relative; a path outside it stays absolute and is matched by globs that start with `~/` (expanded to the home directory), so a decision recorded in one repository about another is found. The pre-edit advisory does the same for files outside the instance. Used by the pre-edit advisory hook ([08](08-claude-integration.md) §4.2) and directly by Claude before working in an unfamiliar area.
 
 ### 6.5 `strata map [domain] [--depth N]`
 

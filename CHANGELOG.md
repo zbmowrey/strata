@@ -6,6 +6,18 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+### Added
+
+- **Decisions about other repositories reach the reader (know lab L-077, roadmap R-69/R-70).**
+  `strata context` no longer refuses a path outside the instance: it matches it against
+  `applies_to` globs that start with `~/` (for example `~/code/k8s/infra/tube/**`). The pre-edit
+  advisory does the same when Claude edits a file in another repository. In know's lab, a code
+  reviewer given the decision notes for the changed paths raised objections to recorded decisions
+  in 2 of 60 reviews instead of 30, with no planted bug missed.
+- **Lint warning `decision/applies-to`.** A `type: decision` shard without `applies_to` is
+  warned about (non-blocking): `strata context` cannot surface it. `applies_to: []` records that
+  it governs no path.
+
 ## [0.1.33] - 2026-12-10
 
 ### Fixed
