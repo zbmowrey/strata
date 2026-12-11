@@ -33,6 +33,7 @@ type driftSource struct {
 	ref, at, hash string
 	file          srcref.Ref
 	ok            bool
+	versioned     bool // a published package version: cannot drift, not checked
 }
 
 // driftShard is an active shard with at least one file source.
@@ -99,6 +100,9 @@ func (r *run) driftSources() ([]driftShard, map[srcref.Ref]driftProbe) {
 				continue
 			}
 			ds := r.driftSource(s, home)
+			if ds.versioned {
+				continue
+			}
 			if ds.ok {
 				k := keys[ds.file]
 				k.hashed = k.hashed || ds.hash != ""
@@ -121,8 +125,13 @@ func (r *run) driftSource(s map[string]string, home string) driftSource {
 	if srcref.ValidHash(s["hash"]) {
 		ds.hash = s["hash"]
 	}
+	file, ok := srcref.Parse(ds.ref, r.inst.Root, home)
+	if ok && file.Versioned() {
+		ds.versioned = true
+		return ds
+	}
 	if _, err := time.Parse(time.DateOnly, ds.at); err == nil || ds.hash != "" {
-		ds.file, ds.ok = srcref.Parse(ds.ref, r.inst.Root, home)
+		ds.file, ds.ok = file, ok
 	}
 	return ds
 }

@@ -118,6 +118,9 @@ func (p *Prober) revTop(ctx context.Context, ref Ref) (string, bool) {
 
 // LastChange reports when ref's file last changed.
 func (p *Prober) LastChange(ctx context.Context, ref Ref) Change {
+	if ref.Versioned() {
+		return Change{Unresolved: true} // nothing to read: callers skip these
+	}
 	if ref.Rev != "" {
 		return p.changeAtRev(ctx, ref)
 	}
@@ -160,6 +163,9 @@ func (p *Prober) changeAtRev(ctx context.Context, ref Ref) Change {
 // Content hashes ref's file as it is now: the working-tree file, or for a
 // "<dir> <rev>:<path>" ref the blob at that rev.
 func (p *Prober) Content(ctx context.Context, ref Ref) Content {
+	if ref.Versioned() {
+		return Content{Unresolved: true} // nothing to read: callers skip these
+	}
 	if ref.Rev != "" {
 		return p.contentAtRev(ctx, ref)
 	}

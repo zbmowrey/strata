@@ -6,6 +6,30 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Source refs `<path>@<sha>` and `<name>@<semver>:<path>` no longer plan false drift (know
+  roadmap R-83).** The garden read both forms as paths that do not exist and planned
+  `reverify-drift` with `via: missing`. `<path>@<sha>` (a path inside a git checkout pinned to a
+  commit, no colon) is now read like `<dir>@<sha>:<path>`: when the suffix is 7 to 40 hex digits,
+  the path lies inside a git work tree and no file is literally named so, the working-tree file is
+  checked. `<name>@<semver>:<path>` (a file in a published package version, such as
+  `laravel-rust@0.1.4:src/foo.rs`) is immutable: it is never drifted, missing or unresolved in a
+  garden plan, search does not check it, and `strata sources stamp` skips it as `versioned`. No
+  registry is read. A directory named `<name>@<semver>` in the instance root keeps the old reading.
+
+### Added
+
+- **`strata sources stamp <id> --source <ref>`** stamps only the source with that ref (the exact
+  text in the shard's frontmatter; repeatable) and leaves the shard's other sources' `hash` and `at`
+  unchanged. A ref that none of the given shards cites is a usage error and nothing is written.
+  Without the flag the command behaves as before.
+
+### Security
+
+- Go toolchain 1.27.4 → 1.27.5 for four advisories (among them GO-2026-7052, net/http, and GO-2026-7038, encoding/json) in the
+  standard library, flagged by govulncheck.
+
 ## [0.1.32] - 2026-12-10
 
 ### Fixed
