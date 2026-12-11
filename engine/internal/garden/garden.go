@@ -39,6 +39,9 @@ type run struct {
 	today time.Time
 	data  *corpusData
 	tel   []telemetry.Record
+	// rolled are the days retention reduced to counts (telemetry.Rolled):
+	// they extend how far back usage is known past the raw events.
+	rolled []telemetry.RolledDay
 }
 
 // Run executes the deterministic phase. With Apply it holds garden.lock
@@ -82,8 +85,11 @@ func (r *run) analyze() error {
 	if r.tel, err = telemetry.Read(r.inst, r.today.AddDate(-1, 0, 0)); err != nil {
 		return err
 	}
+	if r.rolled, err = telemetry.Rolled(r.inst, r.today.AddDate(-1, 0, 0)); err != nil {
+		return err
+	}
 	for _, a := range []func() error{
-		r.inbox, r.duplicates, r.oversize, r.orphans, r.drift, r.stale, r.cold, r.retire, r.gaps, r.projects,
+		r.inbox, r.duplicates, r.oversize, r.orphans, r.drift, r.stale, r.flags, r.cold, r.retire, r.gaps, r.projects,
 		r.promotions, r.scriptify, r.brokenLinks, r.conflicts, r.answers, r.deprecatedScripts, r.benchGrow,
 		r.instanceChecks,
 	} {

@@ -37,6 +37,8 @@ gates: [semgrep:fixture-teardown]      # optional; gates that enforce this
 supersedes: [old-fixture-advice]       # optional
 compatible_with: [fixture-scope-advice] # optional; shards reviewed side by side with this one and found not to contradict it (suppresses resolve-conflict for the pair)
 distinct_from: [fixture-teardown-order] # optional; shards reviewed side by side with this one and found not to duplicate it (suppresses dup/candidate and merge-duplicates for the pair)
+departs_from:                          # optional; general shards this one breaks on purpose (§2.4)
+  db-fixture-scope-default: { reason: contract, what: "fixtures here are module-scoped; the session rule does not hold" }
 superseded_by: null                    # set when status=superseded
 occurrences: 2                         # optional; gotcha/correction recurrence count — promotion signal
 sensitive: false                       # optional; true only valid under knowledge/_private/
@@ -47,11 +49,13 @@ sensitive: false                       # optional; true only valid under knowled
 
 `kind` ∈ `user` (the human said so; `ref` = short quote or context), `url`, `file` (repo path + optional line/anchor), `commit` (sha), `session` (project log anchor), `script` (script id + invocation that verified it), `doc` (external doc title/version). `at` is the date observed. Sources are what make correction possible: a shard without a source can't be re-verified.
 
-A `file` ref takes one of three forms: a path relative to the instance root (`engine/internal/x.go`); an absolute path or one starting `~/` (`~/code/nas/CLAUDE.md`); or `<dir> <rev>:<path>`, the path as of a git revision in the repository at `<dir>` (`~/code/k8s origin/main:docs/nas.md`), for a branch the working tree does not hold. Cite the working-tree path rather than a commit: a commit sha as the rev (`<dir> <sha>:<path>`, or the legacy `<dir>@<sha>:<path>`) is ignored and `<dir>/<path>` is read, because a pinned commit never changes and so cannot show drift. A trailing ` (…)` annotation, a `#anchor` and a `:N` / `:N-M` line suffix may follow and are ignored when the file is resolved. Refs with glob, brace or placeholder characters (`*`, `{`, `<`) are allowed but cannot be checked. The gardener compares each resolvable file's last change (git commit date, else mtime) with `at` and plans `reverify-drift` when the file changed later or is gone ([07](07-gardener.md) §2). So **bump a source's `at` whenever you re-verify the claim against that file**, as you bump `verified_at`; an `at` left at the first observation makes every later edit to the file look like drift.
+A `file` ref takes one of three forms: a path relative to the instance root (`engine/internal/x.go`); an absolute path or one starting `~/` (`~/code/nas/CLAUDE.md`); or `<dir> <rev>:<path>`, the path as of a git revision in the repository at `<dir>` (`~/code/k8s origin/main:docs/nas.md`), for a branch the working tree does not hold. Cite the working-tree path rather than a commit: a commit sha as the rev (`<dir> <sha>:<path>`, or the legacy `<dir>@<sha>:<path>`) is ignored and `<dir>/<path>` is read, because a pinned commit never changes and so cannot show drift. A trailing ` (…)` annotation, a `#anchor` and a `:N` / `:N-M` line suffix may follow and are ignored when the file is resolved. Refs with glob, brace or placeholder characters (`*`, `{`, `<`) are allowed but cannot be checked. A `file` source may carry `hash`: the content hash of the cited file when the source was recorded or last verified, written as `xxh3:` plus 16 lowercase hex digits (XXH3-64 of the file's raw bytes; it detects change and is not a security digest). `strata lint` rejects a malformed `hash` and a `hash` on any other kind (`type`). Nobody writes it by hand: **`strata sources stamp <id>…`** records it for each `file` source of the given shards that resolves to one existing file (for `<dir> <rev>:<path>`, the blob at that rev) and sets that source's `at` to today (`--keep-dates` leaves `at`; `--missing-only` leaves sources that already have a hash). Sources it cannot hash are skipped and counted by reason: `not-file` (another kind), `unresolvable` (glob, brace list, placeholder, free text), `missing`, `directory`, `unreadable` (read or git failure, unknown rev). It edits only those sources' `hash` and `at`, keeping every other byte of the file when the list is in block style (a flow-style `sources: [...]` list, or items with comments, are re-rendered as a block list of flow maps); it does not touch `updated` or `verified_at`, which record that someone re-read the shard. `--all` stamps every live shard, for adopting hashes, and skips (`drifted`) any source whose own evidence says the file already changed (its hash differs, or it has no hash and the file changed after `at`), so a bulk run cannot bless a stale shard.
+
+Drift is judged per source. With a `hash`, the source has drifted when the file's current content hash differs: exact, so a change on the `at` day counts and a touch or an identical rewrite does not. Without one, the gardener compares the file's last change (git commit date, else mtime) with `at`, at day precision. Either way it plans `reverify-drift` when the file changed or is gone ([07](07-gardener.md) §2), and `strata search` / `strata show` mark a shard with a drifted hashed source `(drifted)` ([03](03-search.md) §6.1). So **after you verify a shard against a file, run `strata sources stamp <id>`** (or, without hashes, bump the source's `at`), as you bump `verified_at`; a source left at its first observation makes every later edit to the file look like drift.
 
 ### 2.2 Validation
 
-`strata lint` validates every shard against the schema (compiled into the engine; instance-level extra required fields allowed via `[knowledge] extra_required`). Errors are blocking at the edit stage for the touched file and at commit/CI for all files. Unknown frontmatter keys are a warning (allows user extensions; Obsidian adds its own keys).
+`strata lint` validates every shard against the schema (compiled into the engine; instance-level extra required fields allowed via `[knowledge] extra_required`). Errors are blocking at the edit stage for the touched file and at commit/CI for all files. Unknown frontmatter keys are a warning (allows user extensions; Obsidian adds its own keys). `departs_from` has its own rules (§2.4).
 
 Beyond the schema, the **write-time completeness rules** (D-034) check that knowledge is finished: `link/orphan` (a live public shard needs an inbound link: a wikilink from a non-hub shard, a playbook or a project file, or its id in the `shards:` list of a playbook, a project.md or a script manifest; the only live public shard is exempt, since nothing exists to link to it), `shard/placeholder` (no `TODO` skeleton or `<!-- fill: … -->` marker left in title, summary or body), `inbox/unfiled` (§8.1), `hubs/stale` (§6), `dup/candidate` (a shard whose title or body likely duplicates another live shard, unless `distinct_from` records the review) and `tag/new` (a tag no other shard or playbook uses, unless `.strata/vocabulary.txt` lists it; a warning). They never block an edit; they block the session's own work at `stop` and staged files at `commit`, and advise for legacy gaps. Severity per stage: [06](06-gates.md) §2.2.
 
@@ -61,6 +65,34 @@ Tags are a shared vocabulary: reuse an existing tag before inventing one. `tag/n
 no other shard or playbook uses and names the nearest existing tags. A tag that is meant to be new
 goes in `.strata/vocabulary.txt`, one per line (`#` comments and blank lines are ignored; matching is
 case-insensitive), which silences the warning for it.
+
+### 2.4 Departures
+
+A specific shard can break a general one on purpose: a repo's contract ("this service sends
+webhooks without retries or signatures") overrides a principle ("webhooks: retry with backoff, sign
+payloads"). The specific shard records it in `departs_from`, a mapping of document id to
+`{ reason, what }`: `reason` says why (from `[knowledge] departure_reasons` when the instance
+sets that list, else any word), and `what` is one clause, at most 120 characters, naming the part
+of the general shard that does not hold. Record only deliberate departures, never an accidental gap
+(that is a bug or a stale shard).
+
+Only the specific shard is written. The inverse ("these shards break me") is **derived, never
+stored** in the general shard's file: markdown is the source of truth and everything else is
+regenerable (D-007), so a departure lives in one place, is added or removed with one edit, and the
+general shard does not have to change (or be re-verified) when an exception appears. The index keeps
+the edges in a `departures` table ([03](03-search.md) §3), and `search` and `show` present them
+with the general shard: a `↳ departed by: …` line under its search hit and a derived
+`## Departures (derived: shards that break this on purpose)` section after its body
+([03](03-search.md) §6.1, §6.2). Only live public shards count as sources (not archived, superseded,
+deprecated or private). The `what` text and the reasons never enter BM25, the embedding text or any
+ranking feature: rankings are identical with and without `departs_from`. `meta.` filters reach
+the entries like any other frontmatter: `meta.departs_from.<id>.reason:contract`.
+
+`strata lint` checks every entry (all errors): `departs/shape` (not a mapping of id to
+`{ reason, what }`, or another key inside an entry), `departs/unknown-target` (no document has the
+id; an alias is named with its id in the hint), `departs/reason` (missing, or outside
+`departure_reasons`), `departs/what` (missing, empty, longer than 120 characters or more than one
+line) and `departs/self` (a shard departing from itself).
 
 ## 3. Types
 

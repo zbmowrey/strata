@@ -268,6 +268,31 @@ test('model tools: strata_search and strata_show', async ($, on) => {
   })
   expect(shown.result).toBe('# pytest-fixture-teardown\nBody.\n')
   expect(calls).toContainEqual(['strata', 'show', 'pytest-fixture-teardown', '--links', '1'])
+  await $.tool.call({
+    tool: 'mcp__strata__strata_search',
+    query: 'stop the box sleeping',
+    limit: 5,
+    also: ['pmset sleep disable', 'macos power settings'],
+  })
+  expect(calls).toContainEqual([
+    'strata',
+    'search',
+    'stop the box sleeping',
+    '--limit',
+    '5',
+    '--also',
+    'pmset sleep disable',
+    '--also',
+    'macos power settings',
+    '--format',
+    'json',
+  ])
+  await $.tool.call({
+    tool: 'mcp__strata__strata_show',
+    ids: ['pytest-fixture-teardown#fix'],
+    budget: 800,
+  })
+  expect(calls).toContainEqual(['strata', 'show', 'pytest-fixture-teardown#fix', '--budget', '800'])
 })
 
 test('/garden: tidy, plan-only, and the gardener hand-off', async ($, on) => {

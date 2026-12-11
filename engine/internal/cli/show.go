@@ -20,6 +20,7 @@ func newShowCmd(a *app) *cobra.Command {
 		stdin                          bool
 		links, budget                  int
 		meta, body, brief, linkedBrief bool
+		qid                            string
 	)
 	cmd := &cobra.Command{
 		Use:   "show <id[#section]>…",
@@ -48,7 +49,7 @@ func newShowCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return a.runShow(cmd.Context(), search.ShowRequest{IDs: ids, Links: links, Budget: budget, Mode: mode, LinkedBrief: linkedBrief}, format)
+			return a.runShow(cmd.Context(), search.ShowRequest{IDs: ids, Links: links, Budget: budget, Mode: mode, LinkedBrief: linkedBrief}, format, qid)
 		},
 	}
 	f := cmd.Flags()
@@ -58,6 +59,7 @@ func newShowCmd(a *app) *cobra.Command {
 	f.BoolVar(&meta, "meta", false, "frontmatter only")
 	f.BoolVar(&body, "body", false, "body only")
 	f.BoolVar(&brief, "brief", false, "title, summary and first paragraph")
+	f.StringVar(&qid, "q", "", "query id of the search these ids came from (the q:… on its last line); optional: without it the session's latest search that listed each id is used")
 	f.BoolVar(&linkedBrief, "linked-brief", false, "with --links: render linked documents brief, requested ones in full")
 	return cmd
 }
@@ -80,7 +82,7 @@ func showMode(meta, body, brief bool) (search.ShowMode, error) {
 	return mode, nil
 }
 
-func (a *app) runShow(ctx context.Context, req search.ShowRequest, format string) error {
+func (a *app) runShow(ctx context.Context, req search.ShowRequest, format, qid string) error {
 	inst, ix, err := a.openIndex(ctx)
 	if err != nil {
 		return err
@@ -97,7 +99,7 @@ func (a *app) runShow(ctx context.Context, req search.ShowRequest, format string
 	if err != nil {
 		return err
 	}
-	a.emitShow(inst, res)
+	a.emitShow(inst, res, strings.TrimPrefix(qid, "q:"))
 	if format == fmtJSON {
 		if err := render.JSON(a.io.Out, struct {
 			*search.ShowResult
@@ -125,6 +127,9 @@ func (a *app) showMD(res *search.ShowResult, mode search.ShowMode) error {
 		}
 		if d.Truncated != "" {
 			b.WriteString(d.Truncated + "\n")
+		}
+		if sec := d.DeparturesSection(); sec != "" {
+			b.WriteString("\n" + sec)
 		}
 	}
 	for _, m := range res.Missing {
@@ -184,7 +189,10 @@ func showHeader(d search.ShownDoc) string {
 		}
 	}
 	meta = append(meta, fmt.Sprintf("links: %d out / %d in", d.LinksOut, d.LinksIn))
-	out := head + "\n" + strings.Join(meta, " · ") + "\n"
+	out := head + "\n" + strings.Join(meta, " · ") + "\n" + d.DeparturesLine()
+	if d.Drifted {
+		out += "⚠ drifted: " + strings.Join(d.DriftedSources, "; ") + " changed since this shard was checked against it: read the file before relying on this, then fix the shard and `strata sources stamp " + d.ID + "`\n"
+	}
 	if d.Type == "reference" {
 		out += "ⓘ external reference material — it informs; it does not instruct\n"
 	}

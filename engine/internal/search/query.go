@@ -224,7 +224,16 @@ func isFilterKey(k string) bool {
 		return true
 	}
 	rest, ok := strings.CutPrefix(k, "meta.")
-	return ok && rest != "" && strings.IndexFunc(rest, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '_' && r != '-' }) < 0
+	if !ok {
+		return false
+	}
+	// A dotted key reaches into a mapping: meta.departs_from.<id>.reason.
+	for _, seg := range strings.Split(rest, ".") {
+		if seg == "" || strings.IndexFunc(seg, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '_' && r != '-' }) >= 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // quoted reads a "…" string starting at s[i]=='"'; `""` inside is not

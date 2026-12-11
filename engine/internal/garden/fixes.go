@@ -2,6 +2,7 @@ package garden
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path"
 	"path/filepath"
@@ -93,12 +94,12 @@ func (r *run) normalizeFiles(rels []string) error {
 }
 
 func (r *run) pruneTelemetry() error {
-	n, err := telemetry.Prune(r.inst, r.today)
+	rep, err := telemetry.Prune(r.inst, r.today, false)
 	if err != nil {
 		return err
 	}
-	if n > 0 {
-		r.fix("telemetry", "pruned "+render.Plural(n, "event")+" past retention", nil)
+	if rep.Events > 0 {
+		r.fix("telemetry", fmt.Sprintf("pruned %s past retention (days kept as counts: %d)", render.Plural(rep.Events, "event"), len(rep.Days)), nil)
 	}
 	return nil
 }

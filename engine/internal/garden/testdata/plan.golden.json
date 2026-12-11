@@ -18,6 +18,7 @@
     "resolve-conflict": 1,
     "reverify-drift": 1,
     "reverify-stale": 3,
+    "review-flag": 1,
     "scriptify": 1,
     "split-oversize": 1,
     "stale-project": 1
@@ -28,7 +29,7 @@
     "patterns": 11,
     "reconciliation": 2,
     "retirement": 5,
-    "validation": 8
+    "validation": 9
   },
   "generated": "2026-11-07",
   "fixes": [],
@@ -65,11 +66,12 @@
     },
     {
       "evidence": {
-        "body_jaccard": 0.66,
+        "body_jaccard": 0.7,
         "paths": [
           "knowledge/database/postgres/pg-connection-pool-size.md",
           "knowledge/database/postgres/postgres-connection-pool.md"
         ],
+        "signal": "lexical",
         "title_dice": 1
       },
       "id": "merge-duplicates:pg-connection-pool-size+postgres-connection-pool",
@@ -80,7 +82,8 @@
       "targets": [
         "pg-connection-pool-size",
         "postgres-connection-pool"
-      ]
+      ],
+      "rank": 2
     },
     {
       "evidence": {
@@ -586,6 +589,31 @@
     },
     {
       "evidence": {
+        "flags": 2,
+        "kinds": {
+          "stale": 1,
+          "unclear": 1
+        },
+        "last": "2026-11-06",
+        "path": "knowledge/api/auth/jwt-clock-skew.md",
+        "reasons": [
+          "unclear: says both 30 s and 60 s of leeway",
+          "stale: cites the library we replaced in March"
+        ],
+        "sessions": 2
+      },
+      "id": "review-flag:jwt-clock-skew",
+      "type": "review-flag",
+      "class": "validation",
+      "risk": "low",
+      "suggested_action": "re-read it against its sources and fix what the readers reported, or decide it stands; then run `strata flag \u003cid\u003e resolved \"\u003cwhat you did\u003e\"`",
+      "targets": [
+        "jwt-clock-skew"
+      ],
+      "rank": 2
+    },
+    {
+      "evidence": {
         "path": "knowledge/infra/k8s/k8s-old-ingress.md",
         "window_days": 180
       },
@@ -834,18 +862,21 @@
     },
     {
       "evidence": {
-        "count": 3,
+        "count": 12,
+        "days": 3,
         "first_token": "docker",
-        "sessions": 3
+        "sessions": 3,
+        "typical_length": 40
       },
       "id": "scriptify:bash:00000000000000aa",
       "type": "scriptify",
       "class": "patterns",
       "risk": "low",
-      "suggested_action": "write a script for this repeated command (strata new script …)",
+      "suggested_action": "a `docker …` command ran 12 times in 3 sessions; telemetry keeps no command text, so if you recognise it write a script (strata new script …), otherwise `strata garden dismiss scriptify:bash:00000000000000aa`",
       "targets": [
         "bash:00000000000000aa"
-      ]
+      ],
+      "rank": 36
     },
     {
       "evidence": {

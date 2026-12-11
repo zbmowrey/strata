@@ -2,13 +2,17 @@ package cli
 
 import (
 	"bytes"
+	"database/sql"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/zbmowrey/strata/engine/internal/embed"
 	"github.com/zbmowrey/strata/engine/internal/fail"
+	"github.com/zbmowrey/strata/engine/internal/index"
 	"github.com/zbmowrey/strata/engine/internal/testutil"
 )
 
@@ -149,4 +153,48 @@ func TestSearchFallbackWhenIndexBroken(t *testing.T) {
 	if code != 0 || !strings.Contains(errOut, "falling back to a full scan") || !strings.Contains(out, "pytest-fixture-teardown") {
 		t.Fatalf("code=%d out=%q err=%q", code, out, errOut)
 	}
+}
+
+// --no-refresh must not answer from an index of another schema version, by
+// emptying it or by a full scan (know lab L-082).
+func TestSearchNoRefreshRefusesOtherSchemaVersion(t *testing.T) {
+	t.Parallel()
+	dir := testutil.CopyFixture(t, "instance-basic")
+	want, errOut, code := run(t, "--root", dir, "search", "index", "--limit", "3", "--format", "jsonl")
+	if code != 0 || want == "" {
+		t.Fatalf("baseline: code=%d stderr=%q", code, errOut)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(dir, index.DBFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(t.Context(), "PRAGMA user_version = 99"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	out, errOut, code := run(t, "--root", dir, "--no-refresh", "search", "index", "--limit", "3", "--format", "jsonl")
+	if code != fail.Runtime || out != "" || !strings.Contains(errOut, "schema version 99, this strata reads "+strconv.Itoa(index.SchemaVersion)) {
+		t.Fatalf("mismatch with --no-refresh: code=%d stdout=%q stderr=%q", code, out, errOut)
+	}
+	// Without --no-refresh the index is rebuilt and the same documents come back.
+	out, errOut, code = run(t, "--root", dir, "search", "index", "--limit", "3", "--format", "jsonl")
+	if code != 0 || hitIDs(out) != hitIDs(want) {
+		t.Fatalf("after rebuild: code=%d stderr=%q\ngot  %s\nwant %s", code, errOut, hitIDs(out), hitIDs(want))
+	}
+}
+
+// hitIDs lists the "id" values of jsonl search output, in order.
+func hitIDs(jsonl string) string {
+	var ids []string
+	for line := range strings.SplitSeq(strings.TrimSpace(jsonl), "\n") {
+		var hit struct {
+			ID string `json:"id"`
+		}
+		if json.Unmarshal([]byte(line), &hit) == nil && hit.ID != "" {
+			ids = append(ids, hit.ID)
+		}
+	}
+	return strings.Join(ids, ",")
 }

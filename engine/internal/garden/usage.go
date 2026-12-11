@@ -9,12 +9,10 @@ import (
 
 // Telemetry-driven thresholds (docs/spec/07-gardener.md §2, §4).
 const (
-	GapRepeats        = 2  // zero-result searches of one query within GapWindow
-	GapWindow         = 30 // days
-	ScriptifyRepeats  = 3  // same normalized bash command …
-	ScriptifySessions = 2  // … across this many sessions
-	CoAccessSessions  = 3  // sessions showing the same ≥ 3 shards together
-	DeprecatedIdle    = 90 // days without runs before a deprecated script is removed
+	GapRepeats       = 2  // zero-result searches of one query within GapWindow
+	GapWindow        = 30 // days
+	CoAccessSessions = 3  // sessions showing the same ≥ 3 shards together
+	DeprecatedIdle   = 90 // days without runs before a deprecated script is removed
 )
 
 func normQuery(q string) string { return strings.Join(strings.Fields(strings.ToLower(q)), " ") }
@@ -79,36 +77,6 @@ func (r *run) benchGrow() error {
 		}
 		r.add(newTask(BenchGrow, Low, "add the query to .strata/bench/retrieval.yaml with its relevant ids", []string{"query:" + q},
 			map[string]any{"query": q, "zero_results_before": s.zero}))
-	}
-	return nil
-}
-
-// scriptify: the same normalized command repeated across sessions.
-func (r *run) scriptify() error {
-	type stat struct {
-		sessions map[string]bool
-		token    string
-		n        int
-	}
-	by := map[string]*stat{}
-	for _, e := range r.tel {
-		h := e.Str("normalized_hash")
-		if e.Name != "bash" || h == "" || e.Str("first_token") == "strata" {
-			continue
-		}
-		s := by[h]
-		if s == nil {
-			s = &stat{sessions: map[string]bool{}, token: e.Str("first_token")}
-			by[h] = s
-		}
-		s.n++
-		s.sessions[e.Session] = true
-	}
-	for h, s := range by {
-		if s.n >= ScriptifyRepeats && len(s.sessions) >= ScriptifySessions {
-			r.add(newTask(Scriptify, Low, "write a script for this repeated command (strata new script …)", []string{"bash:" + h},
-				map[string]any{"first_token": s.token, "count": s.n, "sessions": len(s.sessions)}))
-		}
 	}
 	return nil
 }
@@ -192,9 +160,19 @@ func (r *run) coAccess() {
 }
 
 // deprecatedScripts: deprecated scripts nobody ran for DeprecatedIdle days.
+// Runs on days past the telemetry retention survive as per-script counts; a
+// day the cutoff falls in counts whole, the generous side for a script.
 func (r *run) deprecatedScripts() error {
 	cutoff := r.today.AddDate(0, 0, -DeprecatedIdle)
 	ran := map[string]bool{}
+	for _, d := range r.rolled {
+		if d.Day.AddDate(0, 0, 1).Before(cutoff) {
+			continue
+		}
+		for id := range d.Ran {
+			ran[id] = true
+		}
+	}
 	for _, e := range r.tel {
 		if e.Name == "script_run" && e.Time.After(cutoff) {
 			ran[e.Str("id")] = true
@@ -211,6 +189,9 @@ func (r *run) deprecatedScripts() error {
 
 // telemetrySince reports whether telemetry reaches back to t.
 func (r *run) telemetrySince(t time.Time) bool {
+	if len(r.rolled) > 0 && !r.rolled[0].Day.After(t) {
+		return true
+	}
 	return len(r.tel) > 0 && !r.tel[0].Time.After(t)
 }
 

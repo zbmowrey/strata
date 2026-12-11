@@ -66,9 +66,11 @@ hub: hubs are generated and do not count. Then link out from the new shard to wh
 builds on. An id in a playbook's, project.md's or script manifest's `shards:` also counts.
 
 **Duplicates.** `strata new shard` and `file --new` refuse a likely duplicate (similar
-title, alias or body) and list the candidates. Extend the existing shard instead
-(`--into`); only if it really is a different claim, pass `--distinct-from <id>` (recorded
-as `distinct_from`, so the pair is never flagged again). `--force` is a last resort.
+title, alias or body, or, where the embedding model is installed, a paraphrase: "embedding
+cosine 0.91") and list the candidates. `strata capture` marks such a shard among its
+`related:` lines as "likely duplicate". Extend the existing shard instead (`--into`); only
+if it really is a different claim, pass `--distinct-from <id>` (recorded as
+`distinct_from`, so the pair is never flagged again). `--force` is a last resort.
 
 `strata check --changed` must be clean before you stop.
 
@@ -89,7 +91,21 @@ created, updated`; `sources` (kind ∈ user/url/file/commit/session/script/doc, 
 - Cite the `file` that backs each concrete value (version, size, count, IP, setting). A value
   with no file behind it can't be re-checked. Cite the working-tree path
   (`~/code/k8s/docs/cnpg.md`), not a commit: a pinned sha never drifts, so it hides staleness,
-  and git may delete it. When you re-verify a shard, bump that source's `at`. The garden's `reverify-drift` task flags file sources that changed after their `at`.
+  and git may delete it.
+- After you write or re-verify a shard against the files it cites, run
+  `strata sources stamp <id>`: it records each cited file's content hash (`hash: "xxh3:…"`) and
+  sets that source's `at` to today. Never type a hash yourself. From then on a change to the
+  file, the same day included, marks the shard `(drifted)` in search and plans the garden's
+  `reverify-drift`. Stamp only what you checked: a stamp says "this shard matches the file as
+  it is now". Without a hash, drift falls back to the file's last change date against `at`.
+- A specific shard that deliberately breaks a general one (a repo contract against a fleet
+  principle) records it on the **specific** shard, never the general one:
+  `departs_from: { webhooks-principle: { reason: contract, what: "no retries or signatures; a failed send is dropped" } }`.
+  `reason` comes from `[knowledge] departure_reasons` when the instance sets it; `what` is one
+  clause (≤ 120 chars) naming the part of the target that does not hold. Search and show derive
+  the inverse on the general shard. Only for deliberate departures: an accidental gap is a bug
+  to fix or a shard to correct, not a departure. `strata lint` checks the shape, the target id,
+  the reason and `what` (`departs/*`, errors).
 - Useful: `aliases` (other names people search), `applies_to` (code globs → pre-edit
   advisory), `scripts:`/`gates:` (enforcement), `verify: {script: …}`, `review_after`,
   `expires: YYYY-MM-DD` (a dated claim; archived after that day).

@@ -35,6 +35,9 @@ or running an ad-hoc command, search:
   strata context <path>                   # knowledge that applies to a file
 Climb only as far as needed: search → show → show --links 1 → code/web. Batch ids into a
 single `show`. If you used outside sources, capture what you learned (step 3).
+If the answer could depend on scope (for example average vs peak, staging vs production), check
+for the other scope before answering, and give each value labelled with its scope. If a note is
+marked superseded, give only the current one.
 
 ### 2. Scripts before improvisation
 If an operation is repeatable and can be deterministic, find a script first:
@@ -65,6 +68,8 @@ bump `updated`/`verified_at`. Never overwrite a `trust: user-stated` shard on yo
 record the conflict with `strata questions ask "<question>" --blocking <id>` and tell the
 user. Precedence: user-stated > verified > observed > inferred.
 Only user-stated/verified `decision` and `standard` shards are binding.
+A shard that reads unclear, contradicts another or looks stale, and that you cannot fix now:
+`strata flag <id> unclear|contradicts|stale "<why>"` (one line for the gardener; nothing is blocked).
 
 ### 5. Gates are law
 Edits are checked as you make them; failing checks block. Fix the root cause. Don't
@@ -172,6 +177,15 @@ The plugin is a Claude Code mod (function-hooks module in TypeScript) plus markd
 ### 5.5 Model tools (optional, default on)
 
 Register `strata_search` and `strata_show` via `$.tool.register` as typed tools (structured input: query + filters; ids array + options), returning the engine's JSON rendered compactly. Benefits: no Bash permission prompts, schema-validated arguments, easy telemetry. The CLI remains canonical; the protocol text works with either.
+
+| Tool | Input | Engine call | Result |
+|---|---|---|---|
+| `strata_search` | `query` (required), `filters: string[]`, `limit` (1–50, default 10), `also: string[]` (at most 4) | `strata search '<query> <filters…>' --limit N [--also <wording>]… --format json` | one line per hit: `id [kind/type]<markers> — summary`, then `(n of total; strata_show <ids> to read)` when there are more |
+| `strata_show` | `ids: string[]` (required; an id may be `id#section`), `links` (0–2), `mode` (`full`\|`brief`\|`meta`\|`body`), `budget` (tokens) | `strata show <ids…> [--links N] [--budget N] [--brief\|--meta\|--body]` | the engine's markdown |
+
+- `also` is the CLI's repeated `--also` ([09](09-cli.md)): other wordings of the same question, merged round-robin after the query. The tool description tells the model when to use it: when the question's words probably differ from the notes', pass 2–3 rewrites in the notes' likely vocabulary (measured on paraphrased questions: nDCG 0.20 → 0.54), and one focused question needs `limit` 5. Blank wordings are dropped and the list is cut to four before the call (the engine refuses both).
+- The hit line carries every state marker of the CLI's line output, from the JSON fields `status`, `expired`/`expires`, `proposed` and `stale`, in this order: ` (superseded)` \| ` (deprecated)` \| ` (archived)`, ` (expired <date>)`, ` [proposed]`, ` ⚠ stale`, ` ⚠ drifted`. A hit with `departures` is followed by a continuation line `  ↳ departed by: <src1>, <src2> +N`, as in the CLI. Example: `old-deploy-flow [shard/howto] (superseded) ⚠ stale — Deploy with the legacy script`. The score is left out (token cost). The search JSON has no replacement id for a superseded shard; `strata_show` gives it (`superseded_by`).
+- `strata_show` passes ids to the engine unchanged, so `id#section` shows one section of a long shard (the engine tries the whole string as an id or alias first, then splits at the last `#`).
 
 ### 5.6 Subagents (`plugin/agents/*.md`, namespaced `strata:<name>`)
 

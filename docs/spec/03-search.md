@@ -56,9 +56,13 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);  -- schema version, corpus
 CREATE TABLE vectors (doc INTEGER PRIMARY KEY, model TEXT NOT NULL, dim INT NOT NULL, vec BLOB NOT NULL);
   -- dense retrieval (§4 step 7): one little-endian float32 vector per shard/inbox doc; filled only
   -- when search.dense = "auto" and the model is installed; deleted with its doc; other models' rows dropped
+CREATE TABLE departures (src INT, dst_id TEXT, reason TEXT, what TEXT);  -- departs_from edges (02 §2.4); shown, never searched or ranked
+CREATE INDEX departures_dst ON departures(dst_id);
 ```
 
-Schema version 2 added `vectors`; as with every schema change, a version mismatch rebuilds the index.
+Schema version 2 added `vectors`, version 3 `departures`; as with every schema change, a version mismatch rebuilds the index. With `--no-refresh` nothing would fill the rebuilt index, so a mismatch is refused instead: exit 1 with both versions named, and the index left as it is.
+
+One table sits outside the versioned schema and is created on first use: `source_stat (path TEXT PRIMARY KEY, size INT, mtime_ns INT, hash TEXT)`, the cache behind the drift marker (§6.1). It holds the content hash of each cited file that a search or show had to read, with the size and mtime it was read at. Like the rest of the index it is disposable.
 
 Body text is stored contentless in FTS (files are the source of truth); `show` reads files directly, using `sections` offsets for `#heading` slices. Hash + mtime guarantee `show` never serves content that differs from disk.
 
@@ -92,6 +96,17 @@ Deterministic, explainable (`--explain` prints the score breakdown per hit).
    - `--explain` prints the gate decision and, per hit, its lexical rank, dense rank, cosine and fused score. `json` adds `"dense": {model, gate, k, lexical_weight, dense_weight, lexical, candidates, embed_ms}`.
    - If the model is missing or the index has no vectors, search is lexical and prints one advisory line on stderr, never an error. Fleet members are searched lexically.
 
+### 4a. Search scopes (`[[search.scopes]]`, off unless configured)
+
+An instance can hold many notes about one subject (an app, a client) that generic questions do not concern. In know, 145 app shards added to about 700 put an app shard in the top 5 of 77 of the 90 generic queries that got worse. A **scope** names such a set; a hit that belongs to a scope is demoted unless the scope is **active** for the request.
+
+- **Membership.** A document belongs to a scope when its root-relative path matches one of the scope's `paths` globs or its `topic` is in `topics`, and its path matches none of `exempt` (hubs, overviews). Globs are compiled once per process; a `dir/**` glob is a prefix test. No corpus scan: membership is tested on the ranked candidates only. Tags do not select members (they are not on the candidate row).
+- **Activation.** A scope is active when any of these holds: (a) the query, or any `--also` wording, contains one of its `terms` (whole tokens, lowercased, split as the index tokenizer splits, plural `-s` folded; a multi-word or hyphenated term must appear as adjacent tokens; prefix terms and `-excluded` terms do not count); (b) the process's working directory is inside one of its `repos` (`~/` expanded, symlinks resolved); (c) `--scope <name>` names it, or `--scope all` activates every scope; (d) a `topic:` filter names one of its topics, or a `path:` filter's fixed prefix lies inside one of its `dir/**` paths, so demotion is moot. `--scope none` deactivates every scope whatever (a), (b) and (d) say.
+- **Factor.** A member of only inactive scopes gets the scope's `demote` (default `search.scope_demote`, 0.5); with several inactive scopes, the gentlest. A member of any active scope, and an exact id/alias match, gets 1.
+- **Where it applies.** Once, to the final ranking score. Without dense fusion that is the lexical score after the step 5 multipliers. With dense fusion the lexical list keeps its unscoped order and the fused score Σ wᵢ / (k + rankᵢ) is multiplied by the factor. A factor on one list's scores would be lost: reciprocal ranks only see order, so a demoted hit that still leads its list would keep its full contribution, and a factor on both the list and the fused score would count twice.
+- **Output.** `json` hits carry `scopes` (the scopes they belong to); the result carries `active_scopes`. `--explain` prints `scopes active: …` and, under each member hit, `scope × 0.50 (tube inactive)` or `scope × 1.00 (tube active: term "yt-dlp")`. When an inactive scope has no hit in the listing and one of its demoted hits would have ranked in the top 3, the result carries `demoted_scopes` (`name`, `hits`) and the line formats end with `scope tube demoted N hits: add --scope tube or name it in the query`.
+- The full-scan fallback (no index) and fleet members' own results do not apply the local scopes; a member applies the scopes of its own configuration.
+
 Normalization: BM25 scores are normalized within the candidate set (top 200) by dividing by the best score, so scores lie in (0, 1] before multipliers and multipliers have consistent effect. (Min-max was replaced during the build: it pins the weakest candidate to 0.) Scores printed are rounded to 2 decimals.
 
 ## 5. Query language
@@ -119,7 +134,7 @@ strata search 'path:knowledge/infra/**  status:any'
 | `stale:` | true/false | `--stale` |
 | `path:` | doublestar glob | `--path` |
 | `project:` | slug (project docs) | `--project` |
-| `meta.<key>:` | arbitrary frontmatter key equality | `--meta key=value` |
+| `meta.<key>:` | arbitrary frontmatter key equality (or list membership); a dotted key reaches into a mapping: `meta.departs_from.<id>.reason:contract` | `--meta key=value` |
 
 Syntax: whitespace = AND; `OR` (uppercase) between terms; `"…"` phrases; `-term` excludes; `term*` prefix. Parse errors exit 4 with a caret-pointed message.
 
@@ -127,7 +142,7 @@ Syntax: whitespace = AND; `OR` (uppercase) between terms; `"…"` phrases; `-ter
 
 ### 6.1 `strata search <query…>`
 
-Flags: `--limit N` (default 10, max 200), `--also '<wording>'` (repeatable, max 4; below), `--format line|table|json|jsonl|md`, `--explain`, `--private`, `--archived`, `--scope local|fleet`, `--no-refresh`, `--strict-fresh`.
+Flags: `--limit N` (default 10, max 200), `--also '<wording>'` (repeatable, max 4; below), `--format line|table|json|jsonl|md`, `--explain`, `--private`, `--archived`, `--scope local|fleet` and/or search scopes to activate, comma-separated (`--scope tube`, `--scope fleet,tube`, `--scope all`, `--scope none`; §4a), `--no-refresh`, `--strict-fresh`.
 
 Default `line` format (one hit per line, terminal-width aware; never wraps):
 
@@ -141,7 +156,11 @@ ci-flake:log#2026-11-07   project        0.52  tried: pytest -x --timeout … fa
 
 Script rows show the side-effect class abbreviation (`ro`, `wl`, `net`, `DESTR`). Normative shards with insufficient trust show `[proposed]`; expired shards show `(expired YYYY-MM-DD)` (and `show` marks them `[expired YYYY-MM-DD]`).
 
-`json` emits `{"query":…, "results":[{"id","kind","type","score","title","summary","path","status","trust","stale","side_effect","expires","expired"}], "total":N, "ms":N}`.
+`json` emits `{"query":…, "results":[{"id","kind","type","score","title","summary","path","status","trust","stale","side_effect","expires","expired","drifted","drifted_sources","departures"}], "total":N, "ms":N}`.
+
+**Departure line.** A hit that live shards break on purpose ([02](02-knowledge.md) §2.4) gets a continuation line directly under its hit line, `  ↳ departed by: <src1>, <src2> +N` (at most two source ids, by id, then the count of the rest), in the `line`, `table` and `md` formats. The hit line itself is unchanged, and the continuation line is never truncated, so the ids stay readable however long the title is. In `json` (and `jsonl`) the hit carries `"departures": ["<src>", …]`, absent otherwise. Read the departing shard before following the general one in its context. Like the drift marker, only the hits returned are looked up (one indexed query), and nothing changes a score or the order.
+
+**Drift marker.** A shard hit with a `kind: file` source whose recorded `hash` ([02](02-knowledge.md) §2.1) no longer matches the cited file shows `(drifted)` before its title, and the footer counts them (`2 drifted (a cited file changed; `strata show` names it)`). In `json` (and `jsonl`) such a hit carries `"drifted": true` and `"drifted_sources": ["<ref>", …]`, the refs of the sources that changed, exactly as the shard writes them; both keys are absent otherwise. The marker never changes a score or the order. It is cheap by construction: only the hits being returned are checked (at most `--limit` per wording), their sources come from the index, and each cited file costs one `stat` while its size and mtime match `source_stat` (§3); a file is read and hashed again only when either changed. The cache row is written under the index writer lock if it is free, and skipped otherwise, so a search never waits for a refresh. Not checked here, and left to the gardener's `reverify-drift`: sources without a hash, `<dir> <rev>:<path>` refs (they need git), and missing files (which may only mean another machine). Fleet members are checked against their own roots; the no-index fallback scan does not mark. `[search] drift_check = false` turns the marker off. Measured on a 811-file instance with 996 hashed sources: p50 wall time of `strata search --no-refresh` 54.8 ms off, 53.8 ms on (240 runs each; in-process p50 35 ms both).
 
 `--also` runs other wordings of the same question in the same process and index handle (D-043). Every wording gets the flag filters and the first query's inline filters. The rankings interleave round-robin, the first query first, without duplicates, and the merged list is cut to `--limit`. Each hit keeps its own score; in `json` it carries `via` (the wording that found it first) and the result carries `also`. `--explain` prints `via "…"` under each hit. Telemetry records `n_also` (and the wordings when queries are stored).
 
@@ -168,6 +187,17 @@ trust: observed · updated 2026-11-07 · verified 2026-11-07 · links: 3 out / 5
 ═══ find-leaked-fixtures · script/read-only · scripts/testing/find-leaked-fixtures/
 <rendered manifest: summary, usage, examples, side effects>
 ```
+
+A shard with a drifted hashed source (§6.1) gets one line under the metadata line, naming each changed ref: `⚠ drifted: <ref>[; <ref>…] changed since this shard was checked against it: read the file before relying on this, then fix the shard and `strata sources stamp <id>``. In `json` the document carries `"drifted": true` and `"drifted_sources": […]`. `show` reads the sources from the file on disk, so a fresh stamp clears the line at once.
+
+A document that live shards break on purpose ([02](02-knowledge.md) §2.4) gets a derived section after its body in full mode, one line per departing shard, by id:
+
+```
+## Departures (derived: shards that break this on purpose)
+- sonarr-rust-outbound-notifications (contract): no outbox, retries or signatures; a failed send is dropped
+```
+
+An `id#section` show and `--body` add nothing; `--meta` and `--brief` (and `--linked-brief` neighbours) add one line under the metadata line instead, `departures: 2 (a, b)` (at most three ids, then `+N`). In `json` the document carries `"departures": [{"id","reason","what"}]`, absent when there are none; `content` stays the file's own text. The departing shard itself gets nothing derived: its frontmatter states the relation.
 
 ### 6.3 `strata related <id> [--depth 1|2] [--limit N]`
 

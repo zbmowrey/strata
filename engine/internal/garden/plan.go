@@ -32,6 +32,7 @@ const (
 	FixOrphan         = "fix-orphan"
 	ReverifyDrift     = "reverify-drift"
 	ReverifyStale     = "reverify-stale"
+	ReviewFlag        = "review-flag"
 	InstanceCheck     = "instance-check"
 	ArchiveCold       = "archive-cold"
 	ArchiveExpired    = "archive-expired"
@@ -52,7 +53,7 @@ const (
 
 // TaskTypes lists every task type in plan order.
 var TaskTypes = []string{
-	FileInbox, MergeDuplicates, SplitOversize, FixOrphan, ReverifyDrift, ReverifyStale, InstanceCheck, ArchiveCold,
+	FileInbox, MergeDuplicates, SplitOversize, FixOrphan, ReverifyDrift, ReverifyStale, ReviewFlag, InstanceCheck, ArchiveCold,
 	ArchiveExpired, ArchiveSuperseded, AgingDraft, AgingDeprecated, FillGap, DistillProject,
 	Promote, Scriptify, FixBrokenLink, ResolveConflict, ApplyAnswer, StaleProject, DeprecatedScript, BenchGrow,
 }
@@ -74,7 +75,7 @@ var Classes = []string{ClassRetirement, ClassValidation, ClassReconciliation, Cl
 // taskClass maps every task type to its class.
 var taskClass = map[string]string{
 	ArchiveExpired: ClassRetirement, ArchiveSuperseded: ClassRetirement, AgingDraft: ClassRetirement, AgingDeprecated: ClassRetirement,
-	ReverifyDrift: ClassValidation, ReverifyStale: ClassValidation, InstanceCheck: ClassValidation, ResolveConflict: ClassValidation, FixBrokenLink: ClassValidation,
+	ReverifyDrift: ClassValidation, ReverifyStale: ClassValidation, ReviewFlag: ClassValidation, InstanceCheck: ClassValidation, ResolveConflict: ClassValidation, FixBrokenLink: ClassValidation,
 	MergeDuplicates: ClassReconciliation, ApplyAnswer: ClassReconciliation,
 	Promote: ClassPatterns, Scriptify: ClassPatterns, FillGap: ClassPatterns, BenchGrow: ClassPatterns, ArchiveCold: ClassPatterns,
 	StaleProject: ClassHousekeeping, DeprecatedScript: ClassHousekeeping, DistillProject: ClassHousekeeping,
@@ -97,7 +98,10 @@ type Task struct {
 	Risk            string         `json:"risk"`
 	SuggestedAction string         `json:"suggested_action"`
 	Targets         []string       `json:"targets"`
-	Escalate        bool           `json:"escalate,omitempty"` // [garden] escalate lists this type
+	// Rank orders the tasks of one type, highest first (ties by id): the
+	// duplicate signal and cosine, or a scriptify candidate's sessions × repeats.
+	Rank     float64 `json:"rank,omitempty"`
+	Escalate bool    `json:"escalate,omitempty"` // [garden] escalate lists this type
 }
 
 // Fix is one applied (or, with --plan, pending) mechanical fix.
@@ -134,7 +138,7 @@ func (t Task) withID(qualifier string) Task {
 	return t
 }
 
-// finish sorts tasks deterministically, de-duplicates ids, applies the
+// finish sorts tasks deterministically (type, then rank, then id), de-duplicates ids, applies the
 // escalate list and fills counts.
 func (p *Plan) finish(escalate []string) {
 	order := map[string]int{}
@@ -142,7 +146,7 @@ func (p *Plan) finish(escalate []string) {
 		order[t] = i
 	}
 	slices.SortStableFunc(p.Tasks, func(a, b Task) int {
-		return cmp.Or(cmp.Compare(order[a.Type], order[b.Type]), cmp.Compare(a.ID, b.ID))
+		return cmp.Or(cmp.Compare(order[a.Type], order[b.Type]), cmp.Compare(b.Rank, a.Rank), cmp.Compare(a.ID, b.ID))
 	})
 	p.Tasks = slices.CompactFunc(p.Tasks, func(a, b Task) bool { return a.ID == b.ID })
 	p.Counts, p.Classes = map[string]int{}, map[string]int{}

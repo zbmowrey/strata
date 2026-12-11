@@ -54,7 +54,7 @@ severity per rule, `engine/internal/gates/runner.go:149`).
 ## 3. Filing: the session empties its own inbox
 
 `strata capture` keeps its job as the cheap, mid-task note (02 §8.1, "nearly free"). Its output
-now prints the top 3 related shards (deliberate command output, so D-006 holds) and the reminder
+now prints the top 3 related shards (plus, when the embedding model and stored vectors are available, up to 2 nearer embedding neighbours with cosine ≥ 0.75; one at or above `[dupes] dense_threshold` is listed first as a likely duplicate; about 30 ms more per capture, measured warm) (deliberate command output, so D-006 holds) and the reminder
 `file before you stop: strata file <item>`.
 
 New command, `strata file <inbox-item>`:
@@ -82,7 +82,7 @@ Project close (05) has the **session** distill durable lessons with `strata file
   rules, not a draft status, enforce completion. `draft` stays valid for deliberate unfinished
   work.
 - `strata new shard` runs the same similarity check as `dup/candidate`. When it finds a likely
-  duplicate it lists the candidates and exits non-zero unless `--distinct-from <id>` or `--force`
+  duplicate (the lexical rules, or embedding cosine ≥ `[dupes] dense_threshold` between the new shard's title, summary and body and a stored shard vector; lexical only, silently, without the model or vectors) it lists the candidates and exits non-zero unless `--distinct-from <id>` or `--force`. Below the refusal line it prints, on stderr, up to 5 nearest stored shard vectors at cosine ≥ `[dupes] dense_advisory` (default 0.75; 0 = off) as `strata: related: <id>  <path>  embedding cosine 0.84  <title>` with one hint line; these never block, ignore the negation exclusion (a contradicting twin is worth reading), leave out `--distinct-from` ids, and appear in `file --format json` as `candidates` with `"related": true` (know R-53, 60 fresh paraphrased restatements of real shards through this build: 12 were refused, a reader given the related list of the other 48 sent 41 to the original, and none of 30 unrelated notes was refused or merged; `file --new` p50 was 4 ms above the build without the list, on a loaded machine)
   is given.
 
 ## 5. Derived files

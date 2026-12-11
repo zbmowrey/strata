@@ -12,12 +12,13 @@ import (
 	"github.com/zbmowrey/strata/engine/internal/fail"
 	"github.com/zbmowrey/strata/engine/internal/index"
 	"github.com/zbmowrey/strata/engine/internal/render"
+	"github.com/zbmowrey/strata/engine/internal/search"
 )
 
 func init() { register(newEmbedCmd) }
 
 // embedFix is the remedy for a missing or damaged model.
-const embedFix = "strata embed install"
+const embedFix = search.EmbedFix
 
 func newEmbedCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{
@@ -210,10 +211,7 @@ func newEmbedRemoveCmd(a *app) *cobra.Command {
 }
 
 // denseModel is an embedder holding resources (the mapped weights).
-type denseModel interface {
-	embed.Embedder
-	Close() error
-}
+type denseModel = search.DenseModel
 
 // openDenseModel loads the installed model (a variable so tests can supply
 // a small deterministic embedder).
@@ -257,42 +255,20 @@ func loadModel() (*embed.Model, error) {
 	return m, nil
 }
 
-// denseEmbedder returns the model to fuse with lexical search, or nil (with
-// one advisory line on stderr) when search.dense is auto but dense search
-// cannot run. It fills missing vectors first unless --no-refresh.
-func (a *app) denseEmbedder(ctx context.Context, inst *config.Instance, ix *index.Index) denseModel {
-	if inst.Config.Search.Dense != config.DenseAuto {
-		return nil
-	}
-	if !modelPresent() {
-		return nil // not installed: lexical search, silently (the default is "auto")
-	}
-	if !a.g.noRefresh {
-		if have, eligible, err := ix.VectorCounts(ctx, embed.VectorModelID); err == nil && eligible-have > denseInlineMax {
-			a.warnf("dense search skipped: %d documents need vectors; run `strata embed index` once (about 40 ms each); results are lexical only", eligible-have)
-			return nil
-		}
-	}
-	m, err := openDenseModel()
-	if err != nil {
-		a.warnf("dense search skipped (search.dense = \"auto\"): %v (fix: %s); results are lexical only", err, embedFix)
-		return nil
-	}
-	if !a.g.noRefresh {
-		_, err := ix.SyncVectors(ctx, m, func(n int) {
+// openPipeline builds the shipped search pipeline over ix: the one
+// constructor `strata search` and `strata bench retrieval` share
+// (search.OpenPipeline), fed with this process's model loader and flags.
+func (a *app) openPipeline(ctx context.Context, ix *index.Index) (*search.Pipeline, error) {
+	return search.OpenPipeline(ctx, ix, search.PipelineOptions{
+		OpenModel:    openDenseModel,
+		ModelPresent: modelPresent,
+		Warn:         a.warnf,
+		InlineMax:    denseInlineMax,
+		NoRefresh:    a.g.noRefresh,
+		Embedding: func(n int) {
 			if n >= 10 && !a.g.quiet {
 				_, _ = fmt.Fprintf(a.io.Err, "strata: embedding %d documents for dense search (once; later refreshes embed only changed documents)\n", n)
 			}
-		})
-		if err != nil {
-			a.warnf("dense vectors not refreshed: %v", err)
-		}
-	}
-	have, _, err := ix.VectorCounts(ctx, m.ModelID())
-	if err != nil || have == 0 {
-		_ = m.Close()
-		a.warnf("dense search skipped: the index has no vectors yet (fix: strata embed index); results are lexical only")
-		return nil
-	}
-	return m
+		},
+	})
 }

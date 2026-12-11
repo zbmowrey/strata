@@ -1,6 +1,7 @@
 package knowledge
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math"
@@ -9,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/zbmowrey/strata/engine/internal/embed"
 	"github.com/zbmowrey/strata/engine/internal/fail"
 	"github.com/zbmowrey/strata/engine/internal/index"
 	"github.com/zbmowrey/strata/engine/internal/schema"
@@ -41,7 +43,15 @@ type Candidate struct {
 	Title       string  `json:"title"`
 	TitleDice   float64 `json:"title_dice,omitempty"`
 	BodyJaccard float64 `json:"body_jaccard,omitempty"`
+	Cosine      float64 `json:"cosine,omitempty"` // embedding similarity (dense signal)
+	// Related marks a neighbour below the duplicate threshold: listed for the
+	// writer to check (`[dupes] dense_advisory`), it never blocks a create.
+	Related bool `json:"related,omitempty"`
 }
+
+// RelatedMax is how many related shards a create lists (know R-53 measured
+// the 5 nearest).
+const RelatedMax = 5
 
 // Describe renders the candidate's id, path and matching score.
 func (c Candidate) Describe() string {
@@ -51,6 +61,9 @@ func (c Candidate) Describe() string {
 	}
 	if c.BodyJaccard > 0 {
 		why = append(why, fmt.Sprintf("body MinHash %.2f", c.BodyJaccard))
+	}
+	if c.Cosine > 0 {
+		why = append(why, fmt.Sprintf("embedding cosine %.2f", c.Cosine))
 	}
 	return c.ID + "  " + c.Path + "  " + strings.Join(why, ", ")
 }
@@ -71,8 +84,9 @@ const dupHint = "extend the existing shard instead (one owner per fact), or pass
 
 // NewShard scaffolds a shard from its type template and returns its
 // instance-relative path with the likely duplicates it was created despite
-// (--force). Likely duplicates not covered by DistinctFrom block it with a
-// *DuplicateError (fail.Blocking) unless Force is set (docs/spec/14 §4).
+// (--force), followed by the related shards it lists without blocking
+// (Candidate.Related). Likely duplicates not covered by DistinctFrom block it
+// with a *DuplicateError (fail.Blocking) unless Force is set (docs/spec/14 §4).
 func (s *Store) NewShard(in NewShardInput) (string, []Candidate, error) {
 	parts, id, err := s.checkNewShard(in)
 	if err != nil {
@@ -90,13 +104,14 @@ func (s *Store) NewShard(in NewShardInput) (string, []Candidate, error) {
 	if q.Title == "" {
 		q.Title = strings.ReplaceAll(id, "-", " ")
 	}
-	cands, err := s.Similar(q)
+	cands, related, err := s.similar(q)
 	if err != nil {
 		return "", nil, err
 	}
 	if len(cands) > 0 && !in.Force {
-		return "", cands, fail.Wrap(fail.Blocking, dupHint, &DuplicateError{Candidates: cands})
+		return "", append(cands, related...), fail.Wrap(fail.Blocking, dupHint, &DuplicateError{Candidates: cands})
 	}
+	cands = append(cands, related...)
 	body, err := s.Template(in.Type)
 	if err != nil {
 		return "", nil, err
@@ -169,27 +184,75 @@ func (s *Store) shardFrontmatter(id, title, summary string, in NewShardInput, do
 }
 
 // Similar returns the live public shards that q likely duplicates (the
-// dup/candidate detector, textsim.Dupes), sorted by id.
+// dup/candidate detector, textsim.Dupes), sorted by id. With WithDense, q is
+// embedded and shards whose stored embedding is within the threshold match too.
 func (s *Store) Similar(q textsim.Doc) ([]Candidate, error) {
+	dups, _, err := s.similar(q)
+	return dups, err
+}
+
+// similar returns the likely duplicates of q (Similar) and, with a dense
+// advisory floor, the related shards: the RelatedMax nearest stored
+// embeddings at or above the floor that are neither likely duplicates nor
+// recorded in q's distinct_from, nearest first. Negation does not exclude a
+// related shard: a contradicting twin is worth reading before writing.
+func (s *Store) similar(q textsim.Doc) (dups, related []Candidate, err error) {
 	recs, err := index.Scan(s.inst)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var live []*index.Record
 	docs := make([]textsim.Doc, 0, len(recs))
 	for i := range recs {
 		if r := &recs[i]; r.LiveShard() {
 			live = append(live, r)
-			docs = append(docs, r.DupDoc())
+			d := r.DupDoc()
+			if s.dense != nil {
+				d.Vec = s.dense.Vectors[r.ID]
+			}
+			docs = append(docs, d)
 		}
 	}
+	threshold, advisory := 0.0, 0.0
+	if s.dense != nil && len(s.dense.Vectors) > 0 && (s.dense.Threshold > 0 || s.dense.Advisory > 0) {
+		threshold, advisory = s.dense.Threshold, s.dense.Advisory
+		// The recipe stored vectors use (index.VectorText): title, summary and
+		// aliases, then the body.
+		q.Vec = s.dense.Embed(strings.Join([]string{q.Title, q.Summary, strings.Join(q.Aliases, " ")}, " ") + "\n" + q.Body)
+	}
 	var out []Candidate
-	for _, m := range textsim.NewDupes(docs).Similar(q) {
+	for _, m := range textsim.NewDupes(docs).WithDense(threshold).Similar(q) {
 		r := live[m.Index]
-		out = append(out, Candidate{ID: r.ID, Path: r.Src, Title: r.Title, TitleDice: round2(m.TitleDice), BodyJaccard: round2(m.BodyJaccard)})
+		out = append(out, Candidate{ID: r.ID, Path: r.Src, Title: r.Title, TitleDice: round2(m.TitleDice), BodyJaccard: round2(m.BodyJaccard), Cosine: round2(m.Cosine)})
 	}
 	slices.SortFunc(out, func(a, b Candidate) int { return strings.Compare(a.ID, b.ID) })
-	return out, nil
+	return out, relatedTo(q, docs, live, out, advisory), nil
+}
+
+// relatedTo lists the nearest embeddings to q at or above floor (0 = none),
+// leaving out the likely duplicates dups and q's distinct_from.
+func relatedTo(q textsim.Doc, docs []textsim.Doc, live []*index.Record, dups []Candidate, floor float64) []Candidate {
+	if floor <= 0 || len(q.Vec) == 0 {
+		return nil
+	}
+	skip := func(id string) bool {
+		return id == q.ID || slices.Contains(q.Distinct, id) || slices.ContainsFunc(dups, func(c Candidate) bool { return c.ID == id })
+	}
+	var out []Candidate
+	for i, d := range docs {
+		if len(d.Vec) != len(q.Vec) || skip(d.ID) {
+			continue
+		}
+		if c := float64(embed.Cosine(q.Vec, d.Vec)); c >= floor {
+			out = append(out, Candidate{ID: d.ID, Path: live[i].Src, Title: live[i].Title, Cosine: c, Related: true})
+		}
+	}
+	slices.SortFunc(out, func(a, b Candidate) int { return cmp.Or(cmp.Compare(b.Cosine, a.Cosine), strings.Compare(a.ID, b.ID)) })
+	out = out[:min(RelatedMax, len(out))]
+	for i := range out {
+		out[i].Cosine = round2(out[i].Cosine)
+	}
+	return out
 }
 
 func round2(f float64) float64 { return math.Round(f*100) / 100 }

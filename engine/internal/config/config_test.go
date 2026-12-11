@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -175,5 +176,108 @@ func TestDiscoverAndOpen(t *testing.T) {
 	}
 	if _, err := Open(root, ""); fail.CodeOf(err) != fail.NotInstance {
 		t.Fatalf("invalid config: %v", err)
+	}
+}
+
+func TestParseSearchScopes(t *testing.T) {
+	t.Parallel()
+	cfg, warns, err := Parse([]byte(`
+[search]
+scope_demote = 0.6
+[[search.scopes]]
+name = "tube"
+paths = ["knowledge/code/tube/**"]
+topics = ["tube"]
+exempt = ["knowledge/code/tube/overview.md"]
+terms = ["tube", "yt-dlp"]
+repos = ["~/code/tube"]
+demote = 0.4
+[[search.scopes]]
+name = "shelf"
+topics = ["shelf"]
+`))
+	if err != nil || len(warns) != 0 {
+		t.Fatal(err, warns)
+	}
+	s := cfg.Search
+	if s.ScopeDemote != 0.6 || len(s.Scopes) != 2 || s.Scopes[0].Demote != 0.4 || s.Scopes[0].Terms[1] != "yt-dlp" || s.Scopes[0].Repos[0] != "~/code/tube" || s.Scopes[1].Demote != 0 {
+		t.Fatalf("scopes %+v", s)
+	}
+	if d := Default().Search; d.ScopeDemote != 0.5 || len(d.Scopes) != 0 {
+		t.Errorf("defaults %+v", d)
+	}
+	for raw, want := range map[string]string{
+		"[search]\nscope_demote = 0\n":                                                                           "search.scope_demote must be",
+		"[search]\nscope_demote = 1.5\n":                                                                         "search.scope_demote must be",
+		"[[search.scopes]]\npaths = [\"a/**\"]\n":                                                                "name must match",
+		"[[search.scopes]]\nname = \"Tube App\"\npaths = [\"a/**\"]\n":                                           "name must match",
+		"[[search.scopes]]\nname = \"fleet\"\npaths = [\"a/**\"]\n":                                              "is reserved",
+		"[[search.scopes]]\nname = \"all\"\ntopics = [\"a\"]\n":                                                  "is reserved",
+		"[[search.scopes]]\nname = \"a\"\ntopics = [\"a\"]\n[[search.scopes]]\nname = \"a\"\ntopics = [\"b\"]\n": "declared twice",
+		"[[search.scopes]]\nname = \"a\"\nterms = [\"a\"]\n":                                                     "needs paths or topics",
+		"[[search.scopes]]\nname = \"a\"\npaths = [\"a/[\"]\n":                                                   "invalid glob",
+		"[[search.scopes]]\nname = \"a\"\npaths = [\"a/**\"]\nexempt = [\"{\"]\n":                                "invalid glob",
+		"[[search.scopes]]\nname = \"a\"\npaths = [\"a/**\"]\ndemote = 2\n":                                      "demote must be",
+	} {
+		if _, _, err := Parse([]byte(raw)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: err %v, want %q", raw, err, want)
+		}
+	}
+}
+
+func TestParseDupesAndScriptify(t *testing.T) {
+	t.Parallel()
+	d := Default()
+	if d.Dupes.DenseThreshold != 0.88 || d.Dupes.DenseAdvisory != 0.75 || d.Dupes.MaxDenseTasks != 10 {
+		t.Fatalf("dupes defaults: %+v", d.Dupes)
+	}
+	s := d.Garden.Scriptify
+	if s.MinRepeats != 10 || s.MinSessions != 3 || s.MinDays != 3 || s.MinLength != 20 || s.MaxTasks != 5 {
+		t.Fatalf("scriptify defaults: %+v", s)
+	}
+	for _, tok := range []string{"cd", "ls", "cat", "git", "grep", "rg", "find", "echo", "sed", "head", "tail", "strata", "go", "python3"} {
+		if !slices.Contains(s.Skip, tok) {
+			t.Errorf("default skip list lacks %q", tok)
+		}
+	}
+	cfg, warns, err := Parse([]byte(`
+[dupes]
+dense_threshold = 0.93
+max_dense_tasks = 3
+[garden.scriptify]
+min_repeats = 25
+min_sessions = 4
+min_days = 5
+min_length = 0
+max_tasks = 2
+skip = ["cd", "kubectl"]
+`))
+	if err != nil || len(warns) != 0 {
+		t.Fatal(err, warns)
+	}
+	if cfg.Dupes.DenseThreshold != 0.93 || cfg.Dupes.MaxDenseTasks != 3 {
+		t.Errorf("dupes: %+v", cfg.Dupes)
+	}
+	if g := cfg.Garden.Scriptify; g.MinRepeats != 25 || g.MinSessions != 4 || g.MinDays != 5 || g.MinLength != 0 || g.MaxTasks != 2 || !slices.Equal(g.Skip, []string{"cd", "kubectl"}) {
+		t.Errorf("scriptify: %+v", g)
+	}
+	if cfg, _, err := Parse([]byte("[dupes]\ndense_threshold = 0\n")); err != nil || cfg.Dupes.DenseThreshold != 0 {
+		t.Errorf("0 turns the dense signal off: %v %+v", err, cfg.Dupes)
+	}
+	for raw, want := range map[string]string{
+		"[dupes]\ndense_threshold = 0.3\n":       "dupes.dense_threshold must be 0 (off) or between 0.5 and 1",
+		"[dupes]\ndense_threshold = 1.2\n":       "dupes.dense_threshold must be 0 (off) or between 0.5 and 1",
+		"[dupes]\ndense_advisory = 0.3\n":        "dupes.dense_advisory must be 0 (off) or between 0.5 and 1",
+		"[dupes]\ndense_advisory = 0.9\n":        "dupes.dense_advisory (0.9) must not exceed dupes.dense_threshold (0.88)",
+		"[dupes]\nmax_dense_tasks = -1\n":        "dupes.max_dense_tasks must be >= 0",
+		"[garden.scriptify]\nmin_repeats = 0\n":  "garden.scriptify.min_repeats must be >= 1",
+		"[garden.scriptify]\nmin_sessions = 0\n": "garden.scriptify.min_sessions must be >= 1",
+		"[garden.scriptify]\nmin_days = 0\n":     "garden.scriptify.min_days must be >= 1",
+		"[garden.scriptify]\nmin_length = -1\n":  "garden.scriptify.min_length must be >= 0",
+		"[garden.scriptify]\nmax_tasks = -1\n":   "garden.scriptify.max_tasks must be >= 0",
+	} {
+		if _, _, err := Parse([]byte(raw)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: err %v, want %q", raw, err, want)
+		}
 	}
 }

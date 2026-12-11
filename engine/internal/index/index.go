@@ -50,11 +50,22 @@ type Stats struct {
 	Skipped bool // another process held the lock; read the current snapshot
 }
 
+// ErrSchemaMismatch reports an index written with another schema version
+// that was opened with Options.NoRefresh, and so was neither read nor rebuilt.
+var ErrSchemaMismatch = errors.New("index schema version mismatch")
+
 // Open opens (creating or rebuilding as needed) the instance's index and,
-// unless opts.NoRefresh, brings it up to date with the files on disk.
+// unless opts.NoRefresh, brings it up to date with the files on disk. With
+// opts.NoRefresh an index of another schema version is refused
+// (ErrSchemaMismatch) and left as it is: rebuilding it without a refresh
+// would leave an empty index that answers every query with nothing.
 func Open(ctx context.Context, inst *config.Instance, opts Options) (*Index, Stats, error) {
 	ix := &Index{inst: inst, path: inst.Path(DBFile), x: &extractor{layout: corpus.LayoutOf(inst.Config.Paths), cfg: inst.Config}}
-	if err := ix.openDB(ctx); err != nil {
+	if err := ix.openDB(ctx, opts.NoRefresh); err != nil {
+		if errors.Is(err, ErrSchemaMismatch) {
+			_ = ix.Close()
+			return nil, Stats{}, err
+		}
 		if err := ix.lockedReset(ctx, "recover: "+err.Error()); err != nil {
 			return nil, Stats{}, err
 		}
@@ -94,8 +105,9 @@ func dsn(path string) string {
 }
 
 // openDB opens the database and verifies its schema version; on mismatch
-// it recreates the schema (the index is disposable).
-func (ix *Index) openDB(ctx context.Context) error {
+// it recreates the schema (the index is disposable), unless noRefresh, when
+// nothing would fill the new schema: then an existing index is refused.
+func (ix *Index) openDB(ctx context.Context, noRefresh bool) error {
 	if err := os.MkdirAll(filepath.Dir(ix.path), 0o750); err != nil {
 		return fmt.Errorf("index dir: %w", err)
 	}
@@ -120,7 +132,27 @@ func (ix *Index) openDB(ctx context.Context) error {
 	if v != 0 {
 		reason = fmt.Sprintf("schema version %d != %d: rebuild", v, SchemaVersion)
 	}
+	if noRefresh {
+		if err := ix.refuseOtherSchema(ctx, v); err != nil {
+			return err
+		}
+	}
 	return ix.lockedReset(ctx, reason)
+}
+
+// refuseOtherSchema returns ErrSchemaMismatch when the database already
+// holds tables under schema version v (not SchemaVersion). A database with
+// no tables is a new index and is not refused.
+func (ix *Index) refuseOtherSchema(ctx context.Context, v int) error {
+	var tables int
+	if err := ix.db.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master").Scan(&tables); err != nil {
+		return fmt.Errorf("read index schema: %w", err)
+	}
+	if tables == 0 {
+		return nil
+	}
+	return fail.Wrap(fail.Runtime, "run the command once without --no-refresh (or strata doctor --fix) to rebuild the index",
+		fmt.Errorf("%w: the index has schema version %d, this strata reads %d; not read and not rebuilt because the refresh is off", ErrSchemaMismatch, v, SchemaVersion))
 }
 
 // lockedReset recreates the schema under the writer lock, unless another

@@ -80,7 +80,7 @@ func newGardenCmd(a *app) *cobra.Command {
 	cmd.MarkFlagsMutuallyExclusive("plan", "auto")
 	cmd.AddCommand(newGardenStartCmd(a), newGardenFinishCmd(a), newGardenAbortCmd(a),
 		newGardenResumeCmd(a), newGardenTaskCmd(a), newGardenStatusCmd(a),
-		newGardenLaunchCmd(a), newGardenSuperviseCmd(a))
+		newGardenLaunchCmd(a), newGardenSuperviseCmd(a), newGardenDismissCmd(a))
 	return cmd
 }
 
@@ -184,6 +184,30 @@ func newGardenAbortCmd(a *app) *cobra.Command {
 			return garden.Abort(cmd.Context(), inst)
 		},
 	}
+}
+
+func newGardenDismissCmd(a *app) *cobra.Command {
+	var reason string
+	cmd := &cobra.Command{
+		Use:   "dismiss <task-id>",
+		Short: "Never plan this scriptify task again (recorded in .strata/garden/dismissed.jsonl)",
+		Long: "Record that a scriptify candidate is not worth a script, so later plans leave it out\n" +
+			"(docs/spec/07-gardener.md §2). The record is local (.strata/garden/dismissed.jsonl in the main\n" +
+			"instance); delete its line to bring the task back. Prints the dismissed task id.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			inst, err := a.instance()
+			if err != nil {
+				return err
+			}
+			if err := garden.Dismiss(inst, args[0], reason, a.now()); err != nil {
+				return err //nolint:wrapcheck // already a fail error
+			}
+			return a.printf("%s\n", args[0])
+		},
+	}
+	cmd.Flags().StringVar(&reason, "reason", "", "why it is not worth a script")
+	return cmd
 }
 
 func (a *app) printGarden(p *garden.Plan, opt garden.Options) error {

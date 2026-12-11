@@ -2,7 +2,10 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -10,6 +13,7 @@ import (
 
 	"github.com/zbmowrey/strata/engine/internal/config"
 	"github.com/zbmowrey/strata/engine/internal/fail"
+	"github.com/zbmowrey/strata/engine/internal/index"
 	"github.com/zbmowrey/strata/engine/internal/render"
 	"github.com/zbmowrey/strata/engine/internal/search"
 )
@@ -21,7 +25,7 @@ type searchFlags struct {
 	domain, topic, status, trust, side       string
 	runtime, updated, created, verified, pth string
 	project, stale, scope                    string
-	also                                     []string
+	also, scopeNames                         []string
 	limit                                    int
 	explain, private, archived               bool
 }
@@ -39,7 +43,11 @@ stale: path:(glob) project: meta.<key>:
 --also runs another wording of the same question in the same call (repeatable, at most 4).
 Every wording gets the flag filters and the first query's inline filters; the rankings
 interleave round-robin, the first query first, without duplicates, cut to --limit. Keep the
-question as written first and add rewrites in the words the notes probably use.`,
+question as written first and add rewrites in the words the notes probably use.
+
+Search scopes ([[search.scopes]] in config): a hit that belongs to a scope ranks lower unless
+the scope is active. A scope's terms in the query, working inside one of its repos, a topic:
+or path: filter on it, or --scope <name> activate it; --scope all turns the demotion off.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return a.runSearch(cmd.Context(), strings.Join(args, " "), f)
 		},
@@ -57,7 +65,7 @@ question as written first and add rewrites in the words the notes probably use.`
 	} {
 		fl.StringVar(p, name, "", name+" filter (same syntax as the inline "+name+": filter)")
 	}
-	fl.StringVar(&f.scope, "scope", "local", "local | fleet")
+	fl.StringVar(&f.scope, "scope", "local", "local | fleet (where to search), and/or search scopes to activate, comma-separated: a search.scopes name, all (no scope demotion) or none")
 	fl.StringArrayVar(&f.also, "also", nil, "another wording of the same question, merged round-robin (repeatable, max 4)")
 	fl.IntVar(&f.limit, "limit", 0, "maximum results (default from config, max 200)")
 	fl.BoolVar(&f.explain, "explain", false, "print the score breakdown per hit")
@@ -115,9 +123,7 @@ func (a *app) runSearch(ctx context.Context, raw string, f searchFlags) error {
 	if len(q.Groups) == 0 && len(q.Filters) == 0 {
 		return fail.New(fail.Usage, "pass search terms or filters", "empty query")
 	}
-	if f.scope != "local" && f.scope != "fleet" {
-		return fail.New(fail.Usage, "use --scope local|fleet", "unknown scope %q", f.scope)
-	}
+	f.scope, f.scopeNames = splitScope(f.scope)
 	alsos, err := parseAlso(f.also, q.Filters)
 	if err != nil {
 		return err
@@ -128,6 +134,37 @@ func (a *app) runSearch(ctx context.Context, raw string, f searchFlags) error {
 	}
 	a.emitSearch(inst, raw, q, res)
 	return a.printSearch(res, format, f.explain)
+}
+
+// splitScope separates --scope's values into where to search (local or
+// fleet; the last one given, default local) and the search scopes named.
+func splitScope(v string) (where string, names []string) {
+	where = "local"
+	for _, s := range strings.Split(v, ",") {
+		switch s = strings.TrimSpace(s); s {
+		case "":
+		case "local", "fleet":
+			where = s
+		default:
+			names = append(names, s)
+		}
+	}
+	return where, names
+}
+
+// checkScopeNames rejects a --scope name the instance does not configure.
+func checkScopeNames(names []string, cfg config.Search) error {
+	known := make([]string, 0, 2+len(cfg.Scopes))
+	known = append(known, search.ScopeAll, search.ScopeNone)
+	for _, sc := range cfg.Scopes {
+		known = append(known, sc.Name)
+	}
+	for _, n := range names {
+		if !slices.Contains(known, n) {
+			return fail.New(fail.Usage, "use --scope local|fleet or a search scope: "+strings.Join(known, ", "), "unknown scope %q", n)
+		}
+	}
+	return nil
 }
 
 func sortFilters(fs []search.Filter) []search.Filter {
@@ -171,14 +208,25 @@ func (a *app) execSearch(ctx context.Context, raw string, q search.Query, alsos 
 	if err != nil {
 		return nil, nil, err
 	}
-	syn, err := search.LoadSynonyms(inst.Path(inst.Config.Search.Synonyms))
-	if err != nil {
-		return nil, nil, fmt.Errorf("synonyms: %w", err)
+	if err := checkScopeNames(f.scopeNames, inst.Config.Search); err != nil {
+		return nil, nil, err
+	}
+	// The process's working directory is the caller's: a search run from
+	// inside a scope's repo (with --root) activates the scope. A scope term
+	// in any wording activates the scope for all of them.
+	act := search.Activate{Names: f.scopeNames, Also: make([]search.Query, 0, len(alsos))}
+	act.CWD, _ = os.Getwd()
+	for _, w := range alsos {
+		act.Also = append(act.Also, w.q)
+	}
+	if len(alsos) > 0 {
+		act.Also = append(act.Also, q)
 	}
 	reqs := make([]search.Request, 0, 1+len(alsos))
 	for _, w := range append([]wording{{raw: raw, q: q}}, alsos...) {
 		reqs = append(reqs, search.Request{
-			Query: w.q, Raw: w.raw, Limit: f.limit, Explain: f.explain, Synonyms: syn,
+			Activate: act,
+			Query:    w.q, Raw: w.raw, Limit: f.limit, Explain: f.explain,
 			Scope: search.Scope{Today: a.now(), Private: f.private, Archived: f.archived},
 		})
 	}
@@ -211,33 +259,53 @@ func (a *app) execSearch(ctx context.Context, raw string, q search.Query, alsos 
 
 // searchRunner opens the index once and returns a function that runs one
 // request against it (full scan when the index is unavailable, fleet when
-// asked, dense fusion when an embedder loads), plus its cleanup.
+// asked, else the shipped pipeline), plus its cleanup. Every path searches
+// with the instance's synonyms.
 func (a *app) searchRunner(ctx context.Context, inst *config.Instance, scope string) (func(search.Request) (*search.Result, error), func(), error) {
 	_, ix, err := a.openIndex(ctx)
 	if err != nil {
-		if fail.CodeOf(err) == fail.Locked {
+		// A lock is retryable, and an index of another schema version must
+		// stop the search: a full scan ranks differently, and a caller that
+		// passed --no-refresh is measuring the index.
+		if fail.CodeOf(err) == fail.Locked || errors.Is(err, index.ErrSchemaMismatch) {
 			return nil, nil, err
 		}
 		a.warnf("index unavailable (%v); falling back to a full scan without BM25 statistics", err)
-		return func(req search.Request) (*search.Result, error) { return search.Fallback(ctx, inst, req) }, func() {}, nil
+		return a.withSynonyms(inst, func(req search.Request) (*search.Result, error) { return search.Fallback(ctx, inst, req) }, func() {})
 	}
 	closeIx := func() { _ = ix.Close() }
 	if scope == "fleet" {
-		return func(req search.Request) (*search.Result, error) { return search.Fleet(ctx, inst, ix, req) }, closeIx, nil
+		run, done, err := a.withSynonyms(inst, func(req search.Request) (*search.Result, error) { return search.Fleet(ctx, inst, ix, req) }, closeIx)
+		if err != nil {
+			closeIx()
+		}
+		return run, done, err
 	}
-	s := search.New(ix)
-	done := closeIx
-	if m := a.denseEmbedder(ctx, inst, ix); m != nil {
-		s.WithEmbedder(m)
-		done = func() { _ = m.Close(); closeIx() }
+	p, err := a.openPipeline(ctx, ix)
+	if err != nil {
+		closeIx()
+		return nil, nil, err
 	}
 	return func(req search.Request) (*search.Result, error) {
 		var res *search.Result
-		healed, err := ix.Healed(ctx, func() (e error) { res, e = s.Search(ctx, req); return e })
+		healed, err := ix.Healed(ctx, func() (e error) { res, e = p.Search(ctx, req); return e })
 		if healed {
 			a.warnf("index was corrupt; rebuilt it from the markdown")
 		}
 		return res, err
+	}, func() { p.Close(); closeIx() }, nil
+}
+
+// withSynonyms wraps a runner outside the pipeline (full scan, fleet) so its
+// requests carry the instance's synonyms.
+func (a *app) withSynonyms(inst *config.Instance, run func(search.Request) (*search.Result, error), done func()) (func(search.Request) (*search.Result, error), func(), error) {
+	syn, err := search.LoadSynonyms(inst.Path(inst.Config.Search.Synonyms))
+	if err != nil {
+		return nil, nil, fmt.Errorf("synonyms: %w", err)
+	}
+	return func(req search.Request) (*search.Result, error) {
+		req.Synonyms = syn
+		return run(req)
 	}, done, nil
 }
 
@@ -273,7 +341,19 @@ func kindLabel(h search.Hit) string {
 	return h.Kind
 }
 
-// hitText is the descriptive column.
+// departedListed is how many departing shard ids the continuation line names.
+const departedListed = 2
+
+// departedLine is the continuation line under a hit that other shards break
+// on purpose (departs_from); it is never truncated. "" for other hits.
+func departedLine(h search.Hit) string {
+	if len(h.Departures) == 0 {
+		return ""
+	}
+	return "  ↳ departed by: " + search.ListIDs(h.Departures, departedListed) + "\n"
+}
+
+// hitText is the descriptive column: state markers, then title and summary.
 func hitText(h search.Hit) string {
 	text := h.Title
 	if h.Summary != "" && h.Title != h.Summary {
@@ -288,6 +368,9 @@ func hitText(h search.Hit) string {
 	}
 	if h.Stale {
 		text = "⚠ " + text
+	}
+	if h.Drifted {
+		text = "(drifted) " + text
 	}
 	if h.Status == "superseded" || h.Status == "deprecated" || h.Status == "archived" {
 		text = "(" + h.Status + ") " + text
@@ -317,6 +400,11 @@ func (a *app) printHitDetail(h search.Hit, res *search.Result) error {
 			return err
 		}
 	}
+	if e := h.Explain; e != nil && e.Scope > 0 {
+		if err := a.printf("    scope × %.2f (%s)\n", e.Scope, e.ScopeWhy); err != nil {
+			return err
+		}
+	}
 	if len(res.Also) == 0 {
 		return nil
 	}
@@ -340,10 +428,24 @@ func denseExplain(d *search.Dense) string {
 		d.Gate, why, d.K, d.LexWeight, d.DenseWeight, d.Lexical, d.Candidates, d.Model, d.EmbedMS)
 }
 
+// explainHeader is --explain's preamble: the dense gate decision and the
+// active search scopes.
+func (a *app) explainHeader(res *search.Result) error {
+	if res.Dense != nil {
+		if err := a.printf("%s\n", denseExplain(res.Dense)); err != nil {
+			return err
+		}
+	}
+	if len(res.ActiveScopes) == 0 {
+		return nil
+	}
+	return a.printf("scopes active: %s\n", strings.Join(res.ActiveScopes, ", "))
+}
+
 func (a *app) searchLines(res *search.Result, table, explain bool) error {
 	width := a.width()
-	if explain && res.Dense != nil {
-		if err := a.printf("%s\n", denseExplain(res.Dense)); err != nil {
+	if explain {
+		if err := a.explainHeader(res); err != nil {
 			return err
 		}
 	}
@@ -360,7 +462,7 @@ func (a *app) searchLines(res *search.Result, table, explain bool) error {
 	for _, h := range res.Hits {
 		prefix := fmt.Sprintf("%s  %s  %4.2f  ", render.PadKeep(h.ID, idW), render.Pad(kindLabel(h), kindW), h.Score)
 		line := prefix + render.Truncate(hitText(h), width-render.Runes(prefix))
-		if err := a.printf("%s\n", strings.TrimRight(line, " ")); err != nil {
+		if err := a.printf("%s\n%s", strings.TrimRight(line, " "), departedLine(h)); err != nil {
 			return err
 		}
 		if explain {
@@ -377,11 +479,19 @@ func (a *app) searchFooter(res *search.Result) error {
 	if res.Stale > 0 {
 		parts = append(parts, fmt.Sprintf("⚠ %d stale", res.Stale))
 	}
+	if n := driftedHits(res.Hits); n > 0 {
+		parts = append(parts, fmt.Sprintf("%d drifted (a cited file changed; `strata show` names it)", n))
+	}
 	if more := res.Total - len(res.Hits); more > 0 && len(res.Hits) > 0 {
 		parts = append(parts, fmt.Sprintf("%d more results (use --limit)", more))
 	}
 	if len(res.Hits) == 0 {
 		parts = append(parts, "no results")
+	}
+	if res.QID != "" {
+		// The query id, last on the footer: a few tokens that let a later
+		// show (and anyone reading the telemetry) name this search.
+		parts = append(parts, "q:"+res.QID)
 	}
 	if len(parts) > 0 {
 		if err := a.printf("%s\n", strings.Join(parts, " · ")); err != nil {
@@ -393,12 +503,27 @@ func (a *app) searchFooter(res *search.Result) error {
 			return err
 		}
 	}
+	for _, d := range res.DemotedScopes {
+		if err := a.printf("scope %s demoted %d hits: add --scope %s or name it in the query\n", d.Name, d.Hits, d.Name); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+func driftedHits(hits []search.Hit) int {
+	n := 0
+	for _, h := range hits {
+		if h.Drifted {
+			n++
+		}
+	}
+	return n
 }
 
 func (a *app) searchMD(res *search.Result) error {
 	for _, h := range res.Hits {
-		if err := a.printf("- **%s** (%s, %.2f) — %s\n", h.ID, kindLabel(h), h.Score, hitText(h)); err != nil {
+		if err := a.printf("- **%s** (%s, %.2f) — %s\n%s", h.ID, kindLabel(h), h.Score, hitText(h), departedLine(h)); err != nil {
 			return err
 		}
 	}

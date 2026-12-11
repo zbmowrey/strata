@@ -9,6 +9,7 @@ import (
 	"github.com/zbmowrey/strata/engine/internal/config"
 	"github.com/zbmowrey/strata/engine/internal/doc"
 	"github.com/zbmowrey/strata/engine/internal/finding"
+	"github.com/zbmowrey/strata/engine/internal/srcref"
 	"github.com/zbmowrey/strata/engine/internal/textsim"
 )
 
@@ -25,7 +26,7 @@ var (
 var ShardKeys = []string{
 	"id", "title", "summary", "type", KeyTags, KeyAliases, "status", "trust", "created", "updated",
 	"sources", "verified_at", "review_after", KeyExpires, "verify", "applies_to", "scripts", "gates",
-	"supersedes", "superseded_by", "compatible_with", KeyDistinctFrom, "occurrences", "sensitive",
+	"supersedes", "superseded_by", "compatible_with", KeyDistinctFrom, KeyDepartsFrom, "occurrences", "sensitive",
 }
 
 // FillMarker opens an explicit template placeholder, `<!-- fill: … -->`
@@ -83,6 +84,7 @@ func Shard(in ShardInput, k config.Knowledge) []finding.Finding {
 	}
 	c.globs("applies_to")
 	checkSources(c, trust)
+	checkDepartures(c, id, k.DepartureReasons)
 	checkLifecycle(c, status, in)
 	shardSizes(c, in.Doc, k)
 	c.unknown(shardKnown)
@@ -126,6 +128,9 @@ func checkLifecycle(c *checker, status string, in ShardInput) {
 // Source is one entry of a shard's sources list.
 type Source struct {
 	Kind, Ref, At string
+	// Hash is the cited file's content hash when the source was recorded
+	// or last verified (`kind: file` only; "" = none).
+	Hash string
 }
 
 // Sources returns the parsed sources of meta (invalid entries skipped).
@@ -138,7 +143,7 @@ func Sources(meta *doc.Meta) []Source {
 		if !ok {
 			continue
 		}
-		out = append(out, Source{Kind: doc.Scalar(m["kind"]), Ref: doc.Scalar(m["ref"]), At: doc.Scalar(m["at"])})
+		out = append(out, Source{Kind: doc.Scalar(m["kind"]), Ref: doc.Scalar(m["ref"]), At: doc.Scalar(m["at"]), Hash: doc.Scalar(m["hash"])})
 	}
 	return out
 }
@@ -160,6 +165,7 @@ func checkSources(c *checker, trust string) {
 		if k := doc.Scalar(m["kind"]); !contains(SourceKind, k) {
 			c.at(finding.Error, RuleEnum, "sources", "one of: "+strings.Join(SourceKind, ", "), "source kind %q is not allowed", k)
 		}
+		checkSourceHash(c, m)
 	}
 	if trust == "" || trust == "inferred" {
 		return
@@ -179,6 +185,22 @@ func checkSources(c *checker, trust string) {
 		}
 	}
 	c.at(finding.Error, RuleTrustEvid, "trust", "add a source of kind "+strings.Join(need, "|"), "trust %q requires a %s source", trust, strings.Join(need, "|"))
+}
+
+// checkSourceHash validates a source's optional `hash`: only a `kind: file`
+// source carries one, written by `strata sources stamp`.
+func checkSourceHash(c *checker, m map[string]any) {
+	v, has := m["hash"]
+	if !has {
+		return
+	}
+	const fix = "run `strata sources stamp <id>` to record it, or remove the hash"
+	switch h := doc.Scalar(v); {
+	case doc.Scalar(m["kind"]) != srcref.KindFile:
+		c.at(finding.Error, RuleType, "sources", "remove the hash", "only a file source takes a hash (source %q is kind %s)", doc.Scalar(m["ref"]), doc.Scalar(m["kind"]))
+	case !srcref.ValidHash(h):
+		c.at(finding.Error, RuleType, "sources", fix, "source hash %q is malformed (want %s<16 hex digits>)", h, srcref.HashPrefix)
+	}
 }
 
 func contains(list []string, v string) bool {

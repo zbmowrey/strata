@@ -3,6 +3,7 @@ package index
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/zbmowrey/strata/engine/internal/config"
+	"github.com/zbmowrey/strata/engine/internal/fail"
 	"github.com/zbmowrey/strata/engine/internal/fsutil"
 	"github.com/zbmowrey/strata/engine/internal/testutil"
 )
@@ -170,6 +172,52 @@ func TestRecovery(t *testing.T) {
 	ix3, st := mustOpen(t, inst, Options{})
 	if st.Added != 54 || !strings.Contains(strings.Join(ix3.Events, ","), "rebuild") {
 		t.Fatalf("version mismatch %+v %v", st, ix3.Events)
+	}
+}
+
+// A no-refresh open must not answer from, or silently empty, an index
+// written with another schema version (know lab L-082).
+func TestNoRefreshRefusesOtherSchemaVersion(t *testing.T) {
+	t.Parallel()
+	for _, v := range []int{SchemaVersion + 96, SchemaVersion - 1, 0} {
+		t.Run(fmt.Sprintf("user_version=%d", v), func(t *testing.T) {
+			t.Parallel()
+			dir := testutil.CopyFixture(t, "instance-basic")
+			inst := openInst(t, dir)
+			ix, st := mustOpen(t, inst, Options{})
+			if _, err := ix.DB().ExecContext(context.Background(), fmt.Sprintf("PRAGMA user_version = %d", v)); err != nil {
+				t.Fatal(err)
+			}
+			_ = ix.Close()
+
+			got, _, err := Open(context.Background(), inst, Options{NoRefresh: true})
+			if err == nil {
+				_ = got.Close()
+				t.Fatal("no-refresh open of a mismatched index succeeded")
+			}
+			if !errors.Is(err, ErrSchemaMismatch) || fail.CodeOf(err) != fail.Runtime || fail.HintOf(err) == "" {
+				t.Fatalf("err %v code %d hint %q", err, fail.CodeOf(err), fail.HintOf(err))
+			}
+			if want := fmt.Sprintf("schema version %d, this strata reads %d", v, SchemaVersion); !strings.Contains(err.Error(), want) {
+				t.Fatalf("message %q lacks %q", err, want)
+			}
+
+			// The refused index is untouched, and a refreshing open rebuilds it whole.
+			ix2, st2 := mustOpen(t, inst, Options{})
+			if st2.Added != st.Added || len(ix2.Events) == 0 {
+				t.Fatalf("rebuild after refusal %+v events %v", st2, ix2.Events)
+			}
+			var docs, ver int
+			if err := ix2.DB().QueryRowContext(context.Background(), "SELECT count(*) FROM docs").Scan(&docs); err != nil {
+				t.Fatal(err)
+			}
+			if err := ix2.DB().QueryRowContext(context.Background(), "PRAGMA user_version").Scan(&ver); err != nil {
+				t.Fatal(err)
+			}
+			if docs == 0 || ver != SchemaVersion {
+				t.Fatalf("docs %d version %d", docs, ver)
+			}
+		})
 	}
 }
 

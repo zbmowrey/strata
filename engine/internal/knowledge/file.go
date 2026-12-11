@@ -43,7 +43,7 @@ type FileResult struct {
 	Shard      string      `json:"shard,omitempty"`
 	Written    []string    `json:"written"`
 	Removed    []string    `json:"removed"`
-	Candidates []Candidate `json:"candidates,omitempty"` // likely duplicates a --force create went past
+	Candidates []Candidate `json:"candidates,omitempty"` // likely duplicates a --force create went past, then the related shards a create listed ("related": true)
 }
 
 // inboxItem is a parsed inbox file.
@@ -180,6 +180,11 @@ func (s *Store) fileNew(item *inboxItem, in NewShardInput, res *FileResult) ([]C
 		in.Sources = "[" + strings.Join(rendered, ", ") + "]"
 	}
 	rel, cands, err := s.NewShard(in)
+	var dup *DuplicateError
+	if errors.As(err, &dup) {
+		id := dup.Candidates[0].ID
+		return cands, fail.Wrap(fail.Blocking, "merge the item into it instead (edit "+id+", then `strata file "+item.rel+" --into "+id+"`), or pass --distinct-from "+id+" after review, or --force", dup)
+	}
 	if err != nil {
 		return cands, err
 	}

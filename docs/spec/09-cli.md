@@ -32,11 +32,13 @@ Binary: `strata`. All commands run from anywhere inside an instance (repo root d
 ### Retrieval
 | Command | Synopsis |
 |---|---|
-| `search` | `strata search <query…> [--kind K]… [--type T] [--tag T]… [--limit N] [--also Q]… [--explain] [--private] [--archived] [--scope local\|fleet]` |
+| `search` | `strata search <query…> [--kind K]… [--type T] [--tag T]… [--limit N] [--also Q]… [--explain] [--private] [--archived] [--scope local\|fleet\|all\|none\|<search scope>,…]` |
 | `show` | `strata show <id[#section]>… [--stdin] [--links 0-2] [--budget TOKENS] [--meta\|--body\|--brief]` |
 | `related` | `strata related <id> [--depth 1\|2] [--limit N]` |
 | `context` | `strata context <path>… [--limit N]` |
 | `map` | `strata map [domain] [--depth 1-3]` |
+
+A search hit that other shards break on purpose (`departs_from`, [02](02-knowledge.md) §2.4) gets a continuation line directly under its unchanged hit line, `  ↳ departed by: <src1>, <src2> +N`, never truncated (`json`: `"departures": ["<src>", …]`). `show` of such a document appends `## Departures (derived: shards that break this on purpose)` after the body, one `- <src> (<reason>): <what>` line per departing shard; `--meta`/`--brief` print one `departures: N (<ids>)` line instead, an `id#section` show and `--body` nothing (`json`: `"departures": [{"id","reason","what"}]`). Ranking is unaffected ([03](03-search.md) §6.1, §6.2).
 
 ### Knowledge
 | Command | Synopsis |
@@ -49,6 +51,7 @@ Binary: `strata`. All commands run from anywhere inside an instance (repo root d
 | `archive` | `strata archive <id>…` (regenerates hubs) |
 | `lint` | `strata lint [paths…] [--fix] [--kind K] [--stage edit\|stop\|commit\|ci]` (the write-time rules' severity, default `ci`; [06](06-gates.md) §2.2) |
 | `hubs` | `strata hubs` (regenerate) |
+| `sources stamp` | `strata sources stamp [<id>…] [--all] [--missing-only] [--keep-dates]` records the content hash (`hash: "xxh3:<16 hex>"`) of each cited file in the shards' `kind: file` sources and sets their `at` to today ([02](02-knowledge.md) §2.1); ids or `--all`, not both. Prints the written paths, one `skipped (<reason>) <shard>: <ref>` line per source it could not stamp (`not-file` and `has-hash` are only counted), then `stamped N sources in M shards · U unchanged · K skipped (<reason> n, …)`; `--format json`: `{"v":1,"written":[…],"shards","stamped","unchanged","skipped":{"<reason>":n},"details":[{shard,ref,reason}]}`. Reasons: `not-file`, `unresolvable`, `missing`, `directory`, `unreadable`, `has-hash` (`--missing-only`), `drifted` (`--all`) |
 | `questions` | `strata questions list\|show <id>\|ask "<q>" [--blocking id…]\|answer <id>` |
 
 ### Scripts
@@ -70,7 +73,7 @@ Binary: `strata`. All commands run from anywhere inside an instance (repo root d
 `strata check [--changed\|--staged\|--all\|<paths…>] [--stage edit\|stop\|commit\|ci] [--fix]` · `gates list` · `gates explain <gate>[/<rule>]` · `gates baseline <gate> [--accept]`.
 
 ### Gardener
-`strata garden [--plan] [--auto] [--format json]` (deterministic phase; judgment phase is `/garden` in the plugin). Run control ([07](07-gardener.md) §3, §9): `garden start [--launcher manual|headless]` · `garden finish [--fence N] […]` (without an `origin` remote: keeps the branch, or with `local_merge = "ff"` fast-forwards the default branch when it still points at the run's base; json adds `branch`, `digest`, `merged`) · `garden abort` · `garden resume [--force]` · `garden task start|done|skip|escalate <task-id> [--note …]` · `garden status` · `garden launch [--resume] [--dry-run]` (`garden supervise` is internal).
+`strata garden [--plan] [--auto] [--format json]` (deterministic phase; judgment phase is `/garden` in the plugin). Run control ([07](07-gardener.md) §3, §9): `garden start [--launcher manual|headless]` · `garden finish [--fence N] […]` (without an `origin` remote: keeps the branch, or with `local_merge = "ff"` fast-forwards the default branch when it still points at the run's base; json adds `branch`, `digest`, `merged`) · `garden abort` · `garden resume [--force]` · `garden task start|done|skip|escalate <task-id> [--note …]` · `garden status` · `garden dismiss <task-id> [--reason …]` (never plan this scriptify task again; 07 §2) · `garden launch [--resume] [--dry-run]` (`garden supervise` is internal).
 
 ### Claude integration
 `strata hook <session-start\|pre-edit\|post-edit\|post-bash\|stop\|pre-compact> [--subagent]` (reads stdin JSON) · `strata perms sync`.
@@ -79,9 +82,9 @@ Binary: `strata`. All commands run from anywhere inside an instance (repo root d
 `strata embed install [--from DIR]` (download the pinned model, ~134 MB, sha256-verified, atomic per file, idempotent; the only networked command; `--from` copies a local directory instead) · `embed status` (installed?, path, size, model id, `search.dense`, documents with vectors; `--format json`) · `embed index` (refresh, then embed every shard and inbox item that lacks a vector; search does this on demand) · `embed remove` (delete the model directory). See [embeddings](../embeddings.md).
 
 ### Bench, telemetry
-`strata bench retrieval [--update-baseline]` · `strata bench protocol [--scenario id]… [--model …]` · `strata bench perf` (engine repo) · `strata telemetry stats [--since 30d]` · `strata telemetry prune`.
+`strata bench retrieval [--update-baseline]` · `strata bench protocol [--scenario id]… [--model …]` · `strata bench perf` (engine repo) · `strata telemetry stats [--since 30d]` · `strata telemetry trail [<session>] [--since 7d]` · `strata telemetry prune [--dry-run]` · `strata telemetry split [--dry-run]`.
 
-`telemetry stats` reports event counts, distinct sessions, the top 10 bash programs (`first_token`), search count and zero-result rate, hook latency p50/p95 per hook, and pass/fail/other per gate (`--format json`: `{"v":1,"since":…,"stats":{…}}`). `telemetry prune` deletes events older than `[telemetry] retention` and reports the count on stderr only.
+`telemetry stats` reports event counts, distinct sessions, the top 10 bash programs (`first_token`), search count and zero-result rate, hook latency p50/p95 per hook, and pass/fail/other per gate (`--format json`: `{"v":1,"since":…,"stats":{…}}`). It reads every daily and monthly file in the window, and adds shown ids, how many of them the engine joined to a search, their median rank, and the days and events already rolled up inside the window (`shows`, `shows_joined`, `median_rank`, `rolled_days`, `rolled_events`). `telemetry trail` prints one session's searches in time order (time, `q:<qid>`, hit count, query), each followed by the documents shown from it with their rank, then the shows no search of the session listed; `<session>` may be a prefix and defaults to the current session; shows logged before 0.1.31 are placed by the latest earlier search whose top ids list them and marked `inferred` (`--format json`: `{"v":1,"trail":{…}}`). `telemetry prune` applies `[telemetry] retention` (01 §8): expired days are counted into `rollup/YYYY-MM.json` and their raw events deleted, except flags younger than 90 days; it reports the count on stderr only, and `--dry-run` lists the files it would delete or rewrite and writes nothing. `telemetry split` rewrites monthly files as daily files (`--dry-run` lists them). `strata show --q <qid>` names the search the ids came from; it is optional (01 §8).
 
 ### Lifecycle
 `strata status [--session id] [--format json]` — cheap snapshot for status lines (counts, last edit/stop gate result of the session, active `/garden` run). `strata init [--profile go,python,ts,…] [--projects-vcs local|records|all] [--ci] [--scripts] [--no-hooks] [--dry-run]` · `strata upgrade [--dry-run]` · `strata doctor [--fix]` · `strata version [--format json]` · `strata completion <shell>`.
@@ -115,6 +118,7 @@ max_body_lines = 120
 max_body_bytes = 6144
 max_summary = 160
 extra_required = []
+departure_reasons = []    # vocabulary of departs_from reasons (02 §2.4), e.g. ["contract", "legacy"]; empty accepts any non-empty reason
 review_after = { fact = "180d", gotcha = "365d", howto = "180d", reference = "90d", standard = "365d", glossary = "365d", correction = "365d" }
 cold_after = "180d"
 
@@ -129,6 +133,18 @@ tag_drive = false         # true: a tag filter with ≤ 100 docs drives the plan
 skip_counts = false       # true: skip count queries whose answer is known (relaxed total; totals below the candidate pool); results identical; 100k p95 35 → 31 ms
 dense = "auto"            # "auto" (default): fuse local embedding similarity with the lexical ranking (rule G5, 03 §4 step 7) when the model is installed (`strata embed install`); "off": lexical only. See docs/embeddings.md
 fuzzy_ranked = false      # true: when a query word has no index hit, pick typo candidates by trigram bm25 over the missing words (not the first rows in rowid order) and score similarity on those words only; the typo stage then runs only for a missing word, so results do not depend on index build history; at 100k typo-id recall@1 0 → 0.79, typo-name 0.01 → 0.78
+drift_check = true        # mark listed/shown shards whose cited file no longer matches a source's `hash` (03 §6.1); one stat per cited file of the hits returned; no ranking effect
+scope_demote = 0.5        # default multiplier for a hit in a search scope that the request did not activate (03 §4a); > 0, ≤ 1
+
+# Search scopes (03 §4a). None by default: no demotion. Names: [a-z0-9][a-z0-9_-]*, not local/fleet/all/none.
+# [[search.scopes]]
+# name = "tube"
+# paths = ["knowledge/code/tube/**"]   # members: globs on the root-relative path, and/or
+# topics = ["tube"]                    # documents with one of these topics (paths or topics required)
+# exempt = ["knowledge/code/tube/overview.md"]  # globs taken back out
+# terms = ["tube", "yt-dlp"]           # query words or phrases that activate the scope
+# repos = ["~/code/tube"]              # working directories that activate it
+# demote = 0.5                         # overrides scope_demote for this scope
 
 [scripts]
 default_runtime = "go"     # scaffold default only; choose runtimes by purpose (D-041)
@@ -170,7 +186,7 @@ write_time_since = ""        # YYYY-MM-DD the instance adopted write-time comple
 superseded_grace_days = 30   # archive-superseded after this many days since updated (D-037)
 aging_days = 90              # draft/deprecated older than this → question
 local_merge = "off"          # off | ff — fast-forward the default branch at a remote-less finish (D-039)
-source_drift = true          # plan reverify-drift when a `kind: file` source changed after its `at` (07 §2)
+source_drift = true          # plan reverify-drift when a `kind: file` source's content hash differs, or (no hash) it changed after its `at` (07 §2)
 debt_inbox_days = 3          # debt is due when any threshold is crossed (07 §9.1)
 debt_tasks = 10
 debt_days = 7
@@ -182,9 +198,22 @@ debt_days = 7
 # priority = "medium"         # low | medium | high → the task's risk
 # note = "what the gardener should do when it fails"
 
+[garden.scriptify]           # which repeated bash commands become scriptify tasks (07 §2)
+min_repeats = 10             # same normalized command at least this many times …
+min_sessions = 3             # … in this many sessions …
+min_days = 3                 # … on this many distinct days
+min_length = 20              # skip commands whose typical length is below this many bytes
+max_tasks = 5                # tasks per plan, ranked by sessions × repeats; 0 = none
+skip = ["cd", "ls", "cat", "git", "grep", "rg", "find", "echo", "sed", "head", "tail", "go", "python3", "…"]  # programs never planned (full default: config.DefaultScriptifySkip); `strata` is always skipped
+
+[dupes]
+dense_threshold = 0.88       # embedding cosine at or above which two shards are duplicate candidates (gardener, new shard, file --new, capture); 0 = lexical rules only; needs the model and stored vectors (docs/embeddings.md)
+dense_advisory = 0.75        # embedding cosine at or above which `new shard` and `file --new` list up to 5 nearest shards as "related:" to check (never blocks; negation ignored); 0 = off; must not exceed dense_threshold (know R-53)
+max_dense_tasks = 10         # dense-only merge-duplicates tasks per garden plan, closest first
+
 [telemetry]
 enabled = true
-retention = "180d"
+retention = "30d"             # raw events kept; older days stay as counts in telemetry/rollup/
 
 [federation]
 members = []

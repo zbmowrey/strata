@@ -64,8 +64,16 @@ type ShownDoc struct {
 	Linked     bool           `json:"linked,omitempty"`
 	Private    bool           `json:"private,omitempty"`
 	Expired    bool           `json:"expired,omitempty"` // past its expires date
+	// Drifted: a cited file no longer matches a source's recorded hash;
+	// DriftedSources names those sources' refs.
+	Drifted        bool     `json:"drifted,omitempty"`
+	DriftedSources []string `json:"drifted_sources,omitempty"`
+	// Departures are the live shards that break this document on purpose,
+	// by id (derived from their departs_from; departures.go).
+	Departures []Departure `json:"departures,omitempty"`
 	sections   []doc.Heading
 	fm         string
+	mode       ShowMode // the mode the document was rendered in (finish)
 }
 
 // Missing is a requested id that does not resolve.
@@ -130,11 +138,11 @@ func finish(res *ShowResult, req ShowRequest) {
 		if v, ok := d.Meta["expires"].(string); ok {
 			d.Expires, d.Expired = v, Expired(v, req.Today)
 		}
+		d.mode = req.Mode
 		if d.Linked && req.LinkedBrief {
-			applyMode(d, ShowBrief)
-		} else {
-			applyMode(d, req.Mode)
+			d.mode = ShowBrief
 		}
+		applyMode(d, d.mode)
 	}
 	applyBudget(res, req.Budget)
 }
@@ -200,9 +208,16 @@ func (s *Searcher) loadDoc(ctx context.Context, root, raw string) (*ShownDoc, er
 			return nil, err
 		}
 	}
+	d.DriftedSources = s.driftedMeta(ctx, d.Meta)
+	d.Drifted = len(d.DriftedSources) > 0
 	if d.LinksOut, d.LinksIn, err = graph.New(s.db()).Counts(ctx, d.ID); err != nil {
 		return nil, err
 	}
+	deps, err := s.departuresTo(ctx, []string{d.ID})
+	if err != nil {
+		return nil, err
+	}
+	d.Departures = deps[d.ID]
 	return d, nil
 }
 

@@ -5,6 +5,7 @@ import {
   captureArgv,
   fileArgv,
   gardenMode,
+  MAX_ALSO,
   projectArgv,
   resumeArgv,
   searchArgv,
@@ -17,6 +18,8 @@ import { paneSections } from '../hooks/pane'
 import { COMMANDS } from '../hooks/register'
 import {
   parseGardenStart,
+  departedLine,
+  hitMarkers,
   renderDoctor,
   renderFinish,
   renderPlan,
@@ -160,6 +163,23 @@ test('command → CLI argv mapping', () => {
     '50',
   ])
   expect(searchArgv({ query: 'x' })).toEqual(['search', 'x', '--limit', '10'])
+  expect(searchArgv({ query: 'x', also: [] })).toEqual(['search', 'x', '--limit', '10'])
+  expect(searchArgv({ query: 'x', scope: ' tube ' })).toEqual([
+    'search',
+    'x',
+    '--limit',
+    '10',
+    '--scope',
+    'tube',
+  ])
+  expect(
+    searchArgv({ query: 'stop the box sleeping', limit: 5, also: ['pmset sleep disable', ' '] }),
+  ).toEqual(['search', 'stop the box sleeping', '--limit', '5', '--also', 'pmset sleep disable'])
+  // The engine refuses more than four wordings: the rest are dropped here.
+  expect(searchArgv({ query: 'q', also: ['a', 'b', 'c', 'd', 'e', 'f'] }).slice(4)).toEqual(
+    ['a', 'b', 'c', 'd'].flatMap(w => ['--also', w]),
+  )
+  expect(MAX_ALSO).toBe(4)
   expect(showArgv({ ids: ['a', 'b'], links: 1, mode: 'brief' })).toEqual([
     'show',
     'a',
@@ -169,6 +189,17 @@ test('command → CLI argv mapping', () => {
     '--brief',
   ])
   expect(showArgv({ ids: ['a'], links: 9, mode: 'full' })).toEqual(['show', 'a', '--links', '2'])
+  // An id's #section reaches the engine unchanged; budget becomes --budget.
+  expect(showArgv({ ids: ['long-shard#rollback', 'b'], budget: 1500.7, mode: 'body' })).toEqual([
+    'show',
+    'long-shard#rollback',
+    'b',
+    '--budget',
+    '1500',
+    '--body',
+  ])
+  expect(showArgv({ ids: ['a'], budget: 0 })).toEqual(['show', 'a'])
+  expect(showArgv({ ids: ['a'], budget: -5 })).toEqual(['show', 'a'])
 })
 
 const run = (exitCode: number, stdout: string, stderr = '') => ({
@@ -276,6 +307,60 @@ test('renderers', () => {
       ],
     }),
   ).toBe('x [shard/gotcha] ⚠ stale — S\ny [script] — T\n(2 of 5; strata_show <ids> to read)')
+  // Every state marker of the engine's line output, in one compact run.
+  expect(
+    renderSearch({
+      total: 4,
+      results: [
+        { id: 'old', kind: 'shard', type: 'fact', summary: 'O', status: 'superseded', stale: true },
+        { id: 'dep', kind: 'shard', type: 'howto', summary: 'D', status: 'deprecated' },
+        {
+          id: 'exp',
+          kind: 'shard',
+          type: 'fact',
+          summary: 'E',
+          expired: true,
+          expires: '2026-01-31',
+        },
+        {
+          id: 'new',
+          kind: 'shard',
+          type: 'gotcha',
+          summary: 'N',
+          status: 'active',
+          proposed: true,
+        },
+      ],
+    }),
+  ).toBe(
+    [
+      'old [shard/fact] (superseded) ⚠ stale — O',
+      'dep [shard/howto] (deprecated) — D',
+      'exp [shard/fact] (expired 2026-01-31) — E',
+      'new [shard/gotcha] [proposed] — N',
+    ].join('\n'),
+  )
+  expect(hitMarkers({ status: 'archived', expired: true })).toBe(' (archived) (expired)')
+  expect(hitMarkers({ status: 'active', stale: false, score: 0.9 })).toBe('')
+  expect(hitMarkers({ proposed: true, departures: ['a', 'b'] })).toBe(' [proposed]')
+  expect(departedLine({ departures: ['a-b'] })).toBe('\n  ↳ departed by: a-b')
+  expect(departedLine({})).toBe('')
+  expect(
+    renderSearch({
+      total: 2,
+      results: [
+        {
+          id: 'gen',
+          kind: 'shard',
+          type: 'standard',
+          summary: 'G',
+          proposed: true,
+          departures: ['a', 'b', 'c', 'd'],
+        },
+        { id: 'a', kind: 'shard', type: 'fact', summary: 'A' },
+      ],
+    }),
+  ).toBe('gen [shard/standard] [proposed] — G\n  ↳ departed by: a, b +2\na [shard/fact] — A')
   expect(renderFinish({ pr: { number: 41, url: 'https://x/41' }, ready: true })).toBe(
     'Garden PR #41 ready for review: https://x/41',
   )

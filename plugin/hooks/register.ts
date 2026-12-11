@@ -80,7 +80,7 @@ export const TOOLS = [
   {
     name: 'strata_search',
     description:
-      'Search the repository knowledge base (shards, scripts, playbooks, projects) before acting. Returns ids with one-line summaries; read them with strata_show.',
+      'Search the repository knowledge base (shards, scripts, playbooks, projects) before acting. Returns ids with one-line summaries; read them with strata_show. A line may carry state markers: (superseded), (deprecated), (archived), (expired DATE), [proposed], ⚠ stale, ⚠ drifted (a file it cites changed since it was checked: verify before relying on it); prefer current hits. A "↳ departed by: ids" line under a hit names shards that break it on purpose: read them before following it in their context. One focused question needs limit 5. When the question probably uses different words than the notes, keep it as the query and pass 2-3 rewrites in `also`.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -93,18 +93,41 @@ export const TOOLS = [
           items: { type: 'string' },
           description: 'Extra filters such as "kind:script"',
         },
-        limit: { type: 'integer', minimum: 1, maximum: 50 },
+        limit: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 50,
+          description: 'Default 10. Use 5 for one focused question.',
+        },
+        also: {
+          type: 'array',
+          items: { type: 'string' },
+          maxItems: 4,
+          description:
+            'Other wordings of the same question, merged round-robin after the query. Use when your words probably differ from the notes: 2-3 rewrites in the vocabulary the notes likely use (tool names, technical terms, config keys). Measured on paraphrased questions: nDCG 0.20 → 0.54.',
+        },
+        scope: {
+          type: 'string',
+          description:
+            'A search scope to lift, when the instance declares scopes (notes about one app rank lower unless the search is about it): a scope name, a comma list, or all. Naming the app in the query does the same.',
+        },
       },
       required: ['query'],
     },
   },
   {
     name: 'strata_show',
-    description: 'Read knowledge documents by id (batch several ids in one call).',
+    description:
+      'Read knowledge documents by id (batch several ids in one call). An id may carry a section: `id#section` shows one section of a long shard.',
     inputSchema: {
       type: 'object',
       properties: {
-        ids: { type: 'array', items: { type: 'string' }, minItems: 1 },
+        ids: {
+          type: 'array',
+          items: { type: 'string' },
+          minItems: 1,
+          description: 'Ids from strata_search; `id#section` for one section',
+        },
         links: {
           type: 'integer',
           minimum: 0,
@@ -112,6 +135,11 @@ export const TOOLS = [
           description: 'Append the link neighborhood',
         },
         mode: { type: 'string', enum: ['full', 'brief', 'meta', 'body'] },
+        budget: {
+          type: 'integer',
+          minimum: 1,
+          description: 'Cap the total output at about this many tokens',
+        },
       },
       required: ['ids'],
     },

@@ -12,6 +12,9 @@ or running an ad-hoc command, search:
   strata context <path>                   # knowledge that applies to a file
 Climb only as far as needed: search → show → show --links 1 → code/web. Batch ids into a
 single `show`. If you used outside sources, capture what you learned (step 3).
+If the answer could depend on scope (for example average vs peak, staging vs production), check
+for the other scope before answering, and give each value labelled with its scope. If a note is
+marked superseded, give only the current one.
 
 ### 2. Scripts before improvisation
 If an operation is repeatable and can be deterministic, find a script first:
@@ -42,6 +45,8 @@ bump `updated`/`verified_at`. Never overwrite a `trust: user-stated` shard on yo
 record the conflict with `strata questions ask "<question>" --blocking <id>` and tell the
 user. Precedence: user-stated > verified > observed > inferred.
 Only user-stated/verified `decision` and `standard` shards are binding.
+A shard that reads unclear, contradicts another or looks stale, and that you cannot fix now:
+`strata flag <id> unclear|contradicts|stale "<why>"` (one line for the gardener; nothing is blocked).
 
 ### 5. Gates are law
 Edits are checked as you make them; failing checks block. Fix the root cause. Don't

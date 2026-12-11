@@ -56,4 +56,4 @@ Rules:
 
 ## 6. Telemetry privacy
 
-Local only, gitignored, retention-limited. No file contents, no full Bash commands (hash + program name only), queries are stored (they are useful for gap detection) — `[telemetry] store_queries = false` disables that, at the cost of gap detection.
+Local only, gitignored, retention-limited (raw events 30 days by default; older days survive only as counts and document ids, [01](01-architecture.md) §8). No file contents, no full Bash commands (hash + program name only), queries are stored (they are useful for gap detection) — `[telemetry] store_queries = false` disables that, at the cost of gap detection.
