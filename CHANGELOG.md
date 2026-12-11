@@ -6,6 +6,19 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The garden no longer plans `resolve-conflict` for shards that only share a topic.**
+  The detector raised a pair when one side's title and summary held a negation word anywhere and the
+  titles shared two words; on the testbed instance that planned 889 tasks, and none of 25 reviewed
+  was a contradiction. It now aligns the two shards' statements (title, summary and body clauses)
+  and raises a pair only when two statements make the same claim and disagree in polarity (a
+  negation or an antonym such as disabled/enabled) or in a value of one unit (60 against 90
+  seconds, PostgreSQL 15 against 16). On the same corpus 10 tasks are planned (0 of the 25), and 39
+  of 40 planted contradictions in the new fixture are found (the old rule found 7). Evidence now
+  carries the two `claims` and `differs`. New `[garden]` keys `conflict_min_shared_words` (3),
+  `conflict_max_word_diff` (1) and `conflict_max_extra_words` (3); no existing key changed.
+
 ## [0.1.32] - 2026-12-10
 
 ### Fixed

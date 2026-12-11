@@ -265,16 +265,19 @@ skip = ["cd", "kubectl"]
 		t.Errorf("0 turns the dense signal off: %v %+v", err, cfg.Dupes)
 	}
 	for raw, want := range map[string]string{
-		"[dupes]\ndense_threshold = 0.3\n":       "dupes.dense_threshold must be 0 (off) or between 0.5 and 1",
-		"[dupes]\ndense_threshold = 1.2\n":       "dupes.dense_threshold must be 0 (off) or between 0.5 and 1",
-		"[dupes]\ndense_advisory = 0.3\n":        "dupes.dense_advisory must be 0 (off) or between 0.5 and 1",
-		"[dupes]\ndense_advisory = 0.9\n":        "dupes.dense_advisory (0.9) must not exceed dupes.dense_threshold (0.88)",
-		"[dupes]\nmax_dense_tasks = -1\n":        "dupes.max_dense_tasks must be >= 0",
-		"[garden.scriptify]\nmin_repeats = 0\n":  "garden.scriptify.min_repeats must be >= 1",
-		"[garden.scriptify]\nmin_sessions = 0\n": "garden.scriptify.min_sessions must be >= 1",
-		"[garden.scriptify]\nmin_days = 0\n":     "garden.scriptify.min_days must be >= 1",
-		"[garden.scriptify]\nmin_length = -1\n":  "garden.scriptify.min_length must be >= 0",
-		"[garden.scriptify]\nmax_tasks = -1\n":   "garden.scriptify.max_tasks must be >= 0",
+		"[dupes]\ndense_threshold = 0.3\n":          "dupes.dense_threshold must be 0 (off) or between 0.5 and 1",
+		"[dupes]\ndense_threshold = 1.2\n":          "dupes.dense_threshold must be 0 (off) or between 0.5 and 1",
+		"[dupes]\ndense_advisory = 0.3\n":           "dupes.dense_advisory must be 0 (off) or between 0.5 and 1",
+		"[dupes]\ndense_advisory = 0.9\n":           "dupes.dense_advisory (0.9) must not exceed dupes.dense_threshold (0.88)",
+		"[dupes]\nmax_dense_tasks = -1\n":           "dupes.max_dense_tasks must be >= 0",
+		"[garden.scriptify]\nmin_repeats = 0\n":     "garden.scriptify.min_repeats must be >= 1",
+		"[garden.scriptify]\nmin_sessions = 0\n":    "garden.scriptify.min_sessions must be >= 1",
+		"[garden.scriptify]\nmin_days = 0\n":        "garden.scriptify.min_days must be >= 1",
+		"[garden.scriptify]\nmin_length = -1\n":     "garden.scriptify.min_length must be >= 0",
+		"[garden.scriptify]\nmax_tasks = -1\n":      "garden.scriptify.max_tasks must be >= 0",
+		"[garden]\nconflict_min_shared_words = 0\n": "garden.conflict_min_shared_words must be >= 1",
+		"[garden]\nconflict_max_word_diff = -1\n":   "garden.conflict_max_word_diff must be >= 0",
+		"[garden]\nconflict_max_extra_words = -1\n": "garden.conflict_max_extra_words must be >= 0",
 	} {
 		if _, _, err := Parse([]byte(raw)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: err %v, want %q", raw, err, want)
