@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/zbmowrey/strata/engine/internal/testutil"
 )
 
 // fakeCLI writes a fake forge CLI that logs argv (one arg per line, then a
@@ -27,9 +29,7 @@ case "$1 $2" in
 "fail now") echo boom >&2; exit 1 ;;
 esac
 `
-	if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil { //nolint:gosec // G306: test fake must be executable
-		t.Fatal(err)
-	}
+	testutil.WriteExecutable(t, filepath.Join(bin, name), script)
 	return bin, log
 }
 
@@ -135,9 +135,7 @@ func TestAutoDetectAndMissingCLI(t *testing.T) { //nolint:paralleltest // t.Sete
 func TestCLIErrors(t *testing.T) { //nolint:paralleltest // t.Setenv(PATH) forbids t.Parallel
 	bin := t.TempDir()
 	for _, name := range []string{"gh", "tea"} {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\necho nope >&2\nexit 3\n"), 0o755); err != nil { //nolint:gosec // G306: test fake must be executable
-			t.Fatal(err)
-		}
+		testutil.WriteExecutable(t, filepath.Join(bin, name), "#!/bin/sh\necho nope >&2\nexit 3\n")
 	}
 	t.Setenv("PATH", bin)
 	ctx := context.Background()
