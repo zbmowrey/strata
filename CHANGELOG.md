@@ -6,6 +6,8 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.1.34] - 2026-12-10
+
 ### Fixed
 
 - **The garden no longer plans `resolve-conflict` for shards that only share a topic.** The
