@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"syscall"
 	"testing"
 )
 
@@ -71,4 +72,19 @@ func WriteFile(tb testing.TB, dir, rel, content string) string {
 		tb.Fatal(err)
 	}
 	return p
+}
+
+// WriteExecutable writes an executable file (a fake tool for a test to run) at path.
+//
+// It holds syscall.ForkLock for reading while the file is open for writing. Without that, a
+// process another test forks at that moment inherits the open descriptor until it execs, and
+// running the new file then fails with ETXTBSY ("text file busy"): seen once in CI on
+// TestModuleGatesRunPerModule (go.dev/issue/22315).
+func WriteExecutable(tb testing.TB, path, content string) {
+	tb.Helper()
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	if err := os.WriteFile(path, []byte(content), 0o700); err != nil { //nolint:gosec // G306: a fake tool must be executable
+		tb.Fatal(err)
+	}
 }

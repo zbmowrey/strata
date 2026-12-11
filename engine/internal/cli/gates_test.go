@@ -21,9 +21,7 @@ func gateInstance(t *testing.T) string {
 		t.Fatal(err)
 	}
 	bin := filepath.Join(t.TempDir(), "find-bad")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\ngrep -Hn BAD \"$@\"\nexit 0\n"), 0o700); err != nil { //nolint:gosec // G306: test tool must be executable
-		t.Fatal(err)
-	}
+	testutil.WriteExecutable(t, bin, "#!/bin/sh\ngrep -Hn BAD \"$@\"\nexit 0\n")
 	testutil.WriteFile(t, dir, ".strata/gates.toml", `
 [[gate]]
 id = "bad"

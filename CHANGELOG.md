@@ -18,6 +18,27 @@ Claude Code plugin are versioned together.
   warned about (non-blocking): `strata context` cannot surface it. `applies_to: []` records that
   it governs no path.
 
+## [0.1.34] - 2026-12-10
+
+### Fixed
+
+- **The garden no longer plans `resolve-conflict` for shards that only share a topic.** The
+  detector raised a pair when one side's title and summary held a negation word anywhere and the
+  titles shared two words; on the testbed instance that planned 889 tasks, and none of 25 reviewed
+  was a contradiction. It now aligns the two shards' statements (title, summary and body clauses)
+  and raises a pair only when two statements make the same claim and disagree in polarity (a
+  negation or an antonym such as disabled/enabled) or in a value of one unit (60 against 90
+  seconds, PostgreSQL 15 against 16). On the same corpus 10 tasks are planned (0 of the 25). In the
+  new fixture of planted contradictions it finds 39 of 40 and plans none of 22 topic-similar
+  non-contradictions; the old rule found 9 and planned 7. Evidence now carries the two `claims` and
+  `differs`. New `[garden]` keys `conflict_min_shared_words` (3), `conflict_max_word_diff` (1) and
+  `conflict_max_extra_words` (3); no existing key changed.
+
+- **A test that runs a fake tool no longer fails with "text file busy".** The tests wrote an
+  executable and ran it while other tests forked, so a forked child could still hold the file open
+  (seen once in CI on `TestModuleGatesRunPerModule`). Fake tools are now written by
+  `testutil.WriteExecutable`, which holds `syscall.ForkLock` while the file is open.
+
 ## [0.1.33] - 2026-12-10
 
 ### Fixed
