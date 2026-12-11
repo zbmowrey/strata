@@ -15,7 +15,7 @@ Claude Code plugin are versioned together.
   and raises a pair only when two statements make the same claim and disagree in polarity (a
   negation or an antonym such as disabled/enabled) or in a value of one unit (60 against 90
   seconds, PostgreSQL 15 against 16). On the same corpus 10 tasks are planned (0 of the 25), and 39
-  of 40 planted contradictions in the new fixture are found (the old rule found 7). Evidence now
+  of 40 planted contradictions in the new fixture are found (the old rule found 9, and planned 7 of its 22 non-contradictions; the new one plans none). Evidence now
   carries the two `claims` and `differs`. New `[garden]` keys `conflict_min_shared_words` (3),
   `conflict_max_word_diff` (1) and `conflict_max_extra_words` (3); no existing key changed.
 
