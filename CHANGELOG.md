@@ -6,6 +6,8 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.1.37] - 2026-12-11
+
 ### Fixed
 
 - **One session's unfinished file no longer blocks every other session's stop.** The stop stage
