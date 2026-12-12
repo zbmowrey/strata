@@ -129,7 +129,7 @@ engine/internal/search/rank_test.go
 Fix these, then continue. Explain a gate: strata gates explain go-lint/gocognit
 ```
 
-`strata gates explain <gate>/<rule>` prints the rule's rationale from the linked shard plus the tool's own documentation pointer.
+`strata gates explain <gate>/<rule>` prints the rule's rationale from the linked shard plus the tool's own documentation pointer. For `strata-lint` rules that the engine documents itself (`alias/shared`, [02](02-knowledge.md) §2.2) it also prints an `about:` line explaining what fires and how to clear it.
 
 ## 4. Toolchains per language (the "strict" profile)
 

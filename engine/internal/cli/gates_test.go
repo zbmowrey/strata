@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/zbmowrey/strata/engine/internal/fail"
+	"github.com/zbmowrey/strata/engine/internal/lint"
 	"github.com/zbmowrey/strata/engine/internal/testutil"
 )
 
@@ -144,5 +145,19 @@ func TestGatesCommands(t *testing.T) {
 	testutil.WriteFile(t, dir, ".strata/gates.toml", "[[gate]]\nid = \"x\"\n")
 	if _, _, code := run(t, "--root", dir, "gates", "list"); code != fail.NotInstance {
 		t.Fatalf("invalid gates.toml: %d", code)
+	}
+}
+
+// TestGatesExplainLintRule: a strata-lint rule with written docs is
+// explained by `strata gates explain strata-lint/<rule>`.
+func TestGatesExplainLintRule(t *testing.T) {
+	t.Parallel()
+	dir := lintInstance(t)
+	out, _, code := run(t, "--root", dir, "gates", "explain", "strata-lint/"+lint.RuleAliasShared)
+	if code != 0 || !strings.Contains(out, "rule: alias/shared") || !strings.Contains(out, "about: an alias") {
+		t.Fatalf("explain: %d %s", code, out)
+	}
+	if out, _, code = run(t, "--root", dir, "gates", "explain", "strata-lint/tag/new"); code != 0 || strings.Contains(out, "about:") {
+		t.Fatalf("undocumented rule: %d %s", code, out)
 	}
 }

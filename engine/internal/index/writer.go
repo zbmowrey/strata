@@ -6,6 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/zbmowrey/strata/engine/internal/corpus"
+	"github.com/zbmowrey/strata/engine/internal/schema"
 )
 
 // writer holds prepared statements for one refresh transaction.
@@ -159,11 +162,11 @@ func (w *writer) replace(ctx context.Context, c change) error {
 	return w.exec(ctx, "upFile", c.file.Rel, c.file.Size, c.file.ModNS, c.hash, string(c.file.Kind))
 }
 
-// kindRank orders kinds for id ownership: on a collision the lower rank
-// keeps the bare id and the other is addressed as `<kind>:<id>`. The same
-// order picks an alias's owner (alias_owner, schema.go); kindRankSQL is its
-// SQL form.
-var kindRank = map[string]int{"shard": 0, "hub": 1, "question": 2, "script": 3, "playbook": 4, "inbox": 5, "project": 6}
+// kindRank orders kinds for id ownership (corpus.OwnerRank): on a collision
+// the lower rank keeps the bare id and the other is addressed as
+// `<kind>:<id>`. The same order picks an alias's owner (alias_owner,
+// schema.go); kindRankSQL is its SQL form.
+func kindRank(kind string) int { return corpus.OwnerRank(corpus.Kind(kind)) }
 
 // insert adds one record, resolving cross-kind id collisions by kind rank so
 // the result does not depend on insertion order.
@@ -191,7 +194,7 @@ func (w *writer) resolveCollision(ctx context.Context, r *Record) error {
 	if err := w.tx.QueryRowContext(ctx, "SELECT kind FROM docs WHERE id = ?", r.ID).Scan(&otherKind); err != nil {
 		return fmt.Errorf("index collision %s: %w", r.ID, err)
 	}
-	if kindRank[r.Kind] >= kindRank[otherKind] {
+	if kindRank(r.Kind) >= kindRank(otherKind) {
 		r.ID = r.Kind + ":" + r.ID
 		return nil
 	}
@@ -230,7 +233,11 @@ func (w *writer) satellites(ctx context.Context, rowid int64, r *Record) error {
 		}
 	}
 	for _, a := range r.Aliases {
-		if err := w.exec(ctx, "insAlias", strings.ToLower(a), rowid); err != nil {
+		key := schema.AliasKey(a)
+		if key == "" {
+			continue
+		}
+		if err := w.exec(ctx, "insAlias", key, rowid); err != nil {
 			return err
 		}
 	}

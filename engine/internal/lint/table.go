@@ -27,7 +27,9 @@ type table struct {
 	knowledge   map[string][]*item // shard, hub and question ids
 	scripts     map[string][]*item
 	playbooks   map[string]*item
-	aliases     map[string]string // alias → shard id
+	aliases     map[string]string  // alias → shard id
+	aliasDecl   map[string][]*item // alias key → declaring documents (alias/shared)
+	lowerIDs    map[string][]*item // lowercase id → documents (alias/shared)
 }
 
 func buildTable(items []*item) *table {
@@ -51,6 +53,7 @@ func buildTable(items []*item) *table {
 		default:
 		}
 	}
+	t.indexAliases()
 	return t
 }
 
