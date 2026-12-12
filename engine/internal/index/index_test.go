@@ -346,6 +346,32 @@ func TestSharedAliasIncrementalEqualsRebuild(t *testing.T) {
 	}
 }
 
+// TestAliasKeyNormalised: aliases are stored by schema.AliasKey (lowercased,
+// surrounding whitespace dropped), and an empty alias is not stored.
+func TestAliasKeyNormalised(t *testing.T) {
+	t.Parallel()
+	dir := testutil.CopyFixture(t, "instance-basic")
+	testutil.WriteFile(t, dir, "knowledge/zoo/okapi/okapi-c.md", "---\nid: okapi-c\ntitle: T\nsummary: s\ntype: fact\ntags: [x]\n"+
+		"aliases: ['  Padded Name ', '']\nstatus: active\ntrust: inferred\ncreated: 2026-01-01\nupdated: 2026-01-01\n---\nbody\n")
+	ix, _ := mustOpen(t, openInst(t, dir), Options{})
+	var got []string
+	rows, err := ix.DB().QueryContext(context.Background(), "SELECT alias FROM aliases WHERE doc = (SELECT rowid FROM docs WHERE id = 'okapi-c')")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var a string
+		if err := rows.Scan(&a); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, a)
+	}
+	if rows.Err() != nil || len(got) != 1 || got[0] != "padded name" {
+		t.Fatalf("aliases %q %v", got, rows.Err())
+	}
+}
+
 func TestExtractDefaults(t *testing.T) {
 	t.Parallel()
 	r := Record{Bytes: 9}

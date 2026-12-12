@@ -28,6 +28,22 @@ const (
 	RuleRead      = "file/read"
 )
 
+// ruleDocs explains strata-lint rules for `strata gates explain
+// strata-lint/<rule>`: what fires, why, and how to clear it.
+var ruleDocs = map[string]string{
+	RuleAliasShared: "an alias (compared lowercased, surrounding whitespace dropped) is declared by more than one " +
+		"document. The index resolves it by a fixed rule (a document whose id it is, else the best kind: shard, hub, " +
+		"question, script, playbook; then the lowest id), so `strata show <alias>`, the exact-match short-circuit and " +
+		"links reach that one document and never the others. Reported on every declarer, naming the others and the " +
+		"document the alias resolves to. Advisory (warning) at every stage. Fix: keep the alias only on the one " +
+		"document the phrase names and remove it from the others. A deliberate case can be baselined " +
+		"(`strata gates baseline strata-lint --accept`).",
+}
+
+// RuleDoc returns the explanation of a strata-lint rule ("" when none is
+// written).
+func RuleDoc(rule string) string { return ruleDocs[rule] }
+
 // Options select what to lint.
 type Options struct {
 	Stage string        // edit|stop|commit|ci enables the write-time rules; "" = structural lint only
@@ -189,6 +205,7 @@ func check(items []*item, cfg config.Config, layout corpus.Layout, opt Options) 
 		rep.Findings = append(rep.Findings, tbl.refs(it)...)
 		rep.Findings = append(rep.Findings, tbl.departures(it)...)
 		rep.Findings = append(rep.Findings, tbl.duplicates(it)...)
+		rep.Findings = append(rep.Findings, tbl.sharedAliases(it)...)
 		rep.Findings = append(rep.Findings, tbl.completeness(it, opt)...)
 	}
 	if opt.Stage != "" {

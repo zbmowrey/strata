@@ -47,7 +47,7 @@ CREATE VIRTUAL TABLE docs_fts USING fts5(
   content='', contentless_delete=1, tokenize='porter unicode61 remove_diacritics 2');  -- contentless_delete: needed for incremental refresh
 CREATE VIRTUAL TABLE names_tri USING fts5(name, tokenize='trigram');  -- ids, titles, aliases: fuzzy/substring
 CREATE TABLE tags (doc INT, tag TEXT);              CREATE INDEX tags_tag ON tags(tag);
-CREATE TABLE aliases (alias TEXT NOT NULL, doc INT NOT NULL, PRIMARY KEY (alias, doc));  -- every declaration, lowercased
+CREATE TABLE aliases (alias TEXT NOT NULL, doc INT NOT NULL, PRIMARY KEY (alias, doc));  -- every declaration, keyed by schema.AliasKey (lowercased, trimmed)
 CREATE VIEW alias_owner(alias, doc) AS …;  -- the one document each alias names (rule below)
 CREATE TABLE links (src INT, dst_id TEXT, anchor TEXT, kind TEXT);  -- kind: wikilink|related|supersedes|scripts|gates|verify
 CREATE INDEX links_dst ON links(dst_id);

@@ -120,6 +120,7 @@ type Explanation struct {
 	Gate     *Gate  `json:"gate"`
 	Rule     string `json:"rule,omitempty"`
 	ToolDocs string `json:"tool_docs,omitempty"`
+	RuleDoc  string `json:"rule_doc,omitempty"` // strata-lint's own rule explanation
 	Command  string `json:"command,omitempty"`
 }
 
@@ -131,6 +132,9 @@ func Explain(cfg *Config, ref string) (*Explanation, error) {
 		return nil, fail.New(fail.Usage, "see `strata gates list`", "unknown gate %q", id)
 	}
 	e := &Explanation{Gate: g, Rule: rule, ToolDocs: docsURL(g.Parser, rule)}
+	if g.Builtin == BuiltinLint && rule != "" {
+		e.RuleDoc = lint.RuleDoc(rule)
+	}
 	if g.Builtin != "" {
 		e.Command = "built-in: " + g.Builtin
 	} else {

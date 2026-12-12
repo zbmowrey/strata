@@ -3,15 +3,29 @@
 // corruption recovery. The index is disposable; markdown is the truth.
 package index
 
+import (
+	"strconv"
+	"strings"
+
+	"github.com/zbmowrey/strata/engine/internal/corpus"
+)
+
 // SchemaVersion is stored in PRAGMA user_version; a mismatch rebuilds.
 // 2: the vectors table (dense retrieval, docs/embeddings.md).
 // 3: the departures table (departs_from edges, docs/spec/02-knowledge.md §2.4).
 // 4: aliases keyed on (alias, doc), owner chosen on read by alias_owner.
 const SchemaVersion = 4
 
-// kindRankSQL is kindRank (writer.go) as an SQL expression over a kind column.
+// kindRankSQL is corpus.OwnerRank as an SQL expression over a kind column.
 func kindRankSQL(col string) string {
-	return "CASE " + col + " WHEN 'shard' THEN 0 WHEN 'hub' THEN 1 WHEN 'question' THEN 2 WHEN 'script' THEN 3 WHEN 'playbook' THEN 4 WHEN 'inbox' THEN 5 ELSE 6 END"
+	var b strings.Builder
+	b.WriteString("CASE " + col)
+	last := len(corpus.OwnerOrder) - 1
+	for i, k := range corpus.OwnerOrder[:last] {
+		b.WriteString(" WHEN '" + string(k) + "' THEN " + strconv.Itoa(i))
+	}
+	b.WriteString(" ELSE " + strconv.Itoa(last) + " END")
+	return b.String()
 }
 
 // FTSColumns is the FTS column order; bm25 weights are passed in this order.

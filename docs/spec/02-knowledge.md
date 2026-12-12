@@ -59,6 +59,21 @@ Drift is judged per source. With a `hash`, the source has drifted when the file'
 
 Beyond the schema, the **write-time completeness rules** (D-034) check that knowledge is finished: `link/orphan` (a live public shard needs an inbound link: a wikilink from a non-hub shard, a playbook or a project file, or its id in the `shards:` list of a playbook, a project.md or a script manifest; the only live public shard is exempt, since nothing exists to link to it), `shard/placeholder` (no `TODO` skeleton or `<!-- fill: … -->` marker left in title, summary or body), `inbox/unfiled` (§8.1), `hubs/stale` (§6), `dup/candidate` (a shard whose title or body likely duplicates another live shard, unless `distinct_from` records the review) and `tag/new` (a tag no other shard or playbook uses, unless `.strata/vocabulary.txt` lists it; a warning). They never block an edit; they block the session's own work at `stop` and staged files at `commit`, and advise for legacy gaps. Severity per stage: [06](06-gates.md) §2.2.
 
+**Shared aliases** (`alias/shared`, a warning at every stage, never blocking). An alias should name
+one document. When several shards, hubs, questions, scripts or playbooks declare the same alias
+(compared by `schema.AliasKey`: lowercased, surrounding whitespace dropped, the key the index stores
+aliases by; inner whitespace is kept), the index still resolves it by a fixed rule (`alias_owner`,
+[03](03-search.md) §3: a document whose id it is, else the best kind, then the lowest id), so
+`strata show <alias>`, the exact-match short-circuit and links reach one document and never the
+others. `strata lint` reports the alias on every declarer, naming the other declarers and the
+document it resolves to:
+`alias "deploy" is also declared by "beta" (knowledge/x/beta.md); it resolves to "alpha" (best kind, then lowest id)`.
+Keep the alias only on the one document the phrase names. Inbox items and project files are not
+checked. The rule is advisory because existing instances hold such aliases (the ratchet makes a rule
+blocking only once the codebase is clean, [06](06-gates.md) §5); a deliberate case is baselined
+like any finding (`strata gates baseline strata-lint --accept`). `strata gates explain
+strata-lint/alias/shared` prints the rule's explanation.
+
 ### 2.3 Tag vocabulary
 
 Tags are a shared vocabulary: reuse an existing tag before inventing one. `tag/new` warns about a tag

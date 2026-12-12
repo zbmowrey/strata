@@ -54,6 +54,9 @@ parser = "golangci-json"
 [[gate]]
 id = "suppressions"
 builtin = "suppressions"
+[[gate]]
+id = "strata-lint"
+builtin = "strata-lint"
 `)
 	e, err := Explain(cfg, "go-lint/gocyclo")
 	if err != nil || e.Rule != "gocyclo" || !strings.Contains(e.ToolDocs, "#gocyclo") || e.Command != "golangci-lint run {targets}" {
@@ -62,6 +65,16 @@ builtin = "suppressions"
 	e, err = Explain(cfg, "suppressions")
 	if err != nil || e.Command != "built-in: suppressions" || e.ToolDocs != "" {
 		t.Fatalf("%+v %v", e, err)
+	}
+	e, err = Explain(cfg, "strata-lint/alias/shared")
+	if err != nil || e.Rule != "alias/shared" || !strings.Contains(e.RuleDoc, "more than one document") {
+		t.Fatalf("%+v %v", e, err)
+	}
+	if e, err = Explain(cfg, "strata-lint/tag/new"); err != nil || e.RuleDoc != "" {
+		t.Fatalf("undocumented rule: %+v %v", e, err)
+	}
+	if e, err = Explain(cfg, "go-lint/alias/shared"); err != nil || e.RuleDoc != "" {
+		t.Fatalf("another gate's rule: %+v %v", e, err)
 	}
 	if _, err := Explain(cfg, "nope/x"); err == nil {
 		t.Fatal("unknown gate")

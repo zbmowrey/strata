@@ -6,6 +6,26 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+### Added
+
+- **`strata lint` warns when more than one document declares an alias (`alias/shared`).** Since
+  0.1.36 a shared alias resolves by a fixed rule (a document whose id it is, else the best kind,
+  then the lowest id), so the answer is stable, but usually some of the declarers are the wrong
+  document for the phrase. The new rule reports the alias on every declaring shard, hub, question,
+  script and playbook, naming the other declarers and the document `alias_owner` picks, with the
+  hint to keep the alias on the one document the phrase names. It is a warning at every stage and
+  never blocks (on the testbed instance it reports 75 warnings over 36 shared aliases, a count
+  falling as those aliases are cleaned); a deliberate case is baselined like any finding.
+  `strata gates explain strata-lint/alias/shared` explains it: the explain command now prints an
+  `about:` line for `strata-lint` rules the engine documents.
+
+### Changed
+
+- **Aliases are stored trimmed as well as lowercased.** The index and the new lint rule share one
+  key (`schema.AliasKey`); an alias quoted with surrounding spaces now matches its trimmed form,
+  and an empty alias is no longer stored. The kind order for id and alias ownership now lives in
+  one place (`corpus.OwnerOrder`), from which the SQL `alias_owner` view's ranking is generated.
+
 ## [0.1.36] - 2026-12-11
 
 ### Fixed
