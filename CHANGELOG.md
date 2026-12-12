@@ -26,6 +26,8 @@ Claude Code plugin are versioned together.
   and an empty alias is no longer stored. The kind order for id and alias ownership now lives in
   one place (`corpus.OwnerOrder`), from which the SQL `alias_owner` view's ranking is generated.
 
+## [0.1.37] - 2026-12-11
+
 ### Fixed
 
 - **One session's unfinished file no longer blocks every other session's stop.** The stop stage
