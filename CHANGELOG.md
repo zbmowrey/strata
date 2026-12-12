@@ -6,6 +6,8 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.1.36] - 2026-12-11
+
 ### Fixed
 
 - **An alias that several documents declare now resolves the same way whatever the index's
@@ -23,6 +25,16 @@ Claude Code plugin are versioned together.
 
 - **`drifted_sources` lists the changed refs in the order the shard writes them.** It followed
   Go map order, so two identical searches could return the same refs in a different order.
+
+## [0.1.35] - 2026-12-11
+
+### Fixed
+
+- **`search --scope fleet --private` no longer returns a federation member's private documents.**
+  The request reached every member unchanged, so a member's `knowledge/_private/` notes were
+  returned and their ids written to the hub's telemetry, against spec 11 section 3 (the private
+  tier never enters federation). Members are now searched with the private tier off; `--private`
+  still includes the hub's own.
 
 ## [0.1.34] - 2026-12-10
 

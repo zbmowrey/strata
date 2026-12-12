@@ -215,6 +215,38 @@ func TestFleet(t *testing.T) {
 	}
 }
 
+// TestFleetNeverReturnsMemberPrivate: --private reaches the hub's own private
+// tier but never a member's (spec 11 §3).
+func TestFleetNeverReturnsMemberPrivate(t *testing.T) {
+	t.Parallel()
+	doc := func(id string) string {
+		return "---\nid: " + id + "\ntitle: Zebrafish ledger " + id + "\nsummary: zebrafish ledger\ntype: fact\ntags: [zebrafish]\nstatus: active\ntrust: inferred\ncreated: 2026-01-01\nupdated: 2026-01-01\n---\nzebrafish\n"
+	}
+	member := testutil.CopyFixture(t, "instance-basic")
+	testutil.WriteFile(t, member, "knowledge/_private/member-secret.md", doc("member-secret"))
+	hub := t.TempDir()
+	testutil.WriteFile(t, hub, ".strata/config.toml", "[federation]\nmembers = [{ name = \"api\", path = \""+member+"\" }]\n")
+	testutil.WriteFile(t, hub, "knowledge/_private/hub-secret.md", doc("hub-secret"))
+	inst, err := config.Open(hub, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ix, _, err := index.Open(context.Background(), inst, index.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ix.Close() }()
+	parsed, _ := Parse("zebrafish")
+	res, err := Fleet(context.Background(), inst, ix, Request{Query: parsed, Limit: 30, Scope: Scope{Today: today, Private: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(ids(res.Hits), ",")
+	if !strings.Contains(got, "hub-secret") || strings.Contains(got, "member-secret") {
+		t.Fatalf("fleet --private: %s", got)
+	}
+}
+
 func TestContextAndMap(t *testing.T) {
 	t.Parallel()
 	_, ix := openFixture(t)
