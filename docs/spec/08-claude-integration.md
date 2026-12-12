@@ -101,7 +101,8 @@ duplicates and conflicts across sessions, promote patterns) and opens a PR for r
 | `SessionStart` | (all sources) | `strata hook session-start` | no | 10 s |
 | `PreToolUse` | `Edit\|Write\|MultiEdit\|NotebookEdit` | `strata hook pre-edit` | only for generated-file / private-tier guards | 5 s |
 | `PostToolUse` | `Edit\|Write\|MultiEdit\|NotebookEdit` | `strata hook post-edit` | **yes** (code-quality + structural lint) | 30 s |
-| `PostToolUse` | `Bash` | `strata hook post-bash` | no (telemetry only) | 2 s |
+| `PreToolUse` | `Bash` | `strata hook pre-bash` | no (snapshots the changed files for attribution) | 5 s |
+| `PostToolUse` | `Bash` | `strata hook post-bash` | no (telemetry and attribution) | 5 s |
 | `Stop` | — | `strata hook stop` | **yes** (bounded; [06](06-gates.md) §2.1) + one optional knowledge nudge | 120 s |
 | `SubagentStop` | — | `strata hook stop --subagent` | yes (same bound) | 120 s |
 | `PreCompact` | — | `strata hook pre-compact` | no (advisory) | 5 s |
@@ -130,12 +131,14 @@ garden ▸ launched (opus, inbox oldest 6d) — strata garden status
 ### 4.3 `post-edit`
 Run `edit`-stage gates on the touched file(s) ([06](06-gates.md) §2): fix-mode gates first, then checks. Blocking findings → exit 2 with the formatted findings on stderr (Claude receives them and must fix). Clean → exit 0 silently. Markdown in `knowledge/` → `strata lint` on that file (schema, size, links) is part of this stage; completeness never blocks an edit (`shard/placeholder` is a warning here, D-034). A knowledge markdown path outside `_hubs/` joins the own-work set.
 
-### 4.4 `post-bash`
-Record a `bash` telemetry event (program name + normalized hash only; [01](01-architecture.md) §8). Also records `strata run`/`strata search` usage counts for protocol evals. After `strata new|capture|file|mv|supersede|archive`, the knowledge markdown paths the command printed on stdout (one per line, the mutating-command contract; hubs excluded) join the own-work set. Silent.
+### 4.4 `pre-bash` and `post-bash`
+`pre-bash` fingerprints (size and mtime) every file the stop stage would check (`git status`: changed from HEAD or untracked, not ignored; no optional locks) and leaves the snapshot in `.strata/session/<id>.bash/<tool_use_id>.json`. Outside a git work tree, or without a session id, it does nothing. Silent.
+
+`post-bash` compares a fresh snapshot with it and **claims** each file whose fingerprint changed (new files included) in the session's state (`files`: path → fingerprint after the change, `via: bash`), except a file whose fingerprint equals another session's `via: edit` claim (that session's Edit wrote it while the command ran). It also records a `bash` telemetry event (program name + normalized hash only; [01](01-architecture.md) §8). Also records `strata run`/`strata search` usage counts for protocol evals. After `strata new|capture|file|mv|supersede|archive`, the knowledge markdown paths the command printed on stdout (one per line, the mutating-command contract; hubs excluded) join the own-work set. Silent. `post-edit` claims the edited file the same way (`via: edit`), after its gates ran.
 
 ### 4.5 `stop`
 1. If the own-work set holds a path that can change a hub (knowledge markdown outside `_hubs/`, `_inbox/`, `_questions/`, `_private/`), regenerate the hubs ([14](14-write-time-knowledge.md) §5; a failure is reported on stderr and the gates still run).
-2. Run `stop`-stage gates on changed files (cached results reused), with the own-work set as `strata-lint`'s scope ([06](06-gates.md) §2.2). Blocking findings → block with findings (bounded by the loop guard).
+2. Run `stop`-stage gates on changed files (cached results reused), with the own-work set as `strata-lint`'s scope ([06](06-gates.md) §2.2). Blocking findings → block with findings (bounded by the loop guard). Blocking findings in files another session changed last are not this session's: they never block it and are shown after the report, or alone as a `systemMessage` on a clean stop ([06](06-gates.md) §2.3).
 3. **Knowledge nudge** (`[hooks] stop_nudge = "once"|"off"`, default `once`): if gates are clean and this session made code changes or had gate failures or a `correction`-like event, *and* no `capture`/`project log` occurred this session, block **once** with: "Knowledge checkpoint: capture anything non-obvious you learned and file it (strata capture …, then strata file …), and update the project handoff if this is multi-session work — or reply that there is nothing to capture." Never fires twice per session. This is the soft side of D-008: one nudge, trivially satisfiable.
 
 ### 4.6 `pre-compact`
