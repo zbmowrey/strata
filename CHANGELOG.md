@@ -6,6 +6,8 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.1.38] - 2026-12-11
+
 ### Added
 
 - **`strata lint` warns when more than one document declares an alias (`alias/shared`).** Since
