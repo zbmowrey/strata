@@ -6,6 +6,19 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+### Fixed
+
+- **One session's unfinished file no longer blocks every other session's stop.** The stop stage
+  checks every changed file in the working tree, so with parallel sessions in one tree (eight
+  Claude workers in the testbed) an untracked manifest with placeholders from one task blocked all
+  of them. The hooks now claim each file a session changes: `post-edit` for Edit and Write, and a
+  new `pre-bash` hook plus `post-bash` for Bash, by fingerprinting the changed files before and
+  after each command. At `stop`, blocking findings in a file another session wrote last, and this
+  one never touched, are shown as a "not yours" advisory instead of blocking; the owning session
+  is still blocked, and `commit` and `ci` are unchanged. A file no session holds a current claim
+  on still blocks everyone (fail closed). Run `strata upgrade` to wire `pre-bash`;
+  `post-bash`'s timeout rises from 2 s to 5 s. D-044, spec 06 §2.3.
+
 ## [0.1.36] - 2026-12-11
 
 ### Fixed

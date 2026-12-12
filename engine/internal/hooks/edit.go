@@ -195,6 +195,7 @@ func (h *handler) postEdit() (outcome, error) {
 	}
 	err := update(h.inst.Root, h.in.SessionID, func(s *State) {
 		h.noteEdit(s, rel)
+		s.claim(rel, Fingerprint(h.inst.Root, rel), ViaEdit)
 		s.LastBlocking = gr.Blocking
 		if len(reports) > 0 {
 			s.GateFailures++

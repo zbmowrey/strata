@@ -50,20 +50,25 @@ func FirstToken(cmd string) string {
 // knowledge files they wrote (the mutating-command contract, 09 §2).
 var writesKnowledge = []string{"new", "capture", "file", "mv", "supersede", "archive"}
 
-// postBash records a `bash` telemetry event and Strata usage counts, and
-// adds the knowledge files strata commands wrote to the own-work set.
+// postBash records a `bash` telemetry event and Strata usage counts, adds
+// the knowledge files strata commands wrote to the own-work set, and claims
+// the files the command changed (the pre-bash snapshot's delta).
 func (h *handler) postBash() (outcome, error) {
 	cmd := h.in.BashCommand()
 	if cmd == "" {
 		return outcome{label: "empty"}, nil
 	}
 	_ = h.tel.Emit("bash", map[string]any{"first_token": FirstToken(cmd), "normalized_hash": CommandHash(cmd), "length": len(cmd)})
+	changed := h.bashChanges()
 	uses := reStrata.FindAllStringSubmatch(cmd, -1)
-	if len(uses) == 0 {
+	if len(uses) == 0 && len(changed) == 0 {
 		return outcome{label: "ok"}, nil
 	}
 	wrote := false
 	err := update(h.inst.Root, h.in.SessionID, func(s *State) {
+		for rel, fp := range changed {
+			s.claim(rel, fp, ViaBash)
+		}
 		for _, u := range uses {
 			sub := strings.Fields(u[1])[0]
 			wrote = wrote || slices.Contains(writesKnowledge, sub)

@@ -76,7 +76,7 @@ A search hit that other shards break on purpose (`departs_from`, [02](02-knowled
 `strata garden [--plan] [--auto] [--format json]` (deterministic phase; judgment phase is `/garden` in the plugin). Run control ([07](07-gardener.md) §3, §9): `garden start [--launcher manual|headless]` · `garden finish [--fence N] […]` (without an `origin` remote: keeps the branch, or with `local_merge = "ff"` fast-forwards the default branch when it still points at the run's base; json adds `branch`, `digest`, `merged`) · `garden abort` · `garden resume [--force]` · `garden task start|done|skip|escalate <task-id> [--note …]` · `garden status` · `garden dismiss <task-id> [--reason …]` (never plan this scriptify task again; 07 §2) · `garden launch [--resume] [--dry-run]` (`garden supervise` is internal).
 
 ### Claude integration
-`strata hook <session-start\|pre-edit\|post-edit\|post-bash\|stop\|pre-compact> [--subagent]` (reads stdin JSON) · `strata perms sync`.
+`strata hook <session-start\|pre-edit\|post-edit\|pre-bash\|post-bash\|stop\|pre-compact> [--subagent]` (reads stdin JSON) · `strata perms sync`.
 
 ### Embeddings
 `strata embed install [--from DIR]` (download the pinned model, ~134 MB, sha256-verified, atomic per file, idempotent; the only networked command; `--from` copies a local directory instead) · `embed status` (installed?, path, size, model id, `search.dense`, documents with vectors; `--format json`) · `embed index` (refresh, then embed every shard and inbox item that lacks a vector; search does this on demand) · `embed remove` (delete the model directory). See [embeddings](../embeddings.md).
