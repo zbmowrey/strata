@@ -169,9 +169,11 @@ func (s *Searcher) appendLinked(ctx context.Context, root string, depth int, pri
 	return nil
 }
 
-// resolveID finds the docs row for an id, alias, or id#section.
+// resolveID finds the docs row for an id, alias, or id#section. An id wins
+// over an alias; an alias several documents declare goes to its owner
+// (alias_owner: kind rank, then id).
 func (s *Searcher) resolveID(ctx context.Context, raw string) (rowid int64, section string, err error) {
-	q := "SELECT rowid FROM docs WHERE id = ? UNION ALL SELECT doc FROM aliases WHERE alias = lower(?) LIMIT 1"
+	q := "SELECT rowid FROM docs WHERE id = ? UNION ALL SELECT doc FROM alias_owner WHERE alias = lower(?) LIMIT 1"
 	if err = s.db().QueryRowContext(ctx, q, raw, raw).Scan(&rowid); err == nil {
 		return rowid, "", nil
 	}

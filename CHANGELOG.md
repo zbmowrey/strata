@@ -19,6 +19,26 @@ Claude Code plugin are versioned together.
   on still blocks everyone (fail closed). Run `strata upgrade` to wire `pre-bash`;
   `post-bash`'s timeout rises from 2 s to 5 s. D-044, spec 06 §2.3.
 
+## [0.1.36] - 2026-12-11
+
+### Fixed
+
+- **An alias that several documents declare now resolves the same way whatever the index's
+  history.** The `aliases` table held one row per alias, and the first document indexed with it
+  kept it: a cold build followed file-walk order, an incremental index its own history, and
+  deleting or editing the owner dropped the alias even though another document still declared it
+  (`strata show <alias>` then opened another document or exited 3). A replay of 50 git-history
+  checkouts on the testbed instance found the incremental index differing from a cold rebuild at
+  29 steps, every difference an alias row. The table now keeps every (alias, document) pair, and
+  a new `alias_owner` view picks the owner on read: an exact id match first, then the best kind
+  by the id-collision rank (shard, hub, question, script, playbook, inbox, project), then the
+  lowest id. `show`, the exact-match short-circuit in search and link resolution in the graph
+  read it. The index schema version rises from 3 to 4, so the first command after upgrading
+  rebuilds the index (with `--no-refresh` it is refused until then, as for every schema change).
+
+- **`drifted_sources` lists the changed refs in the order the shard writes them.** It followed
+  Go map order, so two identical searches could return the same refs in a different order.
+
 ## [0.1.35] - 2026-12-11
 
 ### Fixed
