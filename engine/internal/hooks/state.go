@@ -16,19 +16,20 @@ const SessionDir = ".strata/session"
 
 // State is the per-session hook state.
 type State struct {
-	Started      string   `json:"started,omitempty"`   // set by session-start: the state is authoritative
-	Edited       []string `json:"edited,omitempty"`    // paths seen by pre-edit (advisory once per path)
-	Knowledge    []string `json:"knowledge,omitempty"` // own work: knowledge paths this session wrote (docs/spec/14 §2)
-	LastFindings string   `json:"last_findings,omitempty"`
-	StopBlocks   int      `json:"stop_blocks,omitempty"`
-	GateFailures int      `json:"gate_failures,omitempty"`
-	CodeChanged  bool     `json:"code_changed,omitempty"`
-	Captured     bool     `json:"captured,omitempty"`
-	Nudged       bool     `json:"nudged,omitempty"`
-	Corrections  bool     `json:"corrections,omitempty"`
-	StrataSearch int      `json:"strata_search,omitempty"`
-	StrataRun    int      `json:"strata_run,omitempty"`
-	LastBlocking int      `json:"last_blocking"` // blocking findings of the last edit/stop gate run
+	Started      string           `json:"started,omitempty"`   // set by session-start: the state is authoritative
+	Edited       []string         `json:"edited,omitempty"`    // paths seen by pre-edit (advisory once per path)
+	Knowledge    []string         `json:"knowledge,omitempty"` // own work: knowledge paths this session wrote (docs/spec/14 §2)
+	Files        map[string]Claim `json:"files,omitempty"`     // every file this session changed, for stop-stage attribution (docs/spec/06 §2.3)
+	LastFindings string           `json:"last_findings,omitempty"`
+	StopBlocks   int              `json:"stop_blocks,omitempty"`
+	GateFailures int              `json:"gate_failures,omitempty"`
+	CodeChanged  bool             `json:"code_changed,omitempty"`
+	Captured     bool             `json:"captured,omitempty"`
+	Nudged       bool             `json:"nudged,omitempty"`
+	Corrections  bool             `json:"corrections,omitempty"`
+	StrataSearch int              `json:"strata_search,omitempty"`
+	StrataRun    int              `json:"strata_run,omitempty"`
+	LastBlocking int              `json:"last_blocking"` // blocking findings of the last edit/stop gate run
 }
 
 var safeID = regexp.MustCompile(`[^A-Za-z0-9._-]`)

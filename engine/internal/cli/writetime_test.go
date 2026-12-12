@@ -109,3 +109,31 @@ func TestHookGatesReportBlocked(t *testing.T) {
 		t.Fatalf("hook gate result: %+v", gr)
 	}
 }
+
+// TestHookGatesNotYours: a blocking finding in a file another session
+// changed last is returned as not yours and does not block; the same
+// finding blocks when the file is not in the map.
+func TestHookGatesNotYours(t *testing.T) {
+	t.Parallel()
+	dir := lintInstance(t)
+	const rel = "knowledge/testing/ci/broken.md"
+	testutil.WriteFile(t, dir, rel, "---\nid: broken\n---\nno title\n")
+	inst, err := config.Open(dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gr, err := runHookGates(context.Background(), inst, hooks.GateRequest{Stage: lint.StageStop, NotYours: map[string]string{rel: "owner"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gr.Blocking != 0 || gr.Report != "" || len(gr.NotYours) == 0 || gr.NotYours[0].File != rel || gr.NotYours[0].Session != "owner" {
+		t.Fatalf("not yours: %+v", gr)
+	}
+	gr, err = runHookGates(context.Background(), inst, hooks.GateRequest{Stage: lint.StageStop, NotYours: map[string]string{"knowledge/other.md": "owner"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gr.Blocking == 0 || len(gr.NotYours) != 0 {
+		t.Fatalf("own file: %+v", gr)
+	}
+}

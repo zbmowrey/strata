@@ -90,6 +90,31 @@ work a file is:
   a comment; blank lines are ignored; matching is case-insensitive. Listing a tag there silences
   `tag/new` for it ([02](02-knowledge.md) §2.3).
 
+
+### 2.3 Whose file at `stop` (D-044)
+
+At `stop` a blocking finding blocks only the session whose file it is. Parallel sessions share one
+working tree, and the stop stage checks every changed file in it, so without attribution one
+session's unfinished file blocks every other session's stop.
+
+- **Claims.** The hooks record every file a session changes in its state (`files`: path →
+  fingerprint `size:mtime-ns` right after the change): `post-edit` for Edit/Write/MultiEdit/
+  NotebookEdit; `pre-bash` and `post-bash` for Bash, by comparing fingerprints of the changed files
+  before and after the command ([08](08-claude-integration.md) §4.4).
+- **Not yours** = a file another session holds a *current* claim on (its fingerprint still matches
+  the file: that session wrote it last) and this session never claimed. A state written before
+  claims existed counts for its `edited` and own-knowledge paths when the file was last written no
+  later than that state was saved.
+- At `stop`, blocking findings in not-yours files move to the advisory list. The session that owns
+  the file is still blocked by them, and `commit` and `ci` are unchanged (every staged file is
+  own work).
+- **Fail closed.** A finding without a file, or in a file nobody holds a current claim on, blocks as
+  before. So every gap in attribution makes the stop stricter, never weaker: a change made outside
+  the hooks (a background command that writes after it returned, an MCP tool, a person's editor, a
+  process outside Claude Code) blocks every session until someone claims or commits it. A file
+  changed in an overlap between two sessions' Bash commands is claimed by both and blocks both.
+- `strata check --changed` (no session) is unchanged: every finding blocks.
+
 ## 3. Findings and feedback format
 
 All gate output is parsed into normalized findings: `{gate, rule, severity, file, line, col, message, fix_hint, docs}`. What Claude sees on a blocking failure (stderr from the hook, ≤ 40 lines, most severe first, grouped by file):

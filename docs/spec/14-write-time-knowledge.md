@@ -158,7 +158,9 @@ reverted. Instances with a remote keep the PR flow (D-011).
 - **Latency.** Similarity checks across the corpus run at stop and commit, not edit. The stop
   budget is ≤ 2 s.
 - **Parallel sessions in one tree.** The own-work set handles them; the fallback (uncommitted
-  files) can over-block. That happens only when session state is missing.
+  files) can over-block. That happens only when session state is missing. Findings of other gates
+  (manifests, code) in another session's files are advisory at `stop` since D-044
+  ([06](06-gates.md) §2.3).
 - **Thresholds.** Thresholds borrowed from the duplicate detector may misfire on short titles.
   `distinct_from` records a reviewed pair, so a pair is never flagged twice.
 
