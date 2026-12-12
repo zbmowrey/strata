@@ -16,8 +16,18 @@ Claude Code plugin are versioned together.
   after each command. At `stop`, blocking findings in a file another session wrote last, and this
   one never touched, are shown as a "not yours" advisory instead of blocking; the owning session
   is still blocked, and `commit` and `ci` are unchanged. A file no session holds a current claim
-  on still blocks everyone (fail closed). Run `strata upgrade` (or `strata perms sync`) to wire
-  `pre-bash`; `post-bash`'s timeout rises from 2 s to 5 s. D-044, spec 06 §2.3.
+  on still blocks everyone (fail closed). Run `strata upgrade` to wire `pre-bash`;
+  `post-bash`'s timeout rises from 2 s to 5 s. D-044, spec 06 §2.3.
+
+## [0.1.35] - 2026-12-11
+
+### Fixed
+
+- **`search --scope fleet --private` no longer returns a federation member's private documents.**
+  The request reached every member unchanged, so a member's `knowledge/_private/` notes were
+  returned and their ids written to the hub's telemetry, against spec 11 section 3 (the private
+  tier never enters federation). Members are now searched with the private tier off; `--private`
+  still includes the hub's own.
 
 ## [0.1.34] - 2026-12-10
 
