@@ -6,6 +6,16 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.1.35] - 2026-12-11
+
+### Fixed
+
+- **`search --scope fleet --private` no longer returns a federation member's private documents.**
+  The request reached every member unchanged, so a member's `knowledge/_private/` notes were
+  returned and their ids written to the hub's telemetry, against spec 11 section 3 (the private
+  tier never enters federation). Members are now searched with the private tier off; `--private`
+  still includes the hub's own.
+
 ## [0.1.34] - 2026-12-10
 
 ### Fixed
