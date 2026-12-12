@@ -59,17 +59,35 @@ func (s *Searcher) markDrift(ctx context.Context, hits []Hit) {
 	}
 }
 
+// cited is one hashed file source of a document, resolved to a path.
+type cited struct {
+	path, ref, hash string
+}
+
 // driftedRefs returns, per key, the refs of hashed sources whose
-// working-tree file now has a different content hash.
+// working-tree file now has a different content hash, in the order the
+// document lists them (never map order: the output must be stable).
 func (s *Searcher) driftedRefs(ctx context.Context, sources map[int64][]hashedSource) map[int64][]string {
+	byKey, paths := s.citedFiles(sources)
+	now := s.ix.FileHashes(ctx, paths)
+	out := map[int64][]string{}
+	for key, cs := range byKey {
+		for _, c := range cs {
+			if h, ok := now[c.path]; ok && h != c.hash {
+				out[key] = append(out[key], c.ref)
+			}
+		}
+	}
+	return out
+}
+
+// citedFiles keeps the checkable sources of each key, in their order, and
+// lists the distinct paths they cite.
+func (s *Searcher) citedFiles(sources map[int64][]hashedSource) (byKey map[int64][]cited, paths []string) {
 	home, _ := os.UserHomeDir()
 	root := s.ix.Instance().Root
-	type cited struct {
-		key       int64
-		ref, hash string
-	}
-	byPath := map[string][]cited{}
-	var paths []string
+	byKey = map[int64][]cited{}
+	seen := map[string]bool{}
 	for key, srcs := range sources {
 		for _, src := range srcs {
 			if src.Kind != srcref.KindFile || !srcref.ValidHash(src.Hash) {
@@ -79,21 +97,14 @@ func (s *Searcher) driftedRefs(ctx context.Context, sources map[int64][]hashedSo
 			if !ok || r.Rev != "" || r.Versioned() {
 				continue
 			}
-			if _, seen := byPath[r.Path]; !seen {
+			if !seen[r.Path] {
+				seen[r.Path] = true
 				paths = append(paths, r.Path)
 			}
-			byPath[r.Path] = append(byPath[r.Path], cited{key: key, ref: src.Ref, hash: src.Hash})
+			byKey[key] = append(byKey[key], cited{path: r.Path, ref: src.Ref, hash: src.Hash})
 		}
 	}
-	out := map[int64][]string{}
-	for p, now := range s.ix.FileHashes(ctx, paths) {
-		for _, c := range byPath[p] {
-			if c.hash != now {
-				out[c.key] = append(out[c.key], c.ref)
-			}
-		}
-	}
-	return out
+	return byKey, paths
 }
 
 // driftedMeta is driftedRefs for one document's parsed frontmatter.

@@ -45,7 +45,7 @@ func dump(t *testing.T, db *sql.DB) string {
 	queries := []string{
 		"SELECT id, kind, path, src, coalesce(anchor,''), domain, topic, type, status, trust, title, summary, created, updated, verified_at, review_after_days, side_effect, runtime, bytes, lines, tokens_est, private, meta_json FROM docs ORDER BY id",
 		"SELECT d.id, t.tag FROM tags t JOIN docs d ON d.rowid = t.doc ORDER BY 1, 2",
-		"SELECT a.alias, d.id FROM aliases a JOIN docs d ON d.rowid = a.doc ORDER BY 1",
+		"SELECT a.alias, d.id FROM aliases a JOIN docs d ON d.rowid = a.doc ORDER BY 1, 2",
 		"SELECT d.id, l.dst_id, l.anchor, l.kind FROM links l JOIN docs d ON d.rowid = l.src ORDER BY 1, 2, 3, 4",
 		"SELECT d.id, s.ord, s.heading, s.slug, s.start_byte, s.end_byte FROM sections s JOIN docs d ON d.rowid = s.doc ORDER BY 1, 2",
 		"SELECT d.id, a.glob FROM applies_to a JOIN docs d ON d.rowid = a.doc ORDER BY 1, 2",
@@ -304,6 +304,44 @@ func TestIDCollisionAndKinds(t *testing.T) {
 		}
 		if got != w {
 			t.Errorf("%s: got %q want %q", id, got, w)
+		}
+	}
+}
+
+// TestSharedAliasIncrementalEqualsRebuild: two shards declaring one alias
+// give the same aliases rows incrementally as from a cold rebuild, whatever
+// order they were indexed in and after the first owner is deleted or edited
+// (a replay on the testbed instance).
+func TestSharedAliasIncrementalEqualsRebuild(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dir := testutil.CopyFixture(t, "instance-basic")
+	shard := func(id, alias string) string {
+		return "---\nid: " + id + "\ntitle: T " + id + "\nsummary: s\ntype: fact\ntags: [x]\naliases: [" + alias + "]\nstatus: active\ntrust: inferred\ncreated: 2026-01-01\nupdated: 2026-01-01\n---\nbody\n"
+	}
+	k := "knowledge/zoo/okapi/"
+	testutil.WriteFile(t, dir, k+"okapi-b.md", shard("okapi-b", "shared name"))
+	ix, _ := mustOpen(t, openInst(t, dir), Options{})
+	edits := []struct {
+		label string
+		apply func()
+	}{
+		{"a added after b", func() { testutil.WriteFile(t, dir, k+"okapi-a.md", shard("okapi-a", "shared name")) }},
+		{"owner a deleted", func() { _ = os.Remove(filepath.Join(dir, k, "okapi-a.md")) }},
+		{"a restored", func() { testutil.WriteFile(t, dir, k+"okapi-a.md", shard("okapi-a", "shared name")) }},
+		{"a drops the alias", func() { testutil.WriteFile(t, dir, k+"okapi-a.md", shard("okapi-a", "other name")) }},
+	}
+	for _, e := range edits {
+		e.apply()
+		if _, err := ix.Refresh(ctx, false); err != nil {
+			t.Fatal(err)
+		}
+		inc := dump(t, ix.DB())
+		if _, err := ix.Rebuild(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if diff := cmp.Diff(inc, dump(t, ix.DB())); diff != "" {
+			t.Errorf("%s: incremental != rebuild (-inc +rebuild):\n%s", e.label, diff)
 		}
 	}
 }

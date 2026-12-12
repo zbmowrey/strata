@@ -119,8 +119,7 @@ func (w *writer) unshadow(ctx context.Context, freed []string) error {
 		}
 		var rowid int64
 		// Explicit candidates keep this an index lookup on docs.id.
-		err := w.tx.QueryRowContext(ctx, `SELECT rowid FROM docs WHERE id IN (?, ?, ?, ?, ?, ?, ?) ORDER BY CASE kind
-			WHEN 'shard' THEN 0 WHEN 'hub' THEN 1 WHEN 'question' THEN 2 WHEN 'script' THEN 3 WHEN 'playbook' THEN 4 WHEN 'inbox' THEN 5 ELSE 6 END LIMIT 1`,
+		err := w.tx.QueryRowContext(ctx, `SELECT rowid FROM docs WHERE id IN (?, ?, ?, ?, ?, ?, ?) ORDER BY `+kindRankSQL("kind")+` LIMIT 1`,
 			"shard:"+id, "hub:"+id, "question:"+id, "script:"+id, "playbook:"+id, "inbox:"+id, "project:"+id).Scan(&rowid)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
@@ -161,7 +160,9 @@ func (w *writer) replace(ctx context.Context, c change) error {
 }
 
 // kindRank orders kinds for id ownership: on a collision the lower rank
-// keeps the bare id and the other is addressed as `<kind>:<id>`.
+// keeps the bare id and the other is addressed as `<kind>:<id>`. The same
+// order picks an alias's owner (alias_owner, schema.go); kindRankSQL is its
+// SQL form.
 var kindRank = map[string]int{"shard": 0, "hub": 1, "question": 2, "script": 3, "playbook": 4, "inbox": 5, "project": 6}
 
 // insert adds one record, resolving cross-kind id collisions by kind rank so
