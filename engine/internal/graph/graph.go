@@ -29,7 +29,7 @@ type Edge struct {
 func (g *Graph) Out(ctx context.Context, id string) ([]Edge, error) {
 	return g.edges(ctx, `SELECT s.id, coalesce(t.id, a.id, l.dst_id), l.kind FROM docs s JOIN links l ON l.src = s.rowid
 		LEFT JOIN docs t ON t.id = l.dst_id
-		LEFT JOIN docs a ON a.rowid = (SELECT doc FROM aliases WHERE alias = lower(l.dst_id))
+		LEFT JOIN docs a ON a.rowid = (SELECT doc FROM alias_owner WHERE alias = lower(l.dst_id))
 		WHERE s.id = ? AND (t.id IS NOT NULL OR a.id IS NOT NULL) ORDER BY l.rowid`, id)
 }
 
@@ -44,10 +44,11 @@ func (g *Graph) In(ctx context.Context, id string) ([]Edge, error) {
 		WHERE l.dst_id IN (`+ph+`) ORDER BY s.id`, append([]any{id}, names...)...)
 }
 
-// aliasesOf returns id followed by its aliases.
+// aliasesOf returns id followed by the aliases it owns (alias_owner): a link
+// to an alias another document owns is that document's, as in Out.
 func (g *Graph) aliasesOf(ctx context.Context, id string) ([]any, error) {
 	names := []any{id}
-	rows, err := g.db.QueryContext(ctx, "SELECT alias FROM aliases WHERE doc = (SELECT rowid FROM docs WHERE id = ?)", id)
+	rows, err := g.db.QueryContext(ctx, "SELECT alias FROM alias_owner WHERE doc = (SELECT rowid FROM docs WHERE id = ?)", id)
 	if err != nil {
 		return nil, fmt.Errorf("graph: %w", err)
 	}

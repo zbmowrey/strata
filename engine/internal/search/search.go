@@ -388,7 +388,7 @@ func (s *Searcher) exact(ctx context.Context, q Query, w *where, cands map[int64
 	}
 	text := strings.ToLower(pos[0].Alts[0].Text)
 	args := append([]any{text, text}, w.args...)
-	rows, err := s.db().QueryContext(ctx, "SELECT d.rowid FROM docs d WHERE (lower(d.id) = ? OR d.rowid IN (SELECT doc FROM aliases WHERE alias = ?)) AND "+w.SQL(), args...)
+	rows, err := s.db().QueryContext(ctx, "SELECT d.rowid FROM docs d WHERE (lower(d.id) = ? OR d.rowid IN (SELECT doc FROM alias_owner WHERE alias = ?)) AND "+w.SQL(), args...)
 	if err != nil {
 		return fmt.Errorf("search exact: %w", err)
 	}
