@@ -12,6 +12,25 @@ Claude Code plugin are versioned together.
   chronicle line per flag, in the flag-list order, and prints the log path once. It used to refuse
   with "pass exactly one of --…", which workers hit about 34 times in 30 sessions in a week.
 
+## [0.1.40] - 2026-12-13
+
+### Changed
+
+- **The `hubs/stale` fix hint names the whole fix:** `strata hubs && git add knowledge/_hubs`, then
+  retry the commit. Running `strata hubs` alone left the regenerated hubs unstaged, so the commit
+  was blocked a second time.
+
+## [0.1.39] - 2026-12-13
+
+### Changed
+
+- **New shards state the size limits where the author writes.** The title and summary fill
+  markers now read `max_title` and `max_summary` from `[knowledge]` in config instead of fixed
+  numbers, and `strata new shard` and `strata file --new` add the body budget (`max_body_bytes`,
+  `max_body_lines`) with a `strata check --changed` hint to the body's first remaining fill marker,
+  which filling it removes. `size/summary` and `size/body-bytes` were the most frequent blocking
+  findings in the testbed's weekly retro (86 and 64 hits).
+
 ## [0.1.38] - 2026-12-11
 
 ### Added

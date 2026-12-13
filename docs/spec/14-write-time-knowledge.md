@@ -78,6 +78,11 @@ Project close (05) has the **session** distill durable lessons with `strata file
   one with `.strata/templates/shard/<type>.md`, which is checked by `strata doctor`.
 - Placeholders are explicit markers (`<!-- fill: one-line claim -->`), which is what
   `shard/placeholder` detects.
+- The markers state the size limits before the author writes, read from `[knowledge]` in
+  config, never fixed in the template: the title and summary markers give `max_title` and
+  `max_summary`, and `new shard` (and `file --new`) adds the body budget (`max_body_bytes`,
+  `max_body_lines`) and a `strata check --changed` hint to the body's first remaining marker.
+  Filling that marker removes the note.
 - `strata new shard` writes `status: active` and `trust: inferred`. The placeholder and orphan
   rules, not a draft status, enforce completion. `draft` stays valid for deliberate unfinished
   work.

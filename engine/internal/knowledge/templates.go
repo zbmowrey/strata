@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/zbmowrey/strata/engine/internal/config"
 	"github.com/zbmowrey/strata/engine/internal/doc"
 	"github.com/zbmowrey/strata/engine/internal/schema"
 )
@@ -32,11 +33,32 @@ var RequiredSections = map[string][]string{
 	"standard": {"Rule", "Rationale", "Enforcement"},
 }
 
-// Placeholders for the frontmatter a template cannot hold.
-const (
-	TitlePlaceholder   = schema.FillMarker + " title, ≤ 80 chars -->"
-	SummaryPlaceholder = schema.FillMarker + " one-line summary shown in search results, ≤ 160 chars -->"
-)
+// Placeholders for the frontmatter a template cannot hold, stating the
+// limits the size gates enforce (config [knowledge]).
+func titlePlaceholder(k config.Knowledge) string {
+	return fmt.Sprintf("%s title, ≤ %d chars -->", schema.FillMarker, k.MaxTitle)
+}
+
+func summaryPlaceholder(k config.Knowledge) string {
+	return fmt.Sprintf("%s one-line summary shown in search results, ≤ %d chars -->", schema.FillMarker, k.MaxSummary)
+}
+
+// bodyBudget adds the body limits (size/body-bytes, size/body-lines) to the
+// body's first fill marker, so the author sees them before writing; filling
+// the marker removes the note. A body with no marker is unchanged.
+func bodyBudget(body string, k config.Knowledge) string {
+	start := strings.Index(body, schema.FillMarker)
+	if start < 0 {
+		return body
+	}
+	end := strings.Index(body[start:], "-->")
+	if end < 0 {
+		return body
+	}
+	end += start
+	note := fmt.Sprintf(" · body budget ≤ %d bytes, ≤ %d lines; run strata check --changed before commit ", k.MaxBodyBytes, k.MaxBodyLines)
+	return strings.TrimRight(body[:end], " ") + note + body[end:]
+}
 
 // TemplateNames lists every template: the shard types and playbook.
 func TemplateNames() []string { return append(slices.Clone(schema.Types), PlaybookTemplate) }
