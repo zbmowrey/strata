@@ -6,6 +6,15 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+### Changed
+
+- **New shards state the size limits where the author writes.** The title and summary fill
+  markers now read `max_title` and `max_summary` from `[knowledge]` in config instead of fixed
+  numbers, and `strata new shard` and `strata file --new` add the body budget (`max_body_bytes`,
+  `max_body_lines`) with a `strata check --changed` hint to the body's first remaining fill marker,
+  which filling it removes. `size/summary` and `size/body-bytes` were the most frequent blocking
+  findings in the testbed's weekly retro (86 and 64 hits).
+
 ## [0.1.38] - 2026-12-11
 
 ### Added

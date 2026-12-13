@@ -9,7 +9,7 @@ trust: inferred
 created: 2026-11-07
 updated: 2026-11-07
 ---
-<!-- fill: the decision, stated plainly in ≤ 3 sentences -->
+<!-- fill: the decision, stated plainly in ≤ 3 sentences · body budget ≤ 6144 bytes, ≤ 120 lines; run strata check --changed before commit -->
 
 ## Context
 <!-- fill: the forces and constraints that called for a decision -->

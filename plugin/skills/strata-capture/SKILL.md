@@ -111,8 +111,10 @@ created, updated`; `sources` (kind ∈ user/url/file/commit/session/script/doc, 
   `expires: YYYY-MM-DD` (a dated claim; archived after that day).
 - Body after the claim: only sections that add value: `## Why`, `## How to apply`,
   `## Evidence`, `## See also` (`[[id]]` links).
-- Limits: body ≤ 120 lines, ≤ 6 KB. Longer → split into linked shards; long procedures →
-  playbook; long code → script.
+- Limits (defaults; `[knowledge]` in `.strata/config.toml` may change them, and a new shard's
+  fill markers state the instance's values): title ≤ 80 chars, summary ≤ 160 chars, body ≤ 120
+  lines and ≤ 6144 bytes. Longer → split into linked shards; long procedures → playbook; long
+  code → script. Run `strata check --changed` before you commit.
 
 ## Good vs bad
 
