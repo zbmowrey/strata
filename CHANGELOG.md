@@ -6,6 +6,14 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.1.40] - 2026-12-13
+
+### Changed
+
+- **The `hubs/stale` fix hint names the whole fix:** `strata hubs && git add knowledge/_hubs`, then
+  retry the commit. Running `strata hubs` alone left the regenerated hubs unstaged, so the commit
+  was blocked a second time.
+
 ## [0.1.39] - 2026-12-13
 
 ### Changed
