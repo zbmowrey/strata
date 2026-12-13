@@ -214,20 +214,16 @@ func newProjectLogCmd(a *app) *cobra.Command {
 	texts := map[string]*string{}
 	cmd := &cobra.Command{
 		Use:   `log [<slug>] --tried|--failed|--worked|--learned|--decided|--blocked|--next|--note "<text>"`,
-		Short: "Append a chronicle line (no slug: the _adhoc project)",
+		Short: "Append chronicle lines, one per flag given (no slug: the _adhoc project)",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
-			var prefix, text string
+			var given []string
 			for _, p := range schema.LogPrefixes {
-				if *texts[p] == "" {
-					continue
+				if *texts[p] != "" {
+					given = append(given, p)
 				}
-				if prefix != "" {
-					return fail.New(fail.Usage, "one line per call", "pass exactly one of --%s", strings.Join(schema.LogPrefixes, "|--"))
-				}
-				prefix, text = p, *texts[p]
 			}
-			if prefix == "" {
+			if len(given) == 0 {
 				return fail.New(fail.Usage, `e.g. strata project log ci-flake --tried "…"`, "pass one of --%s", strings.Join(schema.LogPrefixes, "|--"))
 			}
 			slug := ""
@@ -238,9 +234,12 @@ func newProjectLogCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			path, err := st.Log(slug, prefix, text)
-			if err != nil {
-				return err
+			// One chronicle line per flag given, in flag-list order; the file path is printed once.
+			var path string
+			for _, p := range given {
+				if path, err = st.Log(slug, p, *texts[p]); err != nil {
+					return err
+				}
 			}
 			return a.printf("%s\n", path)
 		},
