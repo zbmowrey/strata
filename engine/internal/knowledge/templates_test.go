@@ -54,7 +54,7 @@ func TestTemplateOverrideAndCheck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := read(t, dir, rel); !strings.HasSuffix(got, "---\nTeam fact.\n\n<!-- fill: the claim -->\n") {
+	if got := read(t, dir, rel); !strings.HasSuffix(got, "---\nTeam fact.\n\n<!-- fill: the claim · body budget ≤ 6144 bytes, ≤ 120 lines; run strata check --changed before commit -->\n") {
 		t.Fatalf("override not used:\n%s", got)
 	}
 	probs, err := s.TemplateProblems()
@@ -153,4 +153,32 @@ func TestNewShardSimilarity(t *testing.T) {
 		t.Fatalf("force: %v %+v", err, c)
 	}
 	lintClean(t, dir)
+}
+
+// TestPlaceholdersStateConfiguredLimits: the title and summary placeholders
+// and the body's first fill marker carry the instance's size limits, read
+// from config rather than fixed; a body with no marker is left as it is.
+func TestPlaceholdersStateConfiguredLimits(t *testing.T) {
+	t.Parallel()
+	s, dir := newStore(t)
+	k := &s.inst.Config.Knowledge
+	k.MaxTitle, k.MaxSummary, k.MaxBodyBytes, k.MaxBodyLines = 70, 140, 4000, 90
+	rel, _, err := s.NewShard(NewShardInput{Path: "tmpl/limits/limit-fact", Type: "fact"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := read(t, dir, rel)
+	for _, w := range []string{"title, ≤ 70 chars", "search results, ≤ 140 chars", "body budget ≤ 4000 bytes, ≤ 90 lines; run strata check --changed"} {
+		if !strings.Contains(got, w) {
+			t.Errorf("new shard lacks %q:\n%s", w, got)
+		}
+	}
+	if strings.Count(got, "body budget") != 1 {
+		t.Errorf("body budget should appear once:\n%s", got)
+	}
+	for _, body := range []string{"Plain text.\n", "<!-- fill: unterminated\n"} {
+		if out := bodyBudget(body, *k); out != body {
+			t.Errorf("bodyBudget(%q) = %q, want unchanged", body, out)
+		}
+	}
 }

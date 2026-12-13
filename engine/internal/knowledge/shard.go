@@ -94,11 +94,11 @@ func (s *Store) NewShard(in NewShardInput) (string, []Candidate, error) {
 	}
 	title := in.Title
 	if title == "" {
-		title = TitlePlaceholder
+		title = titlePlaceholder(s.inst.Config.Knowledge)
 	}
 	summary := in.Summary
 	if summary == "" {
-		summary = SummaryPlaceholder
+		summary = summaryPlaceholder(s.inst.Config.Knowledge)
 	}
 	q := textsim.Doc{ID: id, Title: in.Title, Summary: in.Summary, Body: in.Body, Distinct: in.DistinctFrom}
 	if q.Title == "" {
@@ -120,7 +120,7 @@ func (s *Store) NewShard(in NewShardInput) (string, []Candidate, error) {
 	if _, err := os.Stat(s.abs(rel)); err == nil {
 		return "", nil, fail.New(fail.Usage, "", "%s already exists", rel)
 	}
-	content := s.shardFrontmatter(id, title, summary, in, parts[0]) + prefill(body, in.Body)
+	content := s.shardFrontmatter(id, title, summary, in, parts[0]) + bodyBudget(prefill(body, in.Body), s.inst.Config.Knowledge)
 	if err := s.writeFile(rel, []byte(content)); err != nil {
 		return "", nil, fmt.Errorf("new shard: %w", err)
 	}

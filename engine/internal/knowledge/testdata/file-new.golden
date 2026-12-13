@@ -13,7 +13,7 @@ sources: [{ kind: url, ref: "https://partner.example/limits", at: 2026-11-07 }, 
 The partner API caps retries at three per minute per client; a fourth returns 429 for ten minutes.
 
 ## Symptom
-<!-- fill: what you see when you hit it -->
+<!-- fill: what you see when you hit it · body budget ≤ 6144 bytes, ≤ 120 lines; run strata check --changed before commit -->
 
 ## Cause
 <!-- fill: why it happens -->

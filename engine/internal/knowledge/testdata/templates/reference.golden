@@ -9,4 +9,4 @@ trust: inferred
 created: 2026-11-07
 updated: 2026-11-07
 ---
-<!-- fill: the distilled point of the external material, in ≤ 3 sentences (cite it in sources) -->
+<!-- fill: the distilled point of the external material, in ≤ 3 sentences (cite it in sources) · body budget ≤ 6144 bytes, ≤ 120 lines; run strata check --changed before commit -->

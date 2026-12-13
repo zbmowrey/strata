@@ -9,7 +9,7 @@ trust: inferred
 created: 2026-11-07
 updated: 2026-11-07
 ---
-<!-- fill: the trap, stated plainly in ≤ 3 sentences -->
+<!-- fill: the trap, stated plainly in ≤ 3 sentences · body budget ≤ 6144 bytes, ≤ 120 lines; run strata check --changed before commit -->
 
 ## Symptom
 <!-- fill: what you see when you hit it -->
