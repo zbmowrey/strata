@@ -6,6 +6,8 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.1.41] - 2026-12-13
+
 ### Changed
 
 - **`strata project log` accepts several flags in one call.** `--tried "a" --learned "b"` appends one
