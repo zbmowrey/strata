@@ -6,6 +6,12 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+### Changed
+
+- **`strata project log` accepts several flags in one call.** `--tried "a" --learned "b"` appends one
+  chronicle line per flag, in the flag-list order, and prints the log path once. It used to refuse
+  with "pass exactly one of --…", which workers hit about 34 times in 30 sessions in a week.
+
 ## [0.1.38] - 2026-12-11
 
 ### Added
