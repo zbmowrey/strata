@@ -6,6 +6,8 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.1.39] - 2026-12-13
+
 ### Changed
 
 - **New shards state the size limits where the author writes.** The title and summary fill
