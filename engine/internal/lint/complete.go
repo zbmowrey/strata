@@ -236,7 +236,7 @@ func staleHubs(items []*item, layout corpus.Layout, opt Options) []finding.Findi
 func staleFinding(sev, rel string) finding.Finding {
 	return finding.Finding{
 		Rule: RuleHubsStale, Severity: sev, File: rel, Line: 1, Col: 1,
-		Message: "hub differs from its regenerated form", FixHint: "run `strata hubs` (hubs are generated; never edit them by hand)",
+		Message: "hub differs from its regenerated form", FixHint: "run `strata hubs && git add " + path.Dir(rel) + "`, then retry the commit (hubs are generated; never edit them by hand)",
 	}
 }
 
