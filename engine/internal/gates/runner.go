@@ -242,7 +242,7 @@ func (r *Runner) execute(ctx context.Context, g *Gate, req Request, files []stri
 	var key string
 	if !fixing && !r.NoCache {
 		key = r.cacheKey(ctx, g, argv, files) // "" = uncacheable this run
-		if c, ok := r.cacheGet(key); key != "" && ok {
+		if c, ok := r.cacheGet(key, g.cacheMaxAge()); key != "" && ok {
 			return StatusCached, c
 		}
 	}

@@ -40,3 +40,5 @@ scope = "file"
 cmd = ["osv-scanner", "scan", "source", "--format", "sarif", "{targets}"]
 parser = "sarif"
 timeout = "300s"
+# The advisory database changes without the lockfile changing: re-scan a cached pass after a day.
+cache_max_age = "24h"

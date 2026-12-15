@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/bmatcuk/doublestar/v4"
 	"github.com/pelletier/go-toml/v2"
@@ -68,6 +69,7 @@ type Gate struct {
 	Mode        string   `toml:"mode" json:"mode,omitempty"`
 	Scope       string   `toml:"scope" json:"scope,omitempty"`
 	Timeout     string   `toml:"timeout" json:"timeout,omitempty"`
+	CacheMaxAge string   `toml:"cache_max_age" json:"cache_max_age,omitempty"` // cached results older than this re-run (e.g. "24h"); empty = no bound
 	Parser      string   `toml:"parser" json:"parser,omitempty"`
 	LinesRegex  string   `toml:"lines_regex" json:"lines_regex,omitempty"`
 	Baseline    string   `toml:"baseline" json:"baseline,omitempty"`
@@ -86,6 +88,28 @@ type Gate struct {
 	CheckCmd    []string `toml:"check_cmd" json:"check_cmd,omitempty"`
 	ConfigFiles []string `toml:"config_files" json:"config_files,omitempty"`
 	Disabled    bool     `toml:"disabled" json:"disabled,omitempty"`
+}
+
+func (g *Gate) validateCacheMaxAge() []error {
+	if g.CacheMaxAge == "" {
+		return nil
+	}
+	if _, err := config.ParseDuration(g.CacheMaxAge); err != nil {
+		return []error{fmt.Errorf("cache_max_age: %w", err)}
+	}
+	return nil
+}
+
+// cacheMaxAge is the parsed cache_max_age (0 = unbounded; validated at load).
+func (g *Gate) cacheMaxAge() time.Duration {
+	if g.CacheMaxAge == "" {
+		return 0
+	}
+	d, err := config.ParseDuration(g.CacheMaxAge)
+	if err != nil {
+		return 0
+	}
+	return d.D()
 }
 
 // IsBlocking reports whether findings of this gate block (default true).
@@ -226,6 +250,7 @@ func (g *Gate) validate() error {
 	if _, err := config.ParseDuration(g.Timeout); err != nil {
 		errs = append(errs, err)
 	}
+	errs = append(errs, g.validateCacheMaxAge()...)
 	if g.Disabled && strings.TrimSpace(g.Reason) == "" {
 		errs = append(errs, errors.New("disabled gates need a reason"))
 	}
