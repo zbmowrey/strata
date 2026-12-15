@@ -1,0 +1,6 @@
+# Spelling config for the typos gate (created by `strata init` when the repo has none).
+# Add domain words under [default.extend-words], not suppressions.
+[default]
+# Shard source hashes (`hash: "xxh3:<16 hex>"`, written by `strata sources stamp`):
+# typos reads some runs of hex digits as misspelled words and would fail the gate.
+extend-ignore-re = ['xxh3:[0-9a-f]{16}']
