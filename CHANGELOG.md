@@ -6,6 +6,13 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`strata init` scaffolds a `_typos.toml` that ignores source hashes.** The typos gate read the hex in
+  `hash: "xxh3:<16 hex>"` as words (about one stamped hash in 27 holds a hex run that typos corrects) and failed
+  `strata check`. Init now creates `_typos.toml` with `extend-ignore-re = ['xxh3:[0-9a-f]{16}']` when the
+  repo has no `_typos.toml`, `typos.toml` or `.typos.toml` of its own.
+
 ## [0.1.41] - 2026-12-13
 
 ### Changed
