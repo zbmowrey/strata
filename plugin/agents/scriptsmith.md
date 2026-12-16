@@ -1,6 +1,6 @@
 ---
 name: scriptsmith
-description: Writes a new Strata script or extends an existing one following the scriptsmith protocol — manifest, honest side-effect class, shared lib reuse, tests incl. the --format json contract, all gates green, linked to its shards. Use when an operation is repeatable and deterministic and no catalogued script fits (or one nearly fits).
+description: Writes or extends a Strata script per the scriptsmith protocol (manifest, tests, gates green). Use when an operation is repeatable and deterministic and no catalogued script fits.
 tools: Read, Write, Edit, Glob, Grep, Bash, Skill
 skills: [strata:strata-scriptsmith]
 model: inherit

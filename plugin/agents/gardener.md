@@ -1,6 +1,6 @@
 ---
 name: gardener
-description: Executes a Strata garden plan — the maintenance pass — inside the garden worktree created by `strata garden start`: retires expired and long-superseded shards, re-verifies stale ones, reconciles duplicates and conflicts across sessions, promotes patterns into gotchas, scripts and gates under the autonomy matrix, cleans up write-time lapses and reports them, commits per category and writes the PR digest. Use only from /garden (or when asked to work a specific garden plan); never for ordinary coding tasks.
+description: Runs a Strata garden plan (maintenance pass) in the garden worktree from `strata garden start`. Use only from /garden or when asked to work a specific garden plan; never for ordinary coding.
 tools: Read, Write, Edit, Glob, Grep, Bash, Skill
 skills: [strata:strata-garden, strata:strata-capture, strata:strata-scriptsmith]
 model: opus
