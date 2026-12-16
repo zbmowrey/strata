@@ -128,3 +128,55 @@ func TestBody(t *testing.T) {
 		t.Errorf("Matches: %+v", c)
 	}
 }
+
+// TestBodyUnchanged (R-83): a frontmatter-only change is found in history
+// for a body hash, a raw-bytes hash and a date; a body change, a non-markdown
+// file, a file outside git and an unknown hash are not discounted.
+func TestBodyUnchanged(t *testing.T) {
+	t.Parallel()
+	repo := t.TempDir()
+	v1 := "---\nverified_at: 2026-10-01\n---\nclaim\n"
+	gitOn(t, repo, "2026-10-01", "init", "--quiet", "-b", "main")
+	testutil.WriteFile(t, repo, "fm.md", v1)
+	testutil.WriteFile(t, repo, "body.md", v1)
+	testutil.WriteFile(t, repo, "a.yaml", v1)
+	gitOn(t, repo, "2026-10-01", "add", "-A")
+	gitOn(t, repo, "2026-10-01", "commit", "--quiet", "-m", "v1")
+	fm := testutil.WriteFile(t, repo, "fm.md", "---\nverified_at: 2026-11-03\n---\nclaim\n")
+	body := testutil.WriteFile(t, repo, "body.md", "---\nverified_at: 2026-10-01\n---\nchanged\n")
+	yaml := testutil.WriteFile(t, repo, "a.yaml", "---\nverified_at: 2026-11-03\n---\nclaim\n")
+	gitOn(t, repo, "2026-11-03", "commit", "--quiet", "-am", "v2")
+	outside := testutil.WriteFile(t, t.TempDir(), "x.md", v1)
+
+	p := NewProber()
+	ctx := context.Background()
+	bodyHash, full := HashBytes([]byte("claim\n")), HashBytes([]byte(v1))
+	for name, tc := range map[string]struct {
+		ref      Ref
+		hash, at string
+		want     bool
+	}{
+		"body hash":        {Ref{Path: fm}, bodyHash, "2026-10-01", true},
+		"raw hash":         {Ref{Path: fm}, full, "2026-10-01", true},
+		"date":             {Ref{Path: fm}, "", "2026-10-01", true},
+		"rev ref":          {Ref{Repo: repo, Rev: "main", Path: "fm.md"}, full, "2026-10-01", true},
+		"body changed":     {Ref{Path: body}, full, "2026-10-01", false},
+		"body changed, at": {Ref{Path: body}, "", "2026-10-01", false},
+		"yaml":             {Ref{Path: yaml}, full, "2026-10-01", false},
+		"outside git":      {Ref{Path: outside}, HashBytes([]byte("old")), "2026-10-01", false},
+		"unknown hash":     {Ref{Path: fm}, HashBytes([]byte("never")), "2026-10-01", false},
+		"before history":   {Ref{Path: fm}, "", "2026-09-01", false},
+		"unknown rev":      {Ref{Repo: repo, Rev: "nope", Path: "fm.md"}, full, "2026-10-01", false},
+		"missing":          {Ref{Path: filepath.Join(repo, "gone.md")}, full, "2026-10-01", false},
+	} {
+		if got := p.BodyUnchanged(ctx, tc.ref, tc.hash, tc.at); got != tc.want {
+			t.Errorf("%s: %v, want %v", name, got, tc.want)
+		}
+	}
+	if h, f, err := HashFileBoth(fm); err != nil || h != bodyHash || f == h {
+		t.Errorf("HashFileBoth: %q %q %v", h, f, err)
+	}
+	if _, _, err := HashFileBoth(filepath.Join(repo, "gone.md")); err == nil {
+		t.Error("HashFileBoth: missing file should fail")
+	}
+}
