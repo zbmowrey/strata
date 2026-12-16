@@ -277,13 +277,13 @@ func contentSkip(c srcref.Content) string {
 // source; it needs a re-read first.
 func (st *stamper) drifted(ctx context.Context, ref srcref.Ref, have, at string, c srcref.Content) bool {
 	if have != "" {
-		return c.Hash != have
+		return !c.Matches(have) && !st.prober.BodyUnchanged(ctx, ref, have, at)
 	}
 	if _, err := time.Parse(time.DateOnly, at); err != nil {
 		return false
 	}
 	ch := st.prober.LastChange(ctx, ref)
-	return !ch.Unresolved && ch.Date > at
+	return !ch.Unresolved && ch.Date > at && !st.prober.BodyUnchanged(ctx, ref, "", at)
 }
 
 func shardID(rel string) string { return strings.TrimSuffix(path.Base(rel), ".md") }

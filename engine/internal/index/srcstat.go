@@ -15,19 +15,22 @@ import (
 // mtime it was computed at, so that marking drifted hits costs one stat per
 // unchanged file. It is created on first use and outside the schema
 // version: like the rest of the index it is disposable.
-const sourceStatSQL = `CREATE TABLE IF NOT EXISTS source_stat (path TEXT PRIMARY KEY, size INT, mtime_ns INT, hash TEXT) WITHOUT ROWID`
+// The table is source_stat2 since v0.1.42 added full (the raw-bytes hash);
+// a source_stat table an older binary left is ignored.
+const sourceStatSQL = `CREATE TABLE IF NOT EXISTS source_stat2 (path TEXT PRIMARY KEY, size INT, mtime_ns INT, hash TEXT, full TEXT) WITHOUT ROWID`
 
 type sourceStat struct {
-	path, hash    string
-	size, mtimeNS int64
+	path, hash, full string
+	size, mtimeNS    int64
 }
 
-// FileHashes returns the current content hash (srcref.HashFile) of each
-// regular file in paths; missing, unreadable and directory paths are left
-// out. A file whose size and mtime match the cache is not read again.
-func (ix *Index) FileHashes(ctx context.Context, paths []string) map[string]string {
+// FileHashes returns the current content of each regular file in paths as
+// srcref.Content (Hash: the source hash, srcref.HashFile; Full: the
+// raw-bytes hash); missing, unreadable and directory paths are left out. A
+// file whose size and mtime match the cache is not read again.
+func (ix *Index) FileHashes(ctx context.Context, paths []string) map[string]srcref.Content {
 	cached := ix.loadSourceStats(ctx, paths)
-	out := make(map[string]string, len(paths))
+	out := make(map[string]srcref.Content, len(paths))
 	var fresh []sourceStat
 	for _, p := range paths {
 		fi, err := os.Stat(p)
@@ -36,15 +39,15 @@ func (ix *Index) FileHashes(ctx context.Context, paths []string) map[string]stri
 		}
 		size, mtime := fi.Size(), fi.ModTime().UnixNano()
 		if c, ok := cached[p]; ok && c.size == size && c.mtimeNS == mtime {
-			out[p] = c.hash
+			out[p] = srcref.Content{Hash: c.hash, Full: c.full}
 			continue
 		}
-		h, err := srcref.HashFile(p)
+		h, full, err := srcref.HashFileBoth(p)
 		if err != nil {
 			continue
 		}
-		out[p] = h
-		fresh = append(fresh, sourceStat{path: p, hash: h, size: size, mtimeNS: mtime})
+		out[p] = srcref.Content{Hash: h, Full: full}
+		fresh = append(fresh, sourceStat{path: p, hash: h, full: full, size: size, mtimeNS: mtime})
 	}
 	if len(fresh) > 0 {
 		ix.saveSourceStats(ctx, fresh)
@@ -61,14 +64,14 @@ func (ix *Index) loadSourceStats(ctx context.Context, paths []string) map[string
 	if err != nil {
 		return out
 	}
-	rows, err := ix.db.QueryContext(ctx, "SELECT path, size, mtime_ns, hash FROM source_stat WHERE path IN (SELECT value FROM json_each(?))", string(list))
+	rows, err := ix.db.QueryContext(ctx, "SELECT path, size, mtime_ns, hash, full FROM source_stat2 WHERE path IN (SELECT value FROM json_each(?))", string(list))
 	if err != nil {
 		return out // no table yet
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var s sourceStat
-		if rows.Scan(&s.path, &s.size, &s.mtimeNS, &s.hash) == nil {
+		if rows.Scan(&s.path, &s.size, &s.mtimeNS, &s.hash, &s.full) == nil {
 			out[s.path] = s
 		}
 	}
@@ -102,9 +105,9 @@ func (ix *Index) writeSourceStats(ctx context.Context, stats []sourceStat) error
 		return fmt.Errorf("create: %w", err)
 	}
 	for _, s := range stats {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO source_stat (path, size, mtime_ns, hash) VALUES (?, ?, ?, ?)
-			ON CONFLICT(path) DO UPDATE SET size = excluded.size, mtime_ns = excluded.mtime_ns, hash = excluded.hash`,
-			s.path, s.size, s.mtimeNS, s.hash); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO source_stat2 (path, size, mtime_ns, hash, full) VALUES (?, ?, ?, ?, ?)
+			ON CONFLICT(path) DO UPDATE SET size = excluded.size, mtime_ns = excluded.mtime_ns, hash = excluded.hash, full = excluded.full`,
+			s.path, s.size, s.mtimeNS, s.hash, s.full); err != nil {
 			return fmt.Errorf("upsert: %w", err)
 		}
 	}

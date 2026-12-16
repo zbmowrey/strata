@@ -8,6 +8,16 @@ Claude Code plugin are versioned together.
 
 ### Fixed
 
+- **A frontmatter-only change to a cited markdown file is no longer drift (R-83).** A source `hash` on a
+  `.md` / `.markdown` / `.mdx` file now covers the body after its YAML frontmatter, so the garden's run-start
+  normalize (which reorders keys such as `verified_at`) and `strata sources stamp` on one shard no longer
+  drift every shard that cites it. Hashes recorded earlier cover the raw bytes: they still match an
+  unchanged file, and when the file changed the garden looks up the recorded version in git history (last
+  50 versions) and flags it only if the body differs. Sources without a hash get the same body check
+  against the last version committed on or before `at`. `sources stamp` writes the body hash and
+  `--all` no longer skips such sources as drifted. The search drift marker's cache table is now
+  `source_stat2` (it stores both hashes).
+
 - **`strata init` scaffolds a `_typos.toml` that ignores source hashes.** The typos gate read the hex in
   `hash: "xxh3:<16 hex>"` as words (about one stamped hash in 27 holds a hex run that typos corrects) and failed
   `strata check`. Init now creates `_typos.toml` with `extend-ignore-re = ['xxh3:[0-9a-f]{16}']` when the

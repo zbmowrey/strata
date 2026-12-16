@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -34,10 +35,18 @@ type Change struct {
 
 // Content is a cited file's current content hash. At most one of Missing
 // (no such file), Dir (a directory: not hashed) and Unresolved (could not
-// be read) is set; otherwise Hash is.
+// be read) is set; otherwise Hash (the source hash: HashContent) and Full
+// (the hash of the raw bytes, which hashes recorded before v0.1.42 cover)
+// are.
 type Content struct {
-	Hash                     string
+	Hash, Full               string
 	Missing, Dir, Unresolved bool
+}
+
+// Matches reports whether a recorded source hash still holds for c: it
+// equals the source hash, or the raw-bytes hash an older stamp recorded.
+func (c Content) Matches(recorded string) bool {
+	return recorded != "" && c.Hash != "" && (recorded == c.Hash || recorded == c.Full)
 }
 
 // Prober reads cited files, caching git lookups per directory and rev.
@@ -178,11 +187,11 @@ func (p *Prober) Content(ctx context.Context, ref Ref) Content {
 	case fi.IsDir():
 		return Content{Dir: true}
 	}
-	h, err := HashFile(ref.Path)
+	h, full, err := HashFileBoth(ref.Path)
 	if err != nil {
 		return Content{Unresolved: true}
 	}
-	return Content{Hash: h}
+	return Content{Hash: h, Full: full}
 }
 
 func (p *Prober) contentAtRev(ctx context.Context, ref Ref) Content {
@@ -203,5 +212,63 @@ func (p *Prober) contentAtRev(ctx context.Context, ref Ref) Content {
 	if err != nil {
 		return Content{Unresolved: true}
 	}
-	return Content{Hash: HashBytes(raw)}
+	return Content{Hash: HashContent(ref.Path, raw), Full: HashBytes(raw)}
+}
+
+// historyLimit bounds how many past versions of one file BodyUnchanged reads.
+const historyLimit = 50
+
+// BodyUnchanged reports whether a markdown file's claim content (Body) is
+// the same now as in the version a source was recorded against, so a change
+// that touched only its frontmatter is not drift. The recorded version is,
+// with a hash, the newest one in the file's git history whose raw bytes or
+// Body hash to it (a hash recorded before v0.1.42 covers the raw bytes);
+// without one, the last version committed on or before the at day. It is
+// false when that version cannot be found (not markdown with frontmatter,
+// not in git, too far back) or its body differs: the caller keeps the drift.
+func (p *Prober) BodyUnchanged(ctx context.Context, ref Ref, hash, at string) bool {
+	if !bodyExts[strings.ToLower(filepath.Ext(ref.Path))] || ref.Versioned() {
+		return false
+	}
+	cur := p.Content(ctx, ref)
+	if cur.Hash == "" || cur.Hash == cur.Full {
+		return false // unreadable, or no frontmatter now: nothing to discount
+	}
+	dir, rev, spec, ok := p.historySpec(ctx, ref)
+	if !ok {
+		return false
+	}
+	args := []string{"log", "--format=%H", "-n", strconv.Itoa(historyLimit)}
+	if hash == "" {
+		args = []string{"log", "--format=%H", "-1", "--before=" + at + "T23:59:59"}
+	}
+	out, err := p.git(ctx, dir, append(args, rev, "--", spec)...)
+	if err != nil || out == "" {
+		return false
+	}
+	for _, sha := range strings.Fields(out) {
+		raw, err := p.gitRaw(ctx, dir, "cat-file", "blob", sha+":"+spec)
+		if err != nil {
+			continue
+		}
+		body := HashContent(ref.Path, raw)
+		if hash == "" || hash == body || hash == HashBytes(raw) {
+			return body == cur.Hash
+		}
+	}
+	return false
+}
+
+// historySpec names where to read a ref's history: the directory to run git
+// in, the rev, and the path as git takes it there.
+func (p *Prober) historySpec(ctx context.Context, ref Ref) (dir, rev, spec string, ok bool) {
+	if ref.Rev != "" {
+		top, ok := p.revTop(ctx, ref)
+		return top, ref.Rev, ref.Path, ok
+	}
+	dir = filepath.Dir(ref.Path)
+	if p.top(ctx, dir) == "" {
+		return "", "", "", false
+	}
+	return dir, "HEAD", "./" + filepath.Base(ref.Path), true
 }

@@ -14,7 +14,9 @@ import (
 // exists, is concrete evidence that the claim it backs may be stale. A
 // source with a `hash` drifts when the file's content hash differs (exact:
 // a same-day change counts, a touch does not); one without drifts when the
-// file changed after its `at` date (day precision). The check is read-only
+// file changed after its `at` date (day precision). For a markdown file
+// the hash covers the body only, and a change confined to the frontmatter
+// (found in the file's git history) is not drift. The check is read-only
 // (stat, read, `git log`, `git cat-file`) and runs in the garden plan only.
 
 const (
@@ -63,9 +65,11 @@ func (r *run) drift() error {
 		return nil
 	}
 	shards, keys := r.driftSources()
-	probes := r.probeAll(keys)
+	prober := srcref.NewProber()
+	probes := r.probeAll(prober, keys)
+	bodySame := func(s driftSource) bool { return prober.BodyUnchanged(r.ctx, s.file, s.hash, s.at) }
 	for _, sh := range shards {
-		drifted, unresolved := driftEvidence(sh.srcs, probes)
+		drifted, unresolved := driftEvidence(sh.srcs, probes, bodySame)
 		if len(drifted) == 0 {
 			continue
 		}
@@ -137,7 +141,9 @@ func (r *run) driftSource(s map[string]string, home string) driftSource {
 }
 
 // driftEvidence lists a shard's drifted sources and its unresolvable refs.
-func driftEvidence(srcs []driftSource, probes map[srcref.Ref]driftProbe) ([]map[string]any, []string) {
+// bodySame vetoes a changed (not missing) source whose cited markdown file
+// changed only in its frontmatter (srcref.Prober.BodyUnchanged).
+func driftEvidence(srcs []driftSource, probes map[srcref.Ref]driftProbe, bodySame func(driftSource) bool) ([]map[string]any, []string) {
 	var drifted []map[string]any
 	var unresolved []string
 	for _, s := range srcs {
@@ -154,7 +160,7 @@ func driftEvidence(srcs []driftSource, probes map[srcref.Ref]driftProbe) ([]map[
 		if !resolved {
 			unresolved = append(unresolved, s.ref)
 		}
-		if e != nil {
+		if e != nil && (e["via"] == viaMissing || bodySame == nil || !bodySame(s)) {
 			drifted = append(drifted, e)
 		}
 	}
@@ -170,7 +176,7 @@ func hashDrift(s driftSource, c srcref.Content) (e map[string]any, resolved bool
 		return nil, false
 	case c.Missing:
 		return map[string]any{evRef: s.ref, "at": s.at, "via": viaMissing}, true
-	case c.Hash == s.hash:
+	case c.Matches(s.hash):
 		return nil, true
 	}
 	return map[string]any{evRef: s.ref, "at": s.at, "via": viaHash, "hash": s.hash, "current": c.Hash}, true
@@ -193,8 +199,7 @@ func dateDrift(s driftSource, c srcref.Change) (e map[string]any, resolved bool)
 }
 
 // probeAll reads every distinct ref with a bounded worker pool.
-func (r *run) probeAll(keys map[srcref.Ref]driftProbe) map[srcref.Ref]driftProbe {
-	p := srcref.NewProber()
+func (r *run) probeAll(p *srcref.Prober, keys map[srcref.Ref]driftProbe) map[srcref.Ref]driftProbe {
 	out := make(map[srcref.Ref]driftProbe, len(keys))
 	var mu sync.Mutex
 	var wg sync.WaitGroup
