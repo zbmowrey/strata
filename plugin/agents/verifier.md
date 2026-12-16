@@ -1,6 +1,6 @@
 ---
 name: verifier
-description: Runs Strata gates, tests and the retrieval bench on a change and reviews it against the repository's standards shards; returns pass/fail with findings. Read-only — it reports, it does not fix. Use before declaring work done or before a garden PR is finished.
+description: Read-only: runs Strata gates, tests and the retrieval bench and reviews a change against the standards; returns pass/fail with findings. Use before declaring work done or finishing a garden PR.
 tools: Read, Grep, Glob, Bash
 disallowedTools: Write, Edit, NotebookEdit
 model: inherit

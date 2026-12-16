@@ -6,6 +6,12 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.1.43] - 2026-12-16
+
+### Changed
+
+- **Plugin agent descriptions shortened** (gardener, scout, scribe, scriptsmith, verifier): description text loaded into every session drops from 1842 to 976 characters, trigger conditions kept.
+
 ## [0.1.42] - 2026-12-15
 
 ### Fixed
