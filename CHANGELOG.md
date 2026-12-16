@@ -6,6 +6,12 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.1.44] - 2026-12-16
+
+### Changed
+
+- **Managed CLAUDE.md block compressed 42%** (4505 to 2613 characters): all seven rules kept, prose and repeated wording dropped. Run `strata upgrade` to refresh an instance.
+
 ## [0.1.43] - 2026-12-16
 
 ### Changed
