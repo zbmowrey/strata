@@ -73,7 +73,7 @@ func (s *Searcher) driftedRefs(ctx context.Context, sources map[int64][]hashedSo
 	out := map[int64][]string{}
 	for key, cs := range byKey {
 		for _, c := range cs {
-			if h, ok := now[c.path]; ok && h != c.hash {
+			if h, ok := now[c.path]; ok && !h.Matches(c.hash) {
 				out[key] = append(out[key], c.ref)
 			}
 		}

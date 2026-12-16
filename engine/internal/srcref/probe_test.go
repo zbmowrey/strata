@@ -104,3 +104,27 @@ func TestProber(t *testing.T) {
 		t.Errorf("mtime: %+v", c)
 	}
 }
+
+// TestBody (R-83): only a markdown file's frontmatter is left out of its
+// source hash; a YAML file that opens with "---" is hashed whole.
+func TestBody(t *testing.T) {
+	t.Parallel()
+	md := "---\nverified_at: 2026-10-01\n---\nclaim\n"
+	for name, tc := range map[string]struct{ file, raw, want string }{
+		"markdown":        {"a.md", md, "claim\n"},
+		"markdown upper":  {"A.MD", md, "claim\n"},
+		"no frontmatter":  {"a.md", "claim\n", "claim\n"},
+		"unterminated":    {"a.md", "---\nx: 1\nclaim\n", "---\nx: 1\nclaim\n"},
+		"bad yaml":        {"a.md", "---\nx: [\n---\nclaim\n", "claim\n"},
+		"yaml document":   {"a.yaml", md, md},
+		"other extension": {"a.txt", md, md},
+	} {
+		if got := string(Body(tc.file, []byte(tc.raw))); got != tc.want {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+	}
+	c := Content{Hash: HashBytes([]byte("claim\n")), Full: HashBytes([]byte(md))}
+	if !c.Matches(c.Hash) || !c.Matches(c.Full) || c.Matches(HashBytes([]byte("other"))) || c.Matches("") || (Content{Missing: true}).Matches("") {
+		t.Errorf("Matches: %+v", c)
+	}
+}
