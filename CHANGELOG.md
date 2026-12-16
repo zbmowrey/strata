@@ -6,6 +6,8 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.1.42] - 2026-12-15
+
 ### Fixed
 
 - **A frontmatter-only change to a cited markdown file is no longer drift (R-83).** A source `hash` on a
