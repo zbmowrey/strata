@@ -94,6 +94,9 @@ const (
 	CostGrowth   = 1.2 // latency and bytes
 )
 
+// MaxGrade is the top graded relevance; ndcg10 gain 2^grade-1 overflows to NaN at 1024.
+const MaxGrade = 3
+
 // LoadGolden reads the golden queries.
 func LoadGolden(inst *config.Instance) ([]GoldenQuery, error) {
 	raw, err := os.ReadFile(inst.Path(RetrievalFile)) //nolint:gosec // G304: instance bench file
@@ -109,6 +112,14 @@ func LoadGolden(inst *config.Instance) ([]GoldenQuery, error) {
 	}
 	if len(qs) == 0 {
 		return nil, fail.New(fail.Usage, "add golden queries to "+RetrievalFile, "retrieval bench has no queries")
+	}
+	for _, q := range qs {
+		for id, g := range q.Relevant {
+			if g < 0 || g > MaxGrade {
+				return nil, fail.New(fail.Usage, "set grades in "+RetrievalFile+" to 0..3",
+					"retrieval bench: query %q id %q has grade %d, want 0..%d", q.Q, id, g, MaxGrade)
+			}
+		}
 	}
 	return qs, nil
 }
