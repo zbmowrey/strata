@@ -247,7 +247,7 @@ was taken each time.
     `file --new`, the item's text as body. Candidates are the live public shards (status active,
     draft or unset: the gardener's set, not only `active`). Template markers and placeholder titles
     are stripped before comparison, so unfinished shards never match through their template; negated
-    twins are excluded, as in the gardener. A blocked create exits 2 (the check acts as a gate);
+    twins are excluded unless their bodies match, as in the gardener. A blocked create exits 2 (the check acts as a gate);
     every candidate must be covered by `--distinct-from`, whose ids must name existing shards;
     `--force` lists the candidates as warnings.
 19. **`dup/candidate` scope.** Subjects and corpus are the live public shards (the private tier is

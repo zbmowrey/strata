@@ -71,7 +71,7 @@ work a file is:
 | `shard/placeholder` | the title or summary starts with `TODO` or holds `<!-- fill: … -->`, or a body line outside code is a `TODO:` skeleton line, a bare `TODO` list item, or holds `<!-- fill: … -->` (archived shards exempt) | warning | error / warning | error | error |
 | `inbox/unfiled` | an inbox item has no `deferred:` reason (filing deletes it) | — | error / warning | error for added files, else warning | warning |
 | `hubs/stale` | an existing hub, or the root index, differs from its regenerated form; in scope when it, or a shard of its domain, is selected | — | warning (the stop hook regenerates first) | error | error |
-| `dup/candidate` | a live public shard likely duplicates another live public shard: title trigram Dice ≥ 0.8 or an alias collision, or body MinHash Jaccard ≥ 0.6 (template markers stripped; negated twins and pairs listed in `distinct_from` on either side excluded; one finding per match) | — | error / warning | error | warning |
+| `dup/candidate` | a live public shard likely duplicates another live public shard: title trigram Dice ≥ 0.8 or an alias collision, or body MinHash Jaccard ≥ 0.6 (template markers stripped; a title-only match between negated twins and pairs listed in `distinct_from` on either side excluded, a body match stands whatever the negation; one finding per match) | — | error / warning | error | warning |
 | `tag/new` | a tag no other shard or playbook uses and `.strata/vocabulary.txt` does not list; the message names up to three nearest existing tags (trigram Dice ≥ 0.3) | — | warning / warning | warning | — |
 
 - **Own work at `stop`** is the set of knowledge paths the session wrote, recorded in
