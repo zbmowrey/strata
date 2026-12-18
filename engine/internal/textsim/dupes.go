@@ -137,8 +137,8 @@ func bodySig(body string) (Signature, bool) {
 }
 
 // Pairs returns every likely duplicate pair in the corpus, sorted by (A, B).
-// Pairs whose negation differs (a contradiction, not a duplicate) and pairs
-// recorded in distinct_from are left out.
+// Pairs recorded in distinct_from are left out. When negation differs, only a
+// body match stands (see comparable).
 func (d *Dupes) Pairs() []Pair {
 	scores := map[[2]int]*Pair{}
 	get := func(a, b int) *Pair {
@@ -153,7 +153,7 @@ func (d *Dupes) Pairs() []Pair {
 	d.densePairs(get)
 	out := make([]Pair, 0, len(scores))
 	for _, p := range scores {
-		if d.comparable(p.A, d.docs[p.B], d.neg[p.B]) {
+		if d.comparable(p.A, d.docs[p.B], d.neg[p.B], &p.TitleDice, &p.Cosine, p.BodyJaccard) {
 			out = append(out, *p)
 		}
 	}
@@ -215,7 +215,8 @@ func (d *Dupes) bodyPairs(get func(a, b int) *Pair) {
 
 // Similar returns the indexed documents that q likely duplicates, sorted
 // by index. A document with q's id is q itself and never matches; distinct_from
-// on either side and a negation mismatch exclude a match, as in Pairs.
+// on either side excludes a match, and a negation mismatch keeps only a body
+// match, as in Pairs.
 func (d *Dupes) Similar(q Doc) []Match {
 	found := map[int]*Match{}
 	get := func(j int) *Match {
@@ -241,7 +242,7 @@ func (d *Dupes) Similar(q Doc) []Match {
 	neg := Negated(q.Title + " " + q.Summary)
 	out := make([]Match, 0, len(found))
 	for j, m := range found {
-		if d.comparable(j, q, neg) {
+		if d.comparable(j, q, neg, &m.TitleDice, &m.Cosine, m.BodyJaccard) {
 			out = append(out, *m)
 		}
 	}
@@ -282,10 +283,25 @@ func (d *Dupes) aliasMatches(q Doc, get func(int) *Match) {
 	}
 }
 
-// comparable reports whether docs[i] and q may be duplicates: the same
-// negation, and no distinct_from record between them.
-func (d *Dupes) comparable(i int, q Doc, qNeg bool) bool {
-	return d.neg[i] == qNeg && !Distinct(d.docs[i], q)
+// comparable reports whether docs[i] and q may be duplicates: no
+// distinct_from record between them, and the same negation unless their
+// bodies match. Negation is read from title and summary, so a title or dense
+// match between a claim and its negated twin is a contradiction for the
+// gardener, not a duplicate; a body match (near-identical text) stands
+// whatever the titles say (R-58). On a negation mismatch the title and dense
+// scores are cleared, so only the body evidence is reported.
+func (d *Dupes) comparable(i int, q Doc, qNeg bool, title, cosine *float64, body float64) bool {
+	if Distinct(d.docs[i], q) {
+		return false
+	}
+	if d.neg[i] == qNeg {
+		return true
+	}
+	if body <= 0 {
+		return false
+	}
+	*title, *cosine = 0, 0
+	return true
 }
 
 // Distinct reports whether either document records the other in
