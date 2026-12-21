@@ -14,7 +14,8 @@ var (
 	SideEffects   = []string{"read-only", "writes-local", SideNetwork, "destructive"}
 	ScriptStatus  = []string{"draft", "active", "deprecated"}
 	ScriptOwners  = []string{"gardener", "user"}
-	ScriptKeys    = []string{"id", "summary", "description", "status", "replaced_by", "runtime", "runtime_justification", "entry", "usage", "examples", "inputs", "outputs", "exit_codes", "side_effect", "writes", SideNetwork, "idempotent", "deterministic", "requires", "env", "timeout", KeyTags, KeyAliases, "applies_to", "shards", "tests", "owner"}
+	BuildModes    = []string{"auto", "pinned"} // "pinned": run and build never compile the script; only `scripts install` replaces its binary
+	ScriptKeys    = []string{"id", "summary", "description", "status", "replaced_by", "runtime", "runtime_justification", "entry", "usage", "examples", "inputs", "outputs", "exit_codes", "side_effect", "writes", SideNetwork, "idempotent", "deterministic", "requires", "env", "timeout", "build", KeyTags, KeyAliases, "applies_to", "shards", "tests", "owner"}
 	scriptKnown   = set(ScriptKeys...)
 	minJustifyLen = 40
 )
@@ -52,6 +53,7 @@ func Manifest(file string, meta *doc.Meta, parseErr error, maxSummary int, defau
 	side := c.enum("side_effect", SideEffects...)
 	status := c.enum("status", ScriptStatus...)
 	c.enum("owner", ScriptOwners...)
+	c.enum("build", BuildModes...)
 	c.duration("timeout")
 	for _, k := range []string{"writes", SideNetwork, "requires", "env", KeyTags, KeyAliases, "shards", "tests"} {
 		c.list(k)

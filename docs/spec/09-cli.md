@@ -60,7 +60,9 @@ A search hit that other shards break on purpose (`departs_from`, [02](02-knowled
 | `new script` | `strata new script <domain>/<name> [--runtime go\|python\|rust]` (pick by purpose, D-041) |
 | `run` | `strata run <id> [--yes] [-- args…]` |
 | `scripts list` | `strata scripts list [--domain D] [--side S]` |
-| `scripts build` | `strata scripts build [<id>…\|--all]` (Go and Rust) |
+| `scripts build` | `strata scripts build [<id>…\|--all]` (Go and Rust; skips or refuses scripts with `build: pinned`) |
+| `scripts install` | `strata scripts install <id> --candidate DIR --sha256 HASH` (pinned scripts only; verified candidate, atomic, prior binary retained) |
+| `scripts rollback` | `strata scripts rollback <id> [--sha256 HASH]` (pinned scripts only; restores the retained previous binary) |
 | `scripts catalog` | `strata scripts catalog` (regenerate) |
 
 ### Playbooks
