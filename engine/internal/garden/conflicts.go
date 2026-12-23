@@ -17,12 +17,17 @@ const (
 	differsValue    = "value"    // the same statement with a different value
 )
 
+// restatedOverlap is the share of two statements' distinct words that both must
+// hold for a reworded value pair (restated).
+const restatedOverlap = 0.4
+
 // conflicts: active claims (fact, standard, gotcha) about the same code or
 // topic (related) that hold two statements making the same claim (sameClaim)
 // which disagree: one is negated (a negation word or an antonym such as
 // disabled for enabled) and the other is not, or each holds a value of one
-// unit the other lacks (60 seconds against 90 seconds). Sharing a topic is not
-// enough: a broad shard shares topic and tags with every shard of its area.
+// unit the other lacks (60 seconds against 90 seconds). A value pair may also be
+// worded differently on each side (restated). Sharing a topic is not enough: a
+// broad shard shares topic and tags with every shard of its area.
 // The agent confirms before acting (risk high).
 func (r *run) conflicts() error {
 	m := matcherOf(&r.inst.Config.Garden)
@@ -106,8 +111,36 @@ func (m matcher) sameClaim(s, t statement) bool {
 	return onlyS+onlyT <= m.maxDiff || min(onlyS, onlyT) == 0 && max(onlyS, onlyT) <= m.maxExtra
 }
 
+// restated reports whether two statements state different values of one thing
+// in different words ("remembers idempotency ids for 36 hours", "idempotency
+// window is 60 hours"). Wording is weaker evidence here than in sameClaim, so
+// both sides must state a unit and have the same polarity. One word swapped in
+// otherwise equal wording ("read timeout", "write timeout") names another thing.
+func restated(s, t statement) bool {
+	if s.neg != t.neg || !unitValuesDiffer(s.vals, t.vals) || oneSwapped(s.order, t.order) {
+		return false
+	}
+	shared, onlyS, onlyT := overlap(s.words, t.words)
+	return shared >= 2 && float64(shared) >= restatedOverlap*float64(shared+onlyS+onlyT)
+}
+
+// oneSwapped reports whether two word sequences differ in exactly one place.
+func oneSwapped(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	n := 0
+	for i := range a {
+		if a[i] != b[i] {
+			n++
+		}
+	}
+	return n == 1
+}
+
 // clash finds the first pair of statements, one from each side, that make
-// the same claim and disagree in polarity or value.
+// the same claim and disagree in polarity or value, or else the first that
+// restate one claim with another value.
 func (m matcher) clash(as, bs []statement) (a, b statement, kind string, ok bool) {
 	for _, s := range as {
 		for _, t := range bs {
@@ -118,6 +151,13 @@ func (m matcher) clash(as, bs []statement) (a, b statement, kind string, ok bool
 			case s.neg != t.neg:
 				return s, t, differsPolarity, true
 			case valuesDiffer(s.vals, t.vals):
+				return s, t, differsValue, true
+			}
+		}
+	}
+	for _, s := range as {
+		for _, t := range bs {
+			if restated(s, t) {
 				return s, t, differsValue, true
 			}
 		}
@@ -168,6 +208,12 @@ func valuesDiffer(a, b []value) bool {
 	return false
 }
 
+// unitValuesDiffer is valuesDiffer over the values that state a unit.
+func unitValuesDiffer(a, b []value) bool {
+	bare := func(v value) bool { return v.unit == "" }
+	return valuesDiffer(slices.DeleteFunc(slices.Clone(a), bare), slices.DeleteFunc(slices.Clone(b), bare))
+}
+
 // sameUnit: units of one class, or a side without a unit (the word after
 // a number is not always its unit: "22 since the upgrade").
 func sameUnit(u, v string) bool {
@@ -200,6 +246,7 @@ var unitClasses = func() map[string]string {
 type statement struct {
 	text  string
 	words []string // sorted distinct content words, stemmed; no negations, values or stop words
+	order []string // the same words as written, repeats kept
 	vals  []value
 	neg   bool // an odd number of negation words and negative antonyms
 }
@@ -252,7 +299,9 @@ func parseStatement(text string) statement {
 	// A code span is one opaque name: `use-flash-toast` is not three
 	// words, and the number in `max_size=20` is not a stated value.
 	text = codeSpan.ReplaceAllStringFunc(wikilink.ReplaceAllString(text, " "), func(c string) string {
-		words["`"+strings.ToLower(strings.Trim(c, "`"))] = true
+		w := "`" + strings.ToLower(strings.Trim(c, "`"))
+		words[w] = true
+		s.order = append(s.order, w)
 		return " "
 	})
 	toks := tokens(text)
@@ -299,7 +348,9 @@ func (s *statement) addWords(tok string, words map[string]bool) {
 			w = base
 		}
 		if !conflictStop[w] {
-			words[stem(w)] = true
+			w = stem(w)
+			words[w] = true
+			s.order = append(s.order, w)
 		}
 	}
 }

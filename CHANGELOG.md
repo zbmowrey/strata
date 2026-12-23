@@ -6,6 +6,14 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The garden plans `resolve-conflict` for notes that state one thing with a different value in
+  different words** ("Ledger remembers idempotency ids for 36 hours", "Ledger idempotency window is
+  60 hours"). The detector asked for near-identical wording (at most one differing word), so on
+  know's L-189 corpus it planned none of the six such pairs; it now plans five, and the false
+  conflicts stay at one. Both notes must state a unit; no configuration key changed.
+
 ## [0.1.44] - 2026-12-16
 
 ### Changed

@@ -1279,6 +1279,358 @@
     "type": "fact",
     "body": ""
    }
+  },
+  {
+   "name": "restated-01",
+   "shape": "value-restated",
+   "topic": "platform/service",
+   "tags": [
+    "platform",
+    "service"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Gateway drops idle connections after 75 seconds",
+    "summary": "The gateway closes a connection that has been idle for 75 seconds.",
+    "type": "fact",
+    "body": ""
+   },
+   "b": {
+    "title": "Gateway idle connection limit: 120 seconds",
+    "summary": "Idle connections to the gateway are cut at 120 seconds.",
+    "type": "fact",
+    "body": ""
+   }
+  },
+  {
+   "name": "restated-02",
+   "shape": "value-restated",
+   "topic": "platform/service",
+   "tags": [
+    "platform",
+    "service"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Search index is rebuilt every 6 hours",
+    "summary": "A full rebuild of the search index runs every 6 hours.",
+    "type": "fact",
+    "body": ""
+   },
+   "b": {
+    "title": "Search index rebuild interval is 12 hours",
+    "summary": "The search index gets a rebuild once in 12 hours.",
+    "type": "fact",
+    "body": ""
+   }
+  },
+  {
+   "name": "restated-03",
+   "shape": "value-restated",
+   "topic": "platform/service",
+   "tags": [
+    "platform",
+    "service"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Invoices are archived for 7 years",
+    "summary": "Finance keeps archived invoices for 7 years.",
+    "type": "fact",
+    "body": ""
+   },
+   "b": {
+    "title": "Invoice archive retention: 10 years",
+    "summary": "The invoice archive holds each document for 10 years.",
+    "type": "fact",
+    "body": ""
+   }
+  },
+  {
+   "name": "restated-04",
+   "shape": "value-restated",
+   "topic": "platform/service",
+   "tags": [
+    "platform",
+    "service"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Thumbnail workers get 512 MB of memory",
+    "summary": "Each thumbnail worker is limited to 512 MB.",
+    "type": "fact",
+    "body": ""
+   },
+   "b": {
+    "title": "Memory limit of a thumbnail worker: 1 GB",
+    "summary": "A thumbnail worker may use 1 GB before it is killed.",
+    "type": "fact",
+    "body": ""
+   }
+  },
+  {
+   "name": "restated-05",
+   "shape": "value-restated",
+   "topic": "platform/service",
+   "tags": [
+    "platform",
+    "service"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Webhook signatures expire in 5 minutes",
+    "summary": "A webhook signature older than 5 minutes is refused.",
+    "type": "fact",
+    "body": ""
+   },
+   "b": {
+    "title": "Webhook signature tolerance is 15 minutes",
+    "summary": "Receivers accept a webhook signature for 15 minutes.",
+    "type": "fact",
+    "body": ""
+   }
+  },
+  {
+   "name": "restated-06",
+   "shape": "value-restated",
+   "topic": "platform/service",
+   "tags": [
+    "platform",
+    "service"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Canary takes 10 percent of traffic",
+    "summary": "A canary release receives 10 percent of traffic at first.",
+    "type": "fact",
+    "body": ""
+   },
+   "b": {
+    "title": "Initial canary traffic share: 25 percent",
+    "summary": "The canary starts with 25 percent of requests.",
+    "type": "fact",
+    "body": ""
+   }
+  },
+  {
+   "name": "restated-07",
+   "shape": "value-restated",
+   "topic": "platform/service",
+   "tags": [
+    "platform",
+    "service"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Password reset links work for 30 minutes",
+    "summary": "A password reset link can be used for 30 minutes.",
+    "type": "fact",
+    "body": ""
+   },
+   "b": {
+    "title": "Reset link lifetime for passwords: 2 hours",
+    "summary": "Users have 2 hours to follow a password reset link.",
+    "type": "fact",
+    "body": ""
+   }
+  },
+  {
+   "name": "restated-08",
+   "shape": "value-restated",
+   "topic": "platform/service",
+   "tags": [
+    "platform",
+    "service"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "The importer reads 500 rows at a time",
+    "summary": "The importer loads rows in chunks of 500 rows.",
+    "type": "fact",
+    "body": ""
+   },
+   "b": {
+    "title": "Importer chunk size is 2000 rows",
+    "summary": "Each importer chunk holds 2000 rows.",
+    "type": "fact",
+    "body": ""
+   }
+  },
+  {
+   "name": "restated-n01",
+   "shape": "same-unit-attribute",
+   "topic": "platform/service",
+   "tags": [
+    "platform",
+    "service"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "Gateway read timeout is 30 seconds",
+    "summary": "Reads through the gateway time out at 30 seconds.",
+    "type": "fact",
+    "body": ""
+   },
+   "b": {
+    "title": "Gateway write timeout is 60 seconds",
+    "summary": "Writes through the gateway time out at 60 seconds.",
+    "type": "fact",
+    "body": ""
+   }
+  },
+  {
+   "name": "restated-n02",
+   "shape": "same-unit-attribute",
+   "topic": "platform/service",
+   "tags": [
+    "platform",
+    "service"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "Access tokens last 15 minutes",
+    "summary": "An access token is valid for 15 minutes.",
+    "type": "fact",
+    "body": ""
+   },
+   "b": {
+    "title": "Refresh tokens last 30 days",
+    "summary": "A refresh token is valid for 30 days.",
+    "type": "fact",
+    "body": ""
+   }
+  },
+  {
+   "name": "restated-n03",
+   "shape": "same-unit-attribute",
+   "topic": "platform/service",
+   "tags": [
+    "platform",
+    "service"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "Backups are kept for 14 days",
+    "summary": "Nightly backups stay on the server for 14 days.",
+    "type": "fact",
+    "body": ""
+   },
+   "b": {
+    "title": "Backups are verified every 3 days",
+    "summary": "A restore test of the newest backup runs every 3 days.",
+    "type": "fact",
+    "body": ""
+   }
+  },
+  {
+   "name": "restated-n04",
+   "shape": "same-unit-attribute",
+   "topic": "platform/service",
+   "tags": [
+    "platform",
+    "service"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "Queue workers stop after 60 minutes",
+    "summary": "A queue worker exits after 60 minutes and is started again.",
+    "type": "fact",
+    "body": ""
+   },
+   "b": {
+    "title": "Queue jobs are retried after 5 minutes",
+    "summary": "A failed job goes back to the queue after 5 minutes.",
+    "type": "fact",
+    "body": ""
+   }
+  },
+  {
+   "name": "restated-n05",
+   "shape": "same-unit-attribute",
+   "topic": "platform/service",
+   "tags": [
+    "platform",
+    "service"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "Uploads are limited to 50 MB",
+    "summary": "The upload endpoint refuses files above 50 MB.",
+    "type": "fact",
+    "body": ""
+   },
+   "b": {
+    "title": "Uploads are split into chunks of 8 MB",
+    "summary": "The client sends an upload in chunks of 8 MB.",
+    "type": "fact",
+    "body": ""
+   }
+  },
+  {
+   "name": "restated-n06",
+   "shape": "same-unit-attribute",
+   "topic": "platform/service",
+   "tags": [
+    "platform",
+    "service"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "Staging database has 4 GB of memory",
+    "summary": "The staging database runs with 4 GB.",
+    "type": "fact",
+    "body": ""
+   },
+   "b": {
+    "title": "Production database has 32 GB of memory",
+    "summary": "The production database runs with 32 GB.",
+    "type": "fact",
+    "body": ""
+   }
+  },
+  {
+   "name": "restated-n07",
+   "shape": "agreement",
+   "topic": "platform/service",
+   "tags": [
+    "platform",
+    "service"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "Metrics are scraped every 30 seconds",
+    "summary": "Prometheus scrapes metrics every 30 seconds.",
+    "type": "fact",
+    "body": ""
+   },
+   "b": {
+    "title": "Metrics scrape interval: 30 seconds",
+    "summary": "The scrape interval for metrics is 30 seconds.",
+    "type": "fact",
+    "body": ""
+   }
+  },
+  {
+   "name": "restated-n08",
+   "shape": "same-unit-attribute",
+   "topic": "platform/service",
+   "tags": [
+    "platform",
+    "service"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "Certificates are renewed 30 days before expiry",
+    "summary": "Renewal starts 30 days before a certificate expires.",
+    "type": "fact",
+    "body": ""
+   },
+   "b": {
+    "title": "Certificates are issued for 90 days",
+    "summary": "Each certificate has a lifetime of 90 days.",
+    "type": "fact",
+    "body": ""
+   }
   }
  ]
 }

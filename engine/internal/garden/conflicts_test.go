@@ -85,6 +85,27 @@ func TestSameClaimAndValues(t *testing.T) {
 	}
 }
 
+func TestRestated(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, a, b string
+		want       bool
+	}{
+		{"reworded", "Ledger remembers idempotency ids for 36 hours", "Ledger idempotency window is 60 hours", true},
+		{"units of one class", "Webhook signatures expire in 5 minutes", "Lifetime of a webhook signature: 2 hours", true},
+		{"same value", "Ledger remembers idempotency ids for 36 hours", "Ledger idempotency window is 36 hours", false},
+		{"no unit", "Relay lag alert fires at 5200 messages", "Relay lag alarm threshold: 1800", false},
+		{"units of two classes", "Upload window is 30 seconds", "Upload window limit: 200 MB", false},
+		{"one word swapped", "Gateway read timeout is 30 seconds", "Gateway write timeout is 60 seconds", false},
+		{"one shared word", "Queue workers stop at 60 minutes", "Queue jobs retry in 5 minutes", false},
+		{"polarity differs", "Ledger keeps idempotency ids for 36 hours", "Ledger never holds idempotency ids 60 hours", false},
+	} {
+		if got := restated(parseStatement(tc.a), parseStatement(tc.b)); got != tc.want {
+			t.Errorf("%s: restated(%q, %q) = %v, want %v", tc.name, tc.a, tc.b, got, tc.want)
+		}
+	}
+}
+
 func TestConflictsScope(t *testing.T) {
 	t.Parallel()
 	shard := func(id, typ, status, title string, meta map[string]any) *index.Record {
