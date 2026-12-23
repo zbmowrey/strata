@@ -12,22 +12,22 @@ import (
 	"github.com/zbmowrey/strata/engine/internal/index"
 )
 
-// Dense fusion constants: rule G5, measured in know R-11 (no-overlap
-// paraphrase success@5 0.21 → 0.48, no loss on ordinary queries).
+// Dense fusion constants. Rule G5 (know R-11) gave the dense list weight 5
+// when no lexical hit matched every query term. Any page holding all the
+// terms, such as a generated hub, then re-ranked every other document, and
+// the weight buried good lexical hits: equal weights rank better (know
+// L-188, ERG-1907).
 const (
 	// DensePool is the depth of each list that is fused.
 	DensePool = 50
 	// rrfK is the reciprocal-rank-fusion constant.
 	rrfK = 5
-	// relaxedDenseWeight weights the dense list when no lexical hit matched
-	// every query term (a likely vocabulary mismatch).
-	relaxedDenseWeight = 5
 )
 
-// Gate decisions of rule G5.
+// How the lexical list matched. Reported by --explain; it changes no rank.
 const (
-	GateStrict  = "strict"  // some lexical hit came from the all-terms stage: lexical 1 : dense 1
-	GateRelaxed = "relaxed" // only any-term (or no) lexical hits: lexical 1 : dense 5
+	GateStrict  = "strict"  // some lexical hit came from the all-terms stage
+	GateRelaxed = "relaxed" // only any-term (or no) lexical hits
 )
 
 // Dense describes one fused search for --explain and JSON output.
@@ -73,10 +73,9 @@ type denseHit struct {
 	cosine float32
 }
 
-// fuse merges the lexical hits with the dense top DensePool by rule G5:
-// reciprocal-rank fusion with k = 5, weighting dense 1× when some lexical
-// hit matched all query terms and 5× otherwise. Exact id/alias matches stay
-// first. Scores become the fused score relative to the best (1.00).
+// fuse merges the lexical hits with the dense top DensePool by
+// reciprocal-rank fusion with k = 5 and equal weights. Exact id/alias
+// matches stay first. Scores become the fused score relative to the best (1.00).
 func (s *Searcher) fuse(ctx context.Context, req Request, w *where, text string, lex []Hit) ([]Hit, *Dense, error) {
 	start := time.Now()
 	qv := s.emb.EmbedQuery(text)
@@ -89,8 +88,6 @@ func (s *Searcher) fuse(ctx context.Context, req Request, w *where, text string,
 	info.Lexical, info.Candidates = len(lex), len(dense)
 	if slices.ContainsFunc(lex, func(h Hit) bool { return !h.relaxed }) {
 		info.Gate = GateStrict
-	} else {
-		info.DenseWeight = relaxedDenseWeight
 	}
 	byRow := make(map[int64]*Hit, len(lex)+len(dense))
 	order := make([]int64, 0, len(lex)+len(dense))

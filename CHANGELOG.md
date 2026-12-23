@@ -6,6 +6,14 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+### Changed
+
+- **Lexical and embedding results now count equally in search.** The embedding list used to get weight 5 when no
+  document matched every query word, so one long page that lists everything, such as a generated hub, could change the
+  ranking of every other note. On know's 428 judged questions nDCG@10 rises from 0.555 to 0.576; on 190 sealed ones from
+  0.524 to 0.600, with 132 fewer tokens read per question. `--explain` still prints `gate=strict|relaxed`; it changes
+  no rank.
+
 ## [0.1.44] - 2026-12-16
 
 ### Changed
