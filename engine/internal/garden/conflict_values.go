@@ -121,18 +121,14 @@ func sameUnit(u, v string) bool {
 }
 
 // thousands is a number with separators, with the word before it when that
-// names things listed by number, and the word after it.
-var thousands = regexp.MustCompile(`(?:\b(?:ports?|vlans?|codes?|status|statuses)[\s:]+)?\b\d{1,3}(?:,\d{3})+\b(?:\.\d+)?(?:[\s-]?[a-z%]+)?`)
+// names things listed by number.
+var thousands = regexp.MustCompile(`(?:\b(?:ports?|vlans?|codes?|status|statuses)[\s:]+)?\b\d{1,3}(?:,\d{3})+\b`)
 
-// twoValues is a number with one separator that nothing marks as a thousand.
-var twoValues = regexp.MustCompile(`^\d+,\d*[1-9]\d*$`)
-
-// joinThousands reads 10,000 and "9,285 pairs" as one number. "80,443" can as
-// well be a list, so it stays two values when it stands alone or follows a word
-// such as ports.
+// joinThousands reads 10,000 as one number. After a word such as ports,
+// "80,443" is a list and stays two values.
 func joinThousands(text string) string {
 	return thousands.ReplaceAllStringFunc(text, func(n string) string {
-		if !unicode.IsDigit(rune(n[0])) || twoValues.MatchString(n) {
+		if !unicode.IsDigit(rune(n[0])) {
 			return n
 		}
 		return strings.ReplaceAll(n, ",", "")
@@ -159,7 +155,8 @@ func (s *statement) addValue(toks []string, i int) int {
 	return i
 }
 
-// durationAt reports whether toks[i] is a number with a unit of time. A clock
+// durationAt reports whether toks[i] is a number with a unit of time, with at
+// most one word between them ("90 calendar days"). A clock
 // time, a date or a count ("after 5 pm", "after 22 December", "after 3
 // failures") is a moment, not a duration.
 func durationAt(toks []string, i int) bool {
@@ -171,7 +168,7 @@ func durationAt(toks []string, i int) bool {
 	if _, err := strconv.ParseFloat(s.vals[0].num, 64); err != nil {
 		return false
 	}
-	return units[s.vals[0].unit].class == classTime
+	return units[s.vals[0].unit].class == classTime || i+2 < len(toks) && !hasDigit(toks[i+1]) && units[toks[i+2]].class == classTime
 }
 
 // notUnits are words that follow a number without being its unit ("22 since
