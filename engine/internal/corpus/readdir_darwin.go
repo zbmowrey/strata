@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"sync"
+	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -29,13 +30,14 @@ const (
 	attrCmnName          = 0x00000001
 	attrCmnObjType       = 0x00000008
 	attrCmnModTime       = 0x00000400
+	attrCmnChgTime       = 0x00000800
 	attrFileDataLength   = 0x00000200
 	vReg                 = 1
 	vDir                 = 2
 )
 
-// readDir uses getattrlistbulk(2): one syscall returns names, types, sizes
-// and mtimes for many entries, avoiding a per-file lstat (APFS serializes
+// readDir uses getattrlistbulk(2): one syscall returns names, types, sizes,
+// mtimes and ctimes for many entries, avoiding a per-file lstat (APFS serializes
 // lstat, which made a 10k-file walk ~3× slower). Falls back to the portable
 // implementation on any error (e.g. filesystems without bulk support).
 func readDirFile(f *os.File) ([]entry, error) {
@@ -44,6 +46,14 @@ func readDirFile(f *os.File) ([]entry, error) {
 		return readDirPortable(f)
 	}
 	return out, nil
+}
+
+// changeNS is the inode change time of a portable stat.
+func changeNS(info os.FileInfo) int64 {
+	if st, ok := info.Sys().(*syscall.Stat_t); ok {
+		return st.Ctimespec.Nano()
+	}
+	return 0
 }
 
 // openChild opens a subdirectory relative to its parent's descriptor, which
@@ -57,7 +67,7 @@ func openChild(parent *os.File, name string) (*os.File, error) {
 }
 
 func readDirBulk(f *os.File) ([]entry, error) {
-	al := attrList{bitmapCount: 5, commonAttr: attrCmnReturnedAttrs | attrCmnName | attrCmnObjType | attrCmnModTime, fileAttr: attrFileDataLength}
+	al := attrList{bitmapCount: 5, commonAttr: attrCmnReturnedAttrs | attrCmnName | attrCmnObjType | attrCmnModTime | attrCmnChgTime, fileAttr: attrFileDataLength}
 	bp := bufPool.Get().(*[]byte) //nolint:forcetypeassert // the pool only holds *[]byte
 	defer bufPool.Put(bp)
 	buf := *bp
@@ -86,7 +96,7 @@ var bufPool = sync.Pool{New: func() any { b := make([]byte, 32*1024); return &b 
 var errBulk = errors.New("malformed getattrlistbulk record")
 
 // parseBulk decodes n packed records: u32 length, attribute_set_t (5×u32),
-// attrreference_t name, u32 objtype, timespec mtime, [off_t datalength].
+// attrreference_t name, u32 objtype, timespec mtime, timespec ctime, [off_t datalength].
 func parseBulk(buf []byte, n int) ([]entry, error) {
 	le := binary.LittleEndian
 	out := make([]entry, 0, n)
@@ -97,7 +107,7 @@ func parseBulk(buf []byte, n int) ([]entry, error) {
 		}
 		length := int(le.Uint32(buf[off:]))
 		rec := buf[off : off+length]
-		if length < 52 {
+		if length < 68 {
 			return nil, errBulk
 		}
 		returnedFile := le.Uint32(rec[4+12:])
@@ -113,6 +123,8 @@ func parseBulk(buf []byte, n int) ([]entry, error) {
 		objType := le.Uint32(rec[p:])
 		p += 4
 		e.modNS = int64(le.Uint64(rec[p:]))*1e9 + int64(le.Uint64(rec[p+8:])) //nolint:gosec // G115: timespec fields are signed
+		p += 16
+		e.chgNS = int64(le.Uint64(rec[p:]))*1e9 + int64(le.Uint64(rec[p+8:])) //nolint:gosec // G115: timespec fields are signed
 		p += 16
 		e.isDir, e.regular = objType == vDir, objType == vReg
 		if returnedFile&attrFileDataLength != 0 && p+8 <= len(rec) {

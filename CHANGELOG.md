@@ -6,6 +6,14 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+### Changed
+
+- **The secrets gate scans only what changed.** A repo-scope `gitleaks dir .` gate now skips files that an
+  earlier scan found clean under the same rules, with the same coverage as before (tracked, untracked and
+  git-ignored files). On a 43k-file repository a commit's scan went from about 318 to 2.5 CPU seconds. A
+  change to the gitleaks binary, its config or `.gitleaksignore` scans the whole tree again; whole scans run
+  one at a time, at low priority and on a third of the CPUs. No configuration change is needed.
+
 ## [0.1.44] - 2026-12-16
 
 ### Changed
