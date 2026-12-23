@@ -1631,6 +1631,806 @@
     "type": "fact",
     "body": ""
    }
+  },
+  {
+   "name": "review-01",
+   "shape": "review-unit",
+   "topic": "review/pairs",
+   "tags": [
+    "review",
+    "pairs"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Nightly database backups are kept for 30 days",
+    "summary": "Nightly database backups are kept for 30 days.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Backups of the database are deleted after 14 days",
+    "summary": "Backups of the database are deleted after 14 days.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "review-02",
+   "shape": "review-unit",
+   "topic": "review/pairs",
+   "tags": [
+    "review",
+    "pairs"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "The API gateway drops requests that take longer than 30 seconds",
+    "summary": "The API gateway drops requests that take longer than 30 seconds.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "API gateway request timeout is 60 seconds",
+    "summary": "API gateway request timeout is 60 seconds.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "review-03",
+   "shape": "review-unit",
+   "topic": "review/pairs",
+   "tags": [
+    "review",
+    "pairs"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Uploads to the media service are capped at 200 MB",
+    "summary": "Uploads to the media service are capped at 200 MB.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "The media service accepts uploads up to 2 GB",
+    "summary": "The media service accepts uploads up to 2 GB.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "review-04",
+   "shape": "review-unit",
+   "topic": "review/pairs",
+   "tags": [
+    "review",
+    "pairs"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Each Postgres replica gets 4 GB of memory",
+    "summary": "Each Postgres replica gets 4 GB of memory.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Postgres replicas run with a memory limit of 8 GB",
+    "summary": "Postgres replicas run with a memory limit of 8 GB.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "review-05",
+   "shape": "review-unit",
+   "topic": "review/pairs",
+   "tags": [
+    "review",
+    "pairs"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Session cookies last 12 hours",
+    "summary": "Session cookies last 12 hours.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "A session cookie is valid for 7 days",
+    "summary": "A session cookie is valid for 7 days.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "review-06",
+   "shape": "review-unit",
+   "topic": "review/pairs",
+   "tags": [
+    "review",
+    "pairs"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "The search index is rebuilt every 6 hours",
+    "summary": "The search index is rebuilt every 6 hours.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Search index rebuilds run every 24 hours",
+    "summary": "Search index rebuilds run every 24 hours.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "review-07",
+   "shape": "review-unit",
+   "topic": "review/pairs",
+   "tags": [
+    "review",
+    "pairs"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Audit logs stay in hot storage for 90 days",
+    "summary": "Audit logs stay in hot storage for 90 days.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Hot storage holds audit logs for 30 days",
+    "summary": "Hot storage holds audit logs for 30 days.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "review-08",
+   "shape": "review-unit",
+   "topic": "review/pairs",
+   "tags": [
+    "review",
+    "pairs"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "The checkout queue retries a failed job after 10 seconds",
+    "summary": "The checkout queue retries a failed job after 10 seconds.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Failed checkout jobs are retried after 2 minutes",
+    "summary": "Failed checkout jobs are retried after 2 minutes.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "review-09",
+   "shape": "review-unit",
+   "topic": "review/pairs",
+   "tags": [
+    "review",
+    "pairs"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "CDN edge cache keeps product images for 1 hour",
+    "summary": "CDN edge cache keeps product images for 1 hour.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Product images are cached at the CDN edge for 10 minutes",
+    "summary": "Product images are cached at the CDN edge for 10 minutes.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "review-10",
+   "shape": "review-unit",
+   "topic": "review/pairs",
+   "tags": [
+    "review",
+    "pairs"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Autoscaling adds a pod at 70 percent CPU",
+    "summary": "Autoscaling adds a pod at 70 percent CPU.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Pods are added by autoscaling when CPU reaches 85 percent",
+    "summary": "Pods are added by autoscaling when CPU reaches 85 percent.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "review-11",
+   "shape": "review-synonym",
+   "topic": "review/pairs",
+   "tags": [
+    "review",
+    "pairs"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Password reset links expire after 15 minutes",
+    "summary": "Password reset links expire after 15 minutes.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "A password reset URL stays valid for 1 hour",
+    "summary": "A password reset URL stays valid for 1 hour.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "review-12",
+   "shape": "review-synonym",
+   "topic": "review/pairs",
+   "tags": [
+    "review",
+    "pairs"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Invoices are purged after 400 days",
+    "summary": "Invoices are purged after 400 days.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Invoice retention is 90 days",
+    "summary": "Invoice retention is 90 days.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "review-13",
+   "shape": "review-synonym",
+   "topic": "review/pairs",
+   "tags": [
+    "review",
+    "pairs"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "The worker pool shuts down gracefully within 30 seconds",
+    "summary": "The worker pool shuts down gracefully within 30 seconds.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Worker pool termination grace period: 120 seconds",
+    "summary": "Worker pool termination grace period: 120 seconds.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "review-14",
+   "shape": "review-synonym",
+   "topic": "review/pairs",
+   "tags": [
+    "review",
+    "pairs"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Rate limit bans are lifted after 10 minutes",
+    "summary": "Rate limit bans are lifted after 10 minutes.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "A client blocked by the rate limiter waits 1 hour",
+    "summary": "A client blocked by the rate limiter waits 1 hour.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "review-15",
+   "shape": "review-synonym",
+   "topic": "review/pairs",
+   "tags": [
+    "review",
+    "pairs"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Access tokens live for 15 minutes",
+    "summary": "Access tokens live for 15 minutes.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Access token lifespan: 60 minutes",
+    "summary": "Access token lifespan: 60 minutes.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "review-16",
+   "shape": "review-synonym",
+   "topic": "review/pairs",
+   "tags": [
+    "review",
+    "pairs"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "DNS changes propagate in 5 minutes",
+    "summary": "DNS changes propagate in 5 minutes.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "DNS updates take 60 minutes to spread",
+    "summary": "DNS updates take 60 minutes to spread.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "review-17",
+   "shape": "review-synonym",
+   "topic": "review/pairs",
+   "tags": [
+    "review",
+    "pairs"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "Thumbnail generation is aborted after 20 seconds",
+    "summary": "Thumbnail generation is aborted after 20 seconds.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Thumbnail rendering times out at 90 seconds",
+    "summary": "Thumbnail rendering times out at 90 seconds.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "review-18",
+   "shape": "review-synonym",
+   "topic": "review/pairs",
+   "tags": [
+    "review",
+    "pairs"
+   ],
+   "contradiction": true,
+   "a": {
+    "title": "The feature flag poller refreshes every 30 seconds",
+    "summary": "The feature flag poller refreshes every 30 seconds.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Feature flags are fetched by the poller once every 5 minutes",
+    "summary": "Feature flags are fetched by the poller once every 5 minutes.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "review-n01",
+   "shape": "review-unit",
+   "topic": "review/pairs",
+   "tags": [
+    "review",
+    "pairs"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "Nightly database backups are kept for 30 days",
+    "summary": "Nightly database backups are kept for 30 days.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Nightly database backups finish in 40 minutes",
+    "summary": "Nightly database backups finish in 40 minutes.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "review-n02",
+   "shape": "review-unit",
+   "topic": "review/pairs",
+   "tags": [
+    "review",
+    "pairs"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "Database backups are kept for 30 days",
+    "summary": "Database backups are kept for 30 days.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Database backups in the staging account are kept for 7 days",
+    "summary": "Database backups in the staging account are kept for 7 days.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "review-n03",
+   "shape": "review-unit",
+   "topic": "review/pairs",
+   "tags": [
+    "review",
+    "pairs"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "The API gateway connect timeout is 5 seconds",
+    "summary": "The API gateway connect timeout is 5 seconds.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "API gateway idle timeout for websockets is 60 seconds",
+    "summary": "API gateway idle timeout for websockets is 60 seconds.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "review-n04",
+   "shape": "review-unit",
+   "topic": "review/pairs",
+   "tags": [
+    "review",
+    "pairs"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "Uploads of avatars are capped at 2 MB",
+    "summary": "Uploads of avatars are capped at 2 MB.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Uploads of videos are capped at 2 GB",
+    "summary": "Uploads of videos are capped at 2 GB.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "review-n05",
+   "shape": "review-unit",
+   "topic": "review/pairs",
+   "tags": [
+    "review",
+    "pairs"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "Postgres primary gets 16 GB of memory",
+    "summary": "Postgres primary gets 16 GB of memory.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Postgres replicas get 8 GB of memory each",
+    "summary": "Postgres replicas get 8 GB of memory each.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "review-n06",
+   "shape": "review-unit",
+   "topic": "review/pairs",
+   "tags": [
+    "review",
+    "pairs"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "Access tokens last 15 minutes",
+    "summary": "Access tokens last 15 minutes.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Refresh tokens issued with access tokens last 30 days",
+    "summary": "Refresh tokens issued with access tokens last 30 days.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "review-n07",
+   "shape": "review-unit",
+   "topic": "review/pairs",
+   "tags": [
+    "review",
+    "pairs"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "The search index is rebuilt every 24 hours",
+    "summary": "The search index is rebuilt every 24 hours.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "A search index rebuild takes 40 minutes",
+    "summary": "A search index rebuild takes 40 minutes.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "review-n08",
+   "shape": "review-unit",
+   "topic": "review/pairs",
+   "tags": [
+    "review",
+    "pairs"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "Audit logs stay in hot storage for 30 days",
+    "summary": "Audit logs stay in hot storage for 30 days.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Audit logs stay in cold storage for 365 days after that",
+    "summary": "Audit logs stay in cold storage for 365 days after that.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "review-n09",
+   "shape": "review-unit",
+   "topic": "review/pairs",
+   "tags": [
+    "review",
+    "pairs"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "Checkout jobs are retried after 10 seconds",
+    "summary": "Checkout jobs are retried after 10 seconds.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Checkout jobs are abandoned after 15 minutes of retries",
+    "summary": "Checkout jobs are abandoned after 15 minutes of retries.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "review-n10",
+   "shape": "review-unit",
+   "topic": "review/pairs",
+   "tags": [
+    "review",
+    "pairs"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "CDN edge cache keeps product images for 1 hour",
+    "summary": "CDN edge cache keeps product images for 1 hour.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "CDN edge cache keeps product pages for 60 seconds",
+    "summary": "CDN edge cache keeps product pages for 60 seconds.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "review-n11",
+   "shape": "review-unit",
+   "topic": "review/pairs",
+   "tags": [
+    "review",
+    "pairs"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "Autoscaling adds a pod at 70 percent CPU",
+    "summary": "Autoscaling adds a pod at 70 percent CPU.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Autoscaling removes a pod at 30 percent CPU",
+    "summary": "Autoscaling removes a pod at 30 percent CPU.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "review-n12",
+   "shape": "review-unit",
+   "topic": "review/pairs",
+   "tags": [
+    "review",
+    "pairs"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "CI unit tests take 4 minutes",
+    "summary": "CI unit tests take 4 minutes.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "CI browser tests take 18 minutes on main",
+    "summary": "CI browser tests take 18 minutes on main.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "review-n13",
+   "shape": "review-synonym",
+   "topic": "review/pairs",
+   "tags": [
+    "review",
+    "pairs"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "Password reset links expire after 15 minutes",
+    "summary": "Password reset links expire after 15 minutes.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Password reset emails arrive within 2 minutes",
+    "summary": "Password reset emails arrive within 2 minutes.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "review-n14",
+   "shape": "review-synonym",
+   "topic": "review/pairs",
+   "tags": [
+    "review",
+    "pairs"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "Invoice PDFs are generated in 3 seconds",
+    "summary": "Invoice PDFs are generated in 3 seconds.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Generated invoice PDFs are deleted after 90 days",
+    "summary": "Generated invoice PDFs are deleted after 90 days.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "review-n15",
+   "shape": "review-synonym",
+   "topic": "review/pairs",
+   "tags": [
+    "review",
+    "pairs"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "The worker pool shuts down within 30 seconds",
+    "summary": "The worker pool shuts down within 30 seconds.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "The worker pool starts up in 5 seconds",
+    "summary": "The worker pool starts up in 5 seconds.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "review-n16",
+   "shape": "review-synonym",
+   "topic": "review/pairs",
+   "tags": [
+    "review",
+    "pairs"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "The rate limiter window is 1 minute",
+    "summary": "The rate limiter window is 1 minute.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "A rate limiter ban lasts 10 minutes",
+    "summary": "A rate limiter ban lasts 10 minutes.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "review-n17",
+   "shape": "review-synonym",
+   "topic": "review/pairs",
+   "tags": [
+    "review",
+    "pairs"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "Session cookies are valid for 12 hours",
+    "summary": "Session cookies are valid for 12 hours.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Remember-me cookies keep a session for 30 days",
+    "summary": "Remember-me cookies keep a session for 30 days.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "review-n18",
+   "shape": "review-synonym",
+   "topic": "review/pairs",
+   "tags": [
+    "review",
+    "pairs"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "Thumbnail rendering times out at 90 seconds",
+    "summary": "Thumbnail rendering times out at 90 seconds.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Thumbnail rendering usually takes 2 seconds",
+    "summary": "Thumbnail rendering usually takes 2 seconds.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "review-n19",
+   "shape": "review-same-value",
+   "topic": "review/pairs",
+   "tags": [
+    "review",
+    "pairs"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "Webhook signatures expire in 5 minutes",
+    "summary": "Webhook signatures expire in 5 minutes.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "A webhook signature is valid for 300 seconds",
+    "summary": "A webhook signature is valid for 300 seconds.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "review-n20",
+   "shape": "review-same-value",
+   "topic": "review/pairs",
+   "tags": [
+    "review",
+    "pairs"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "The media service accepts uploads up to 2 GB",
+    "summary": "The media service accepts uploads up to 2 GB.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Media service upload limit: 2048 MB",
+    "summary": "Media service upload limit: 2048 MB.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "review-n21",
+   "shape": "review-same-value",
+   "topic": "review/pairs",
+   "tags": [
+    "review",
+    "pairs"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "Session cookies last 24 hours",
+    "summary": "Session cookies last 24 hours.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "A session cookie is valid for 1 day",
+    "summary": "A session cookie is valid for 1 day.",
+    "type": "fact"
+   }
+  },
+  {
+   "name": "review-n22",
+   "shape": "review-same-value",
+   "topic": "review/pairs",
+   "tags": [
+    "review",
+    "pairs"
+   ],
+   "contradiction": false,
+   "a": {
+    "title": "The search index is rebuilt every 60 minutes",
+    "summary": "The search index is rebuilt every 60 minutes.",
+    "type": "fact"
+   },
+   "b": {
+    "title": "Search index rebuilds run every 1 hour",
+    "summary": "Search index rebuilds run every 1 hour.",
+    "type": "fact"
+   }
   }
  ]
 }

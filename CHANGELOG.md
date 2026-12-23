@@ -13,6 +13,11 @@ Claude Code plugin are versioned together.
   60 hours"). The detector asked for near-identical wording (at most one differing word), so on
   know's L-189 corpus it planned none of the six such pairs; it now plans five, and the false
   conflicts stay at one. Both notes must state a unit; no configuration key changed.
+- **Garden conflicts compare amounts, not spellings.** Time and size values are converted to one unit
+  first ("60 minutes" agrees with "1 hour", "2 GB" with "2048 MB"), "expire after 5 minutes" no longer
+  counts as a negation, and values of different attributes (connect and idle timeout, an interval and a
+  run time) are not compared. On 40 review pairs it plans 6 of 22 non-contradictions, was 10, and 10 of 18
+  contradictions, was 9.
 
 ## [0.1.44] - 2026-12-16
 

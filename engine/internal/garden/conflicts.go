@@ -117,7 +117,7 @@ func (m matcher) sameClaim(s, t statement) bool {
 // both sides must state a unit and have the same polarity. One word swapped in
 // otherwise equal wording ("read timeout", "write timeout") names another thing.
 func restated(s, t statement) bool {
-	if s.neg != t.neg || !unitValuesDiffer(s.vals, t.vals) || oneSwapped(s.order, t.order) {
+	if s.neg != t.neg || !unitValuesDiffer(s.vals, t.vals) || oneSwapped(s.order, t.order) || otherAttribute(s, t) {
 		return false
 	}
 	shared, onlyS, onlyT := overlap(s.words, t.words)
@@ -150,7 +150,7 @@ func (m matcher) clash(as, bs []statement) (a, b statement, kind string, ok bool
 			switch {
 			case s.neg != t.neg:
 				return s, t, differsPolarity, true
-			case valuesDiffer(s.vals, t.vals):
+			case valuesDiffer(s.vals, t.vals) && !otherAttribute(s, t):
 				return s, t, differsValue, true
 			}
 		}
@@ -186,62 +186,6 @@ func overlap(a, b []string) (shared, onlyA, onlyB int) {
 	return shared, onlyA + len(a) - i, onlyB + len(b) - j
 }
 
-// value is a number with the unit that follows it, if any.
-type value struct{ num, unit string }
-
-// valuesDiffer reports whether each side holds a value the other lacks, in
-// one unit (60 seconds against 90 seconds; 30 minutes against 8 hours; see
-// sameUnit). A
-// subset (ports 80 and 443 against port 443) agrees, and values in different
-// units (120 seconds against 200 MB) are different attributes.
-func valuesDiffer(a, b []value) bool {
-	for _, x := range a {
-		if slices.Contains(b, x) {
-			continue
-		}
-		for _, y := range b {
-			if !slices.Contains(a, y) && sameUnit(x.unit, y.unit) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// unitValuesDiffer is valuesDiffer over the values that state a unit.
-func unitValuesDiffer(a, b []value) bool {
-	bare := func(v value) bool { return v.unit == "" }
-	return valuesDiffer(slices.DeleteFunc(slices.Clone(a), bare), slices.DeleteFunc(slices.Clone(b), bare))
-}
-
-// sameUnit: units of one class, or a side without a unit (the word after
-// a number is not always its unit: "22 since the upgrade").
-func sameUnit(u, v string) bool {
-	return u == "" || v == "" || unitClass(u) == unitClass(v)
-}
-
-// unitClass folds units of one dimension together, so a limit stated in
-// minutes and one stated in hours are compared.
-func unitClass(u string) string {
-	if c, ok := unitClasses[u]; ok {
-		return c
-	}
-	return u
-}
-
-var unitClasses = func() map[string]string {
-	m := map[string]string{}
-	for class, units := range map[string]string{
-		"time": "ms millisecond milliseconds s sec secs second seconds m min mins minute minutes h hr hrs hour hours d day days week weeks month months",
-		"size": "b byte bytes kb kib mb mib gb gib tb tib",
-	} {
-		for _, u := range strings.Fields(units) {
-			m[u] = class
-		}
-	}
-	return m
-}()
-
 // statement is one clause of a shard reduced to what is compared.
 type statement struct {
 	text  string
@@ -249,6 +193,9 @@ type statement struct {
 	order []string // the same words as written, repeats kept
 	vals  []value
 	neg   bool // an odd number of negation words and negative antonyms
+	every bool // a value follows "every": it is an interval
+
+	skipped int // words left out of words that still count towards a statement's length
 }
 
 var (
@@ -285,7 +232,7 @@ func statements(rec *index.Record, minWords int) []statement {
 			continue
 		}
 		seen[t] = true
-		if s := parseStatement(t); len(s.words) >= minWords {
+		if s := parseStatement(t); len(s.words)+s.skipped >= minWords {
 			out = append(out, s)
 		}
 	}
@@ -312,7 +259,12 @@ func parseStatement(text string) statement {
 			// a section reference names where a claim is, not a value
 		case negation(tok):
 			s.neg = !s.neg
+		case tok == "after" && quantityAt(toks, i+1):
+			// "expire after 5 minutes" states a duration, not the opposite of
+			// "before", and says no more than the "in" of "expire in 5 minutes"
+			s.skipped++
 		case hasDigit(tok):
+			s.every = s.every || i > 0 && toks[i-1] == "every"
 			i = s.addValue(toks, i)
 		default:
 			s.addWords(tok, words)
@@ -323,20 +275,6 @@ func parseStatement(text string) statement {
 	}
 	slices.Sort(s.words)
 	return s
-}
-
-// addValue records the value at toks[i], taking the next token as its unit
-// when it is a content word, and returns the index of the last token used.
-func (s *statement) addValue(toks []string, i int) int {
-	v := value{num: toks[i]}
-	if n := i + 1; n < len(toks) && !hasDigit(toks[n]) && !negation(toks[n]) && !conflictStop[toks[n]] {
-		v.unit = stem(toks[n])
-		i = n
-	}
-	if !slices.Contains(s.vals, v) {
-		s.vals = append(s.vals, v)
-	}
-	return i
 }
 
 // addWords adds tok's content words, folding a negative antonym onto its
@@ -356,9 +294,10 @@ func (s *statement) addWords(tok string, words map[string]bool) {
 }
 
 // tokens splits text on spaces and on punctuation that never joins a value,
-// lower-cased, with curly apostrophes made straight.
+// lower-cased, with curly apostrophes made straight and 10,000 read as one number.
 func tokens(text string) []string {
 	text = strings.ToLower(strings.ReplaceAll(text, "’", "'"))
+	text = thousands.ReplaceAllStringFunc(text, func(n string) string { return strings.ReplaceAll(n, ",", "") })
 	var out []string
 	for _, f := range strings.FieldsFunc(text, func(r rune) bool {
 		return unicode.IsSpace(r) || strings.ContainsRune(",;()[]{}\"`*<>=", r)
