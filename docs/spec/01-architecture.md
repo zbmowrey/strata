@@ -142,9 +142,9 @@ Underscore-prefixed directories in `knowledge/` are system directories; shards n
 ## 6. Index freshness and concurrency
 
 - **Change detection:** parallel directory walk (bounded worker pool, `GOMAXPROCS`), compare `(path, size, mtime_ns)` against the `files` table. Changed or new files are re-read and hashed (xxh3); a hash match updates only mtime. Deleted paths are removed. Target: freshness check on an unchanged 10k-file corpus ≤ 15 ms warm.
-- **Writer exclusivity:** SQLite in WAL mode; refresh runs in a single write transaction guarded by `flock` on `.strata/index.lock`. Readers never block. If the lock is held, a reader proceeds on the current snapshot unless `--strict-fresh`.
+- **Writer exclusivity:** SQLite in WAL mode; refresh runs in a single write transaction guarded by `flock` on `.strata/index.lock`. Readers never block. If the lock is held, a reader proceeds on the current snapshot unless `--strict-fresh`. `search` and `show` run all their statements in one read transaction, so a refresh that commits meanwhile cannot change the rowids they join on.
 - **Schema versioning:** `PRAGMA user_version` holds the index schema version; mismatch triggers a full rebuild (the index is disposable).
-- **Corruption:** any SQLite error on open → delete and rebuild, log a telemetry event.
+- **Corruption:** any SQLite error on open, or a damaged page met by the freshness check or by `search`/`show` → delete, rebuild, retry once, and warn.
 - **Fallback:** if SQLite is unavailable or the rebuild fails, `search` degrades to a parallel in-process scan with the same ranking signals minus BM25 statistics, and prints a warning to stderr.
 
 ## 7. Performance budgets (requirements, benchmarked in CI)
