@@ -259,7 +259,7 @@ func parseStatement(text string) statement {
 			// a section reference names where a claim is, not a value
 		case negation(tok):
 			s.neg = !s.neg
-		case tok == "after" && quantityAt(toks, i+1):
+		case tok == "after" && durationAt(toks, i+1):
 			// "expire after 5 minutes" states a duration, not the opposite of
 			// "before", and says no more than the "in" of "expire in 5 minutes"
 			s.skipped++
@@ -278,7 +278,7 @@ func parseStatement(text string) statement {
 }
 
 // addWords adds tok's content words, folding a negative antonym onto its
-// positive member and flipping the polarity.
+// positive member and flipping the polarity, and a synonym onto one spelling.
 func (s *statement) addWords(tok string, words map[string]bool) {
 	for _, w := range textsim.Words(tok) {
 		if base, ok := antonyms[w]; ok {
@@ -287,6 +287,9 @@ func (s *statement) addWords(tok string, words map[string]bool) {
 		}
 		if !conflictStop[w] {
 			w = stem(w)
+			if base, ok := synonyms[w]; ok {
+				w = base
+			}
 			words[w] = true
 			s.order = append(s.order, w)
 		}
@@ -294,10 +297,10 @@ func (s *statement) addWords(tok string, words map[string]bool) {
 }
 
 // tokens splits text on spaces and on punctuation that never joins a value,
-// lower-cased, with curly apostrophes made straight and 10,000 read as one number.
+// lower-cased, with curly apostrophes made straight and 10,000 read as one number (joinThousands).
 func tokens(text string) []string {
 	text = strings.ToLower(strings.ReplaceAll(text, "’", "'"))
-	text = thousands.ReplaceAllStringFunc(text, func(n string) string { return strings.ReplaceAll(n, ",", "") })
+	text = joinThousands(text)
 	var out []string
 	for _, f := range strings.FieldsFunc(text, func(r rune) bool {
 		return unicode.IsSpace(r) || strings.ContainsRune(",;()[]{}\"`*<>=", r)
