@@ -13,6 +13,21 @@ Claude Code plugin are versioned together.
   3 best lexical matches among its records now join the fusion as a list of their own. A slug of one word, or one
   that is also the id of a shard or other document (usually an app), counts only beside the word "project". On know's 40 project questions the right record is in the top 5 for 36 (0 before), with no
   significant change on its 428-question gate suite. `--explain` shows the named project rank.
+- **A search or `show` running while a shard is re-indexed no longer loses that shard.** Each request runs
+  several SQL statements joined by rowid, and re-indexing a file gives its documents new rowids, so a refresh
+  committed between two statements dropped the edited document from the results without a warning. Every
+  request now reads one snapshot of the index (one read transaction).
+- **A damaged page in the index's file table is repaired.** Damage there fails the freshness check rather than
+  the query, so the existing repair never ran and every later search used the slower full scan with a
+  different ranking. Opening the index now rebuilds it, with the usual "index was corrupt" warning.
+
+### Added
+
+- **Recovery tests, run by `just test` and CI** (know R-16 S-1, S-2, S-3, S-5): searches during edits, a refresh
+  killed with SIGKILL before its commit, every page of the index damaged in turn, and a disk that fills up
+  during a refresh.
+- **Performance budgets at 100k shards.** `strata bench perf --corpus DIR` applies them to a corpus of 50,000
+  files or more, without the 10k baseline (docs/spec/01-architecture.md §7).
 
 ## [0.1.44] - 2026-12-16
 
