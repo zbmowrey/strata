@@ -21,6 +21,8 @@ Claude Code plugin are versioned together.
 - **Recovery tests, run by `just test` and CI** (know R-16 S-1, S-2, S-3, S-5): searches during edits, a refresh
   killed with SIGKILL before its commit, every page of the index damaged in turn, and a disk that fills up
   during a refresh.
+- **Performance budgets at 100k shards.** `strata bench perf --corpus DIR` applies them to a corpus of 50,000
+  files or more, without the 10k baseline (docs/spec/01-architecture.md §7).
 
 ## [0.1.44] - 2026-12-16
 

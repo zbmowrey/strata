@@ -164,6 +164,21 @@ Measured on the synthetic corpus from `engine/tools/corpusgen` (10,000 shards av
 | `hook session-start` total | 300 ms |
 | `garden --plan` (deterministic analyses) | 5 s |
 
+**At 100k shards** (`corpusgen --n 100000 --seed 1`, with `search.relax_gate_df = 0.01`), `strata bench perf --corpus DIR` applies a second set of budgets, chosen by corpus size (50,000 files and up). There is no stored baseline at this size, and CI does not run it.
+
+| Operation | Budget (p95) | Measured p95 |
+|---|---|---|
+| Freshness check, no changes | 220 ms | 201 ms |
+| `search` (incl. freshness) | 280 ms | 253 ms; 177 ms in the quietest window |
+| `show` 10 ids | 280 ms | 241 ms |
+| `show --links 1` | 280 ms | 244 ms |
+| Incremental refresh, 10 changed files | 350 ms | 279 ms |
+| Full rebuild | 40 s | 36.7 s (5 samples) |
+| `hook post-edit` | 25 ms | 24 ms |
+| `hook session-start` | 500 ms | 399 ms |
+
+Measured 2026-12-22 on an Apple M4 Max (14 cores, 36 GB, macOS), 40 samples per operation, **while other jobs kept every core busy** (load average 73 to 116), so the figures are upper bounds. "Quietest window" is the lowest p95 of any 40 consecutive samples in a separate 442-sample run of the command. On know's `synth-corpus` (100k shards, seed 1, its 1,000 labelled queries) the same window gives 225 ms for `search` and 43 ms with `--no-refresh`: the freshness walk is most of the time, and lowering it is know R-16 F-1. `version` keeps its 10 ms budget (15 ms measured under that load). `garden --plan` took 62 s (p50) and has no budget at this size.
+
 ## 8. Telemetry
 
 Local, append-only JSONL, one file per UTC day: `.strata/telemetry/YYYY-MM-DD.jsonl`; gitignored. Never transmitted anywhere. Each event: `{ts, v, session, event, ...fields}`. Files named `YYYY-MM.jsonl` are the monthly files engines before 0.1.31 wrote; every reader takes both, and `strata telemetry split` rewrites them as daily files (optional).
