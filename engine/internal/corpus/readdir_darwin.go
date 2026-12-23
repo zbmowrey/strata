@@ -48,8 +48,8 @@ func readDirFile(f *os.File) ([]entry, error) {
 	return out, nil
 }
 
-// changeNS is the inode change time of a portable stat.
-func changeNS(info os.FileInfo) int64 {
+// ChangeNS is the inode change time of a portable stat.
+func ChangeNS(info os.FileInfo) int64 {
 	if st, ok := info.Sys().(*syscall.Stat_t); ok {
 		return st.Ctimespec.Nano()
 	}

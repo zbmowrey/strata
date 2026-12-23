@@ -2,6 +2,7 @@ package gates
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -32,18 +33,25 @@ func secretsRepo(t *testing.T, files map[string]string) (*config.Instance, strin
 }
 
 // fakeGitleaks reports every file under its working directory holding
-// PLANTED (or ROTATED, once the config names it), as gitleaks would, and
-// appends the files it was given to a log, one line per run.
+// PLANTED (or ROTATED, once the config names it; nothing, while it says LAX),
+// as gitleaks would, and appends the files it was given to a log, one line
+// per run. See misbehave for the hook.
 func fakeGitleaks(t *testing.T) (bin, log string) {
 	t.Helper()
 	log = filepath.Join(t.TempDir(), "log")
 	return tool(t, gitleaksTool, `conf=.gitleaks.toml
+after() { :; }
+skip=
+[ -f '`+log+`.hook' ] && mv '`+log+`.hook' '`+log+`.ran' && . '`+log+`.ran'
 while [ $# -gt 0 ]; do [ "$1" = --config ] && conf=$2; shift; done
 word=PLANTED
 grep -q ROTATED "$conf" && word='PLANTED|ROTATED'
+grep -q LAX "$conf" && word='NOTHING AT ALL'
 files=$(find . -name .git -prune -o -path ./.strata -prune -o -type f ! -name .gitleaks.toml -print | sed 's|^\./||' | sort)
 echo $files >> '`+log+`'
-echo "$files" | while read -r f; do grep -lE "$word" "$f"; done |
+[ -n "$skip" ] && files=
+after
+echo "$files" | while read -r f; do grep -lE "$word" "$f"; done 2>/dev/null |
   awk 'BEGIN{printf "["} {printf "%s{\"RuleID\":\"fake\",\"File\":\"%s\",\"StartLine\":1}", (NR>1?",":""), $0} END{print "]"}'`), log
 }
 
@@ -185,6 +193,7 @@ func TestSecretsScanFallsBackToWholeTree(t *testing.T) {
 		"extended file": {conf: "[extend]\npath = \"other.toml\"\n" + block},
 		"no block":      {conf: scaffold.GitleaksHeader},
 		"broken config": {conf: block + "]"},
+		"hidden log":    {conf: block, extra: []string{"--log-level", "error"}},
 		"no cache":      {conf: block, off: true},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -245,6 +254,129 @@ func TestSecretsScanConcurrentRuns(t *testing.T) {
 	if whole != 1 {
 		t.Errorf("%d whole scans, want 1: %q", whole, scans(t, log))
 	}
+}
+
+// misbehave makes the next fake scan, and only that one, run sh first. It may
+// set skip=1 (no file is read, exit 0) or define after, which runs once the
+// rules are read.
+func misbehave(t *testing.T, log, sh string) {
+	t.Helper()
+	if err := os.WriteFile(log+".hook", []byte(sh+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A scan that went wrong but exited 0 must not record a file as clean: the
+// secret has to show on the next run, also when only another file changed.
+func TestSecretsScanRecordsNothingUnproven(t *testing.T) {
+	t.Parallel()
+	const tooMany = `skip=1; echo '10:54PM WRN skipping error="open x: too many open files" path=x' >&2`
+	for name, tc := range map[string]struct {
+		hook  func(dir, tmp string) string
+		first bool // misbehave in the first whole scan, not in an incremental one
+	}{
+		"unopened, whole scan":       {first: true, hook: func(_, _ string) string { return tooMany }},
+		"unopened, incremental scan": {hook: func(_, _ string) string { return tooMany }},
+		"cache deleted":              {hook: func(dir, _ string) string { return "exec 2>/dev/null; rm -rf '" + dir + "/.strata/cache'" }},
+		"rules changed, whole scan":  {first: true, hook: laxFor},
+		"rules changed, incremental": {hook: laxFor},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			inst, dir := secretsRepo(t, map[string]string{noteFile: "ok"})
+			bin, log := fakeGitleaks(t)
+			r := secretsRunner(inst, bin)
+			if !tc.first {
+				wantLeaks(t, r)
+			}
+			testutil.WriteFile(t, dir, "ignored.txt", leak)
+			misbehave(t, log, tc.hook(dir, filepath.Dir(log)))
+			got := leaks(t, r)
+			if _, err := os.Stat(log + ".ran"); err != nil {
+				t.Fatal("the hook did not run")
+			}
+			for _, text := range []string{"edited", "edited again"} {
+				testutil.WriteFile(t, dir, noteFile, text)
+				wantLeaks(t, r, "ignored.txt")
+			}
+			// An incremental scan that went wrong is made good at once.
+			if !tc.first && !slices.Equal(got, []string{"ignored.txt"}) {
+				t.Errorf("leaks in the run that went wrong = %v", got)
+			}
+		})
+	}
+}
+
+// laxFor loosens the rules while gitleaks reads them, then puts them back.
+func laxFor(dir, tmp string) string {
+	conf, saved := "'"+dir+"/"+gitleaksConfig+"'", "'"+tmp+"/saved'"
+	return "cp " + conf + " " + saved + "; echo '# LAX' >> " + conf + "; after() { cp " + saved + " " + conf + "; }"
+}
+
+// A skip that gitleaks does not log lasts until the next periodic whole scan.
+func TestSecretsScanWholeEveryDay(t *testing.T) {
+	t.Parallel()
+	inst, dir := secretsRepo(t, map[string]string{noteFile: "ok"})
+	bin, log := fakeGitleaks(t)
+	r := secretsRunner(inst, bin)
+	wantLeaks(t, r)
+	testutil.WriteFile(t, dir, "ignored.txt", leak)
+	misbehave(t, log, "skip=1")
+	wantLeaks(t, r)
+	testutil.WriteFile(t, dir, noteFile, "edited")
+	wantLeaks(t, r)
+	lastScan(t, log, 3, noteFile)
+	r.Now = func() time.Time { return time.Now().Add(26 * time.Hour) }
+	testutil.WriteFile(t, dir, noteFile, "edited a day later")
+	wantLeaks(t, r, "ignored.txt")
+	lastScan(t, log, 4, ".gitignore ignored.txt note.md")
+	// The clock starts again with that scan.
+	testutil.WriteFile(t, dir, noteFile, "edited once more")
+	wantLeaks(t, r, "ignored.txt")
+	lastScan(t, log, 5, "ignored.txt note.md")
+}
+
+func TestReadAll(t *testing.T) {
+	t.Parallel()
+	for log, want := range map[string]bool{
+		"": true,
+		"\x1b[90m10:56PM\x1b[0m \x1b[32mINF\x1b[0m \x1b[1mno leaks found\x1b[0m\n": true,
+		"10:56PM INF scanned ~52 bytes\n10:56PM WRN leaks found: 12\n":             true,
+		"10:56PM DBG skipping empty file path=a\n":                                 true,
+		"10:56PM INF ok\n10:56PM WRN skipping file: permission denied path=a\n":    false,
+		"10:56PM ERR failed scan directory error=\"x\"\n":                          false,
+		"10:56PM WRN partial scan completed\n10:56PM WRN leaks found: 1\n":         false,
+		"something else\n": false,
+	} {
+		if got := readAll([]byte(log)); got != want {
+			t.Errorf("readAll(%q) = %v, want %v", log, got, want)
+		}
+	}
+}
+
+// The real tool exits 0 when it runs out of file descriptors.
+func TestSecretsScanRealGitleaksOutOfFiles(t *testing.T) {
+	t.Parallel()
+	installed, err := exec.LookPath(gitleaksTool)
+	if err != nil {
+		t.Skip("gitleaks not installed")
+	}
+	inst, dir := secretsRepo(t, map[string]string{noteFile: "ok"})
+	want := []string{}
+	for i := range 30 {
+		name := fmt.Sprintf("d%02d/ignored.txt", i)
+		testutil.WriteFile(t, dir, name, "token = ghp_"+"a8Kq2ZxW9bLm4RtY7uVn"+"3CpD6sEf1GhJ5iQo")
+		want = append(want, name)
+	}
+	once := filepath.Join(t.TempDir(), "limited")
+	bin := tool(t, gitleaksTool, "[ -f '"+once+"' ] || { : > '"+once+"'; ulimit -n 6; }\nexec '"+installed+"' \"$@\"")
+	r := secretsRunner(inst, bin)
+	// Whatever this run reports, or if it fails, the next one finds all.
+	if _, err := r.Run(t.Context(), Request{Stage: StageCommit, Files: []string{noteFile}}); err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteFile(t, dir, noteFile, "edited")
+	wantLeaks(t, r, want...)
 }
 
 // The real tool agrees with itself: the incremental result is the whole one.

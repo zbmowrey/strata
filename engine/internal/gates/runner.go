@@ -259,8 +259,9 @@ func (r *Runner) execute(ctx context.Context, g *Gate, req Request, files []stri
 // child says how to start a gate's tool. The zero value is the gate's own
 // workdir, strata's environment and normal priority.
 type child struct {
-	dir      string // absolute working directory
-	throttle bool   // low priority and a bounded number of threads
+	dir      string        // absolute working directory
+	throttle bool          // low priority and a bounded number of threads
+	stderr   *bytes.Buffer // when set, also receives the tool's stderr
 }
 
 // invoke runs the tool and parses its output.
@@ -289,6 +290,9 @@ func (r *Runner) invoke(ctx context.Context, g *Gate, argv []string, how child) 
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	cmd.WaitDelay = time.Second
 	err := cmd.Run()
+	if how.stderr != nil {
+		how.stderr.Write(stderr.Bytes())
+	}
 	if cctx.Err() != nil && errors.Is(cctx.Err(), context.DeadlineExceeded) {
 		return StatusTimeout, []finding.Finding{{Rule: ruleTimeout, Severity: finding.Warning, Message: "gate timed out after " + g.Timeout}}
 	}

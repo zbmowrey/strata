@@ -32,7 +32,7 @@ func readDirPortable(f *os.File) ([]entry, error) {
 			if err != nil {
 				continue // vanished
 			}
-			e.size, e.modNS, e.chgNS = info.Size(), info.ModTime().UnixNano(), changeNS(info)
+			e.size, e.modNS, e.chgNS = info.Size(), info.ModTime().UnixNano(), ChangeNS(info)
 		}
 		out = append(out, e)
 	}
