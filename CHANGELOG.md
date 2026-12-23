@@ -23,6 +23,11 @@ Claude Code plugin are versioned together.
 
 ### Added
 
+- **`search.fusion = "blend"`, off by default.** Combines word and meaning scores as 0.7 × lexical + 0.3 × cosine,
+  each scaled over its list, in place of rule G5. It finds answers whose words sit deep in a shard's body, which G5
+  buries: +0.331 nDCG@10 on 120 such questions and +0.021 on know's gate suite (know L-188), for about 1,000 more
+  tokens read per suite question. With `"g5"`, the default, rankings do not change. `strata bench retrieval` does not
+  compare a blend run with a G5 baseline.
 - **Recovery tests, run by `just test` and CI** (know R-16 S-1, S-2, S-3, S-5): searches during edits, a refresh
   killed with SIGKILL before its commit, every page of the index damaged in turn, and a disk that fills up
   during a refresh.

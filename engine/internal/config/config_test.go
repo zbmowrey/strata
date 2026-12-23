@@ -71,6 +71,7 @@ bogus = 1
 [search]
 weights = { title = 20 }
 dense = "auto"
+fusion = "blend"
 [hooks]
 stop_nudge = "off"
 [federation]
@@ -93,6 +94,9 @@ x = 1
 	if cfg.Search.Dense != DenseAuto || Default().Search.Dense != DenseAuto {
 		t.Errorf("search.dense = %q (default %q)", cfg.Search.Dense, Default().Search.Dense)
 	}
+	if cfg.Search.Fusion != FusionBlend || Default().Search.Fusion != FusionG5 {
+		t.Errorf("search.fusion = %q (default %q)", cfg.Search.Fusion, Default().Search.Fusion)
+	}
 	if g := cfg.Garden; g.LocalMerge != "ff" || g.WriteTimeSince != "2026-11-28" || g.SupersededGraceDays != 30 || g.AgingDays != 90 || !g.SourceDrift {
 		t.Errorf("garden retirement/merge keys: %+v", g)
 	}
@@ -106,6 +110,7 @@ func TestParseErrors(t *testing.T) {
 	for _, src := range []string{
 		"[knowledge\n",
 		"[hooks]\nstop_nudge = \"loud\"\n",
+		"[search]\nfusion = \"rrf\"\n",
 		"[garden]\nforge = \"svn\"\n",
 		"[scripts]\ndefault_runtime = \"cobol\"\n",
 		"[knowledge]\nmax_body_lines = 0\n",

@@ -77,6 +77,11 @@ func TestOpenPipelineDenseDecisions(t *testing.T) {
 	if !p.Info.Same(PipelineInfo{Dense: DenseOn, Model: "fake"}) || p.Info.Same(PipelineInfo{Dense: DenseOff}) {
 		t.Fatal("Same")
 	}
+	inst.Config.Search.Fusion = config.FusionBlend
+	if b := open(opts()).Info; b.Fusion != "blend" || b.Same(p.Info) || !strings.Contains(b.String(), "fusion blend") {
+		t.Fatalf("blend pipeline: %+v", b)
+	}
+	inst.Config.Search.Fusion = config.FusionG5
 
 	inst.Config.Search.Dense = config.DenseOff
 	expectOff("configured off", opts(), `search.dense = "off"`, 0)

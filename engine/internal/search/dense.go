@@ -33,6 +33,7 @@ const (
 // Dense describes one fused search for --explain and JSON output.
 type Dense struct {
 	Model       string  `json:"model"`
+	Fusion      string  `json:"fusion,omitempty"` // "blend"; empty = rule G5
 	Gate        string  `json:"gate"`
 	K           int     `json:"k"`
 	LexWeight   float64 `json:"lexical_weight"`
@@ -73,7 +74,8 @@ type denseHit struct {
 	cosine float32
 }
 
-// fuse merges the lexical hits with the dense top DensePool by rule G5:
+// fuse merges the lexical hits with the dense top DensePool by the rule in
+// search.fusion. "blend" adds scaled scores (fusion.go). The default, G5, is
 // reciprocal-rank fusion with k = 5, weighting dense 1× when some lexical
 // hit matched all query terms and 5× otherwise. The records of a project the
 // query names are a third list with the dense weight (named.go). Exact
@@ -82,7 +84,7 @@ type denseHit struct {
 func (s *Searcher) fuse(ctx context.Context, req Request, w *where, text string, lex []Hit) ([]Hit, *Dense, error) {
 	start := time.Now()
 	qv := s.emb.EmbedQuery(text)
-	info := &Dense{Model: s.emb.ModelID(), K: rrfK, LexWeight: 1, DenseWeight: 1, Gate: GateRelaxed, EmbedMS: float64(time.Since(start).Microseconds()) / 1000}
+	info := &Dense{Model: s.emb.ModelID(), EmbedMS: float64(time.Since(start).Microseconds()) / 1000}
 	dense, err := s.denseTop(ctx, w, qv)
 	if err != nil {
 		return nil, nil, err
@@ -93,18 +95,15 @@ func (s *Searcher) fuse(ctx context.Context, req Request, w *where, text string,
 	}
 	lex = lex[:min(len(lex), DensePool)]
 	info.Lexical, info.Candidates = len(lex), len(dense)
-	if slices.ContainsFunc(lex, func(h Hit) bool { return !h.relaxed }) {
-		info.Gate = GateStrict
-	} else {
-		info.DenseWeight = relaxedDenseWeight
-	}
+	info.setRule(s.cfg.Fusion, lex)
+	terms := info.terms(lex, dense)
 	byRow := make(map[int64]*Hit, len(lex)+len(dense))
 	order := make([]int64, 0, len(lex)+len(dense))
 	fused := map[int64]float64{}
 	for i := range lex {
 		byRow[lex[i].rowid] = &lex[i]
 		order = append(order, lex[i].rowid)
-		fused[lex[i].rowid] += info.LexWeight / float64(rrfK+i+1)
+		fused[lex[i].rowid] += terms.lex(i)
 	}
 	extra := map[int64]*candidate{}
 	for _, d := range dense {
@@ -127,9 +126,9 @@ func (s *Searcher) fuse(ctx context.Context, req Request, w *where, text string,
 		if h, ok := byRow[d.rowid]; ok {
 			m = statusOf(h)
 		}
-		fused[d.rowid] += info.DenseWeight * m / float64(rrfK+i+1)
+		fused[d.rowid] += terms.dense(i, m)
 	}
-	order = info.fuseNamed(named, byRow, fused, order)
+	order = fuseNamed(named, terms.named, byRow, fused, order)
 	// The scope factor scales the fused score itself: a factor on one list's
 	// scores would only move a hit within that list, and reciprocal ranks
 	// forget how far (docs/spec/03-search.md §4a).

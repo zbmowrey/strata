@@ -84,9 +84,9 @@ func (s *Searcher) otherDocHasID(ctx context.Context, id string) (bool, error) {
 }
 
 // fuseNamed adds the named projects' records to the fused scores as a list
-// with the dense list's weight, hydrating byRow for those below the lexical
+// with the dense list's weight (term), hydrating byRow for those below the lexical
 // pool. It returns order with those records appended.
-func (d *Dense) fuseNamed(named []Hit, byRow map[int64]*Hit, fused map[int64]float64, order []int64) []int64 {
+func fuseNamed(named []Hit, term func(i int, m float64) float64, byRow map[int64]*Hit, fused map[int64]float64, order []int64) []int64 {
 	for i := range named {
 		id := named[i].rowid
 		if _, ok := byRow[id]; !ok {
@@ -97,7 +97,7 @@ func (d *Dense) fuseNamed(named []Hit, byRow map[int64]*Hit, fused map[int64]flo
 		if h.Explain != nil {
 			h.Explain.ProjectRank = i + 1
 		}
-		fused[id] += d.DenseWeight * statusOf(h) / float64(d.K+i+1)
+		fused[id] += term(i, statusOf(h))
 	}
 	return order
 }

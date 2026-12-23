@@ -38,6 +38,7 @@ strata embed install          # one-time download, ~134 MB (see below)
 # .strata/config.toml
 [search]
 dense = "auto"                # "auto": use dense when the model is installed; "off": never
+fusion = "g5"                 # default; "blend": 0.7 × lexical + 0.3 × cosine (spec 03 §4 step 7)
 ```
 
 Run `strata embed index` once after installing. Searches also embed missing vectors on
@@ -169,4 +170,6 @@ or vectors all of this falls back to the lexical rules without a message.
   quality outside English is unmeasured.
 - Fusion rule G5 was validated on one corpus of 72 shards (know R-11). The default became
   `"auto"` in 0.1.16, and installing the model is the opt-in. Re-validate on larger corpora.
+- `fusion = "blend"` beat G5 on know's larger corpus (L-188), but the result is not replicated, so
+  G5 stays the default. After switching, accept a new `strata bench retrieval` baseline.
 - No quantized (int8) weights yet. That could shrink the download to about 35 MB.

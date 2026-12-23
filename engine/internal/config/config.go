@@ -143,6 +143,10 @@ type Search struct {
 	// ranking (docs/embeddings.md): "auto" uses it when the model is
 	// installed, "off" never does.
 	Dense string `toml:"dense"`
+	// Fusion is how the dense and lexical lists are combined
+	// (docs/spec/03-search.md §4 step 7): "g5" (rule G5) or "blend" (0.7
+	// lexical + 0.3 cosine, each scaled over its list).
+	Fusion string `toml:"fusion"`
 	// ScopeDemote is the default multiplier for a hit that belongs to a
 	// search scope no part of the request activated (docs/spec/03-search.md
 	// §4a). It has no effect without Scopes.
@@ -215,6 +219,12 @@ func (s *Search) validateScopes() []error {
 const (
 	DenseAuto = "auto"
 	DenseOff  = "off"
+)
+
+// Fusion rules.
+const (
+	FusionG5    = "g5"
+	FusionBlend = "blend"
 )
 
 // Scripts holds scriptorium settings.
@@ -347,6 +357,7 @@ func Default() Config {
 			KindBoost:    map[string]float64{"shard": 1.0, "playbook": 1.0, "script": 1.0, "hub": 0.6, "project": 0.9, "inbox": 0.8, "question": 0.7},
 			Synonyms:     ".strata/synonyms.txt",
 			Dense:        DenseAuto,
+			Fusion:       FusionG5,
 			ScopeDemote:  0.5,
 			DriftCheck:   true,
 		},
@@ -465,6 +476,9 @@ func (c *Config) Validate() error {
 	}
 	if !oneOf(c.Search.Dense, DenseAuto, DenseOff) {
 		errs = append(errs, fmt.Errorf("search.dense must be auto|off, got %q", c.Search.Dense))
+	}
+	if !oneOf(c.Search.Fusion, FusionG5, FusionBlend) {
+		errs = append(errs, fmt.Errorf("search.fusion must be g5|blend, got %q", c.Search.Fusion))
 	}
 	if !oneOf(c.Hooks.StopNudge, "once", "off") {
 		errs = append(errs, fmt.Errorf("hooks.stop_nudge must be once|off, got %q", c.Hooks.StopNudge))

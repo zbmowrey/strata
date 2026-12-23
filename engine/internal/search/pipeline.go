@@ -31,15 +31,23 @@ type PipelineInfo struct {
 	Dense  string `json:"dense"` // DenseOn | DenseOff
 	Reason string `json:"reason"`
 	Model  string `json:"model,omitempty"` // the embedding model when dense is on
+	// Fusion is the fusion rule when it is not the default, G5, which older
+	// baselines ran without recording it.
+	Fusion string `json:"fusion,omitempty"`
 }
 
 // Same reports whether two pipelines rank alike (the reason is prose).
-func (p PipelineInfo) Same(o PipelineInfo) bool { return p.Dense == o.Dense && p.Model == o.Model }
+func (p PipelineInfo) Same(o PipelineInfo) bool {
+	return p.Dense == o.Dense && p.Model == o.Model && p.Fusion == o.Fusion
+}
 
 // String is the one-line form: `dense on (model; reason)`.
 func (p PipelineInfo) String() string {
 	if p.Model == "" {
 		return fmt.Sprintf("dense %s (%s)", p.Dense, p.Reason)
+	}
+	if p.Fusion != "" {
+		return fmt.Sprintf("dense %s (%s; fusion %s; %s)", p.Dense, p.Model, p.Fusion, p.Reason)
 	}
 	return fmt.Sprintf("dense %s (%s; %s)", p.Dense, p.Model, p.Reason)
 }
@@ -141,5 +149,9 @@ func denseModel(ctx context.Context, inst *config.Instance, ix *index.Index, o P
 		o.Warn("dense search skipped: the index has no vectors yet (fix: strata embed index); results are lexical only")
 		return denseOff("the index has no vectors (strata embed index)")
 	}
-	return m, PipelineInfo{Dense: DenseOn, Model: m.ModelID(), Reason: fmt.Sprintf("%d of %d documents have vectors", have, eligible)}
+	info := PipelineInfo{Dense: DenseOn, Model: m.ModelID(), Reason: fmt.Sprintf("%d of %d documents have vectors", have, eligible)}
+	if f := inst.Config.Search.Fusion; f != config.FusionG5 {
+		info.Fusion = f
+	}
+	return m, info
 }
