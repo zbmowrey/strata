@@ -389,7 +389,11 @@ func (a *app) printHitExplain(e *search.Explain, dense bool) error {
 	if !dense {
 		return nil
 	}
-	return a.printf("    lexical rank %s · dense rank %s cosine=%.4f · fused=%.4f\n", rankText(e.LexRank), rankText(e.DenseRank), e.Cosine, e.Fused)
+	named := ""
+	if e.ProjectRank > 0 {
+		named = fmt.Sprintf(" · named project rank %d", e.ProjectRank)
+	}
+	return a.printf("    lexical rank %s · dense rank %s cosine=%.4f%s · fused=%.4f\n", rankText(e.LexRank), rankText(e.DenseRank), e.Cosine, named, e.Fused)
 }
 
 // printHitDetail is --explain's per-hit block: the score breakdown and, with

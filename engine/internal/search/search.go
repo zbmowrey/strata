@@ -66,6 +66,9 @@ type Explain struct {
 	// the factor on the final score (1 = not demoted) and why.
 	Scope    float64 `json:"scope,omitempty"`
 	ScopeWhy string  `json:"scope_why,omitempty"`
+	// ProjectRank is the rank among the records of the projects the query
+	// names (named.go; 0 = not in that list).
+	ProjectRank int `json:"project_rank,omitempty"`
 }
 
 // Hit is one ranked result.

@@ -6,6 +6,14 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A search that names a project finds its records.** With dense search on, project records (handoff, plan,
+  log entries) have no vectors and sank below every shard that does. When the query holds a project's slug, or a
+  one-word slug beside the word "project", the 3 best lexical matches among its records now join the fusion as a
+  list of their own. On know's 40 project questions the right record is in the top 5 for 36 (0 before), with no
+  significant change on its 428-question gate suite. `--explain` shows the named project rank.
+
 ## [0.1.44] - 2026-12-16
 
 ### Changed
