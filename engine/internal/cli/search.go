@@ -428,7 +428,7 @@ func denseExplain(d *search.Dense) string {
 		d.Gate, why, d.K, d.LexWeight, d.DenseWeight, d.Lexical, d.Candidates, d.Model, d.EmbedMS)
 }
 
-// explainHeader is --explain's preamble: the dense gate decision and the
+// explainHeader is --explain's preamble: how the lexical list matched and the
 // active search scopes.
 func (a *app) explainHeader(res *search.Result) error {
 	if res.Dense != nil {

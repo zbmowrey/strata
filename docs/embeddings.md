@@ -119,7 +119,7 @@ upgrade) drops them. `remove` refuses a directory that holds anything other than
 - **Similarity:** exact cosine over every stored vector that passes the search's filters
   (kind, tag, type, status, path, private, archived…). The top 50 are fused.
 
-`strata search --explain` prints the gate decision and each hit's lexical rank, dense rank,
+`strata search --explain` prints whether a lexical hit matched every query word and each hit's lexical rank, dense rank,
 cosine and fused score. `--format json` adds a `dense` object.
 
 ## CPU, memory and latency
