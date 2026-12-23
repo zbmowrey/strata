@@ -354,7 +354,9 @@ func TestReadAll(t *testing.T) {
 	}
 }
 
-// The real tool exits 0 when it runs out of file descriptors.
+// The real tool exits 0 when it runs out of file descriptors. It logs most of
+// the files and directories it then skips, but not all (seen on Linux), so
+// what is certain is that the next daily whole scan finds everything.
 func TestSecretsScanRealGitleaksOutOfFiles(t *testing.T) {
 	t.Parallel()
 	installed, err := exec.LookPath(gitleaksTool)
@@ -371,10 +373,11 @@ func TestSecretsScanRealGitleaksOutOfFiles(t *testing.T) {
 	once := filepath.Join(t.TempDir(), "limited")
 	bin := tool(t, gitleaksTool, "[ -f '"+once+"' ] || { : > '"+once+"'; ulimit -n 6; }\nexec '"+installed+"' \"$@\"")
 	r := secretsRunner(inst, bin)
-	// Whatever this run reports, or if it fails, the next one finds all.
+	// What this run reports, and whether it fails, is up to gitleaks.
 	if _, err := r.Run(t.Context(), Request{Stage: StageCommit, Files: []string{noteFile}}); err != nil {
 		t.Fatal(err)
 	}
+	r.Now = func() time.Time { return time.Now().Add(26 * time.Hour) }
 	testutil.WriteFile(t, dir, noteFile, "edited")
 	wantLeaks(t, r, want...)
 }
