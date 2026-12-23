@@ -87,7 +87,10 @@ func (s *Searcher) fuse(ctx context.Context, req Request, w *where, text string,
 	if err != nil {
 		return nil, nil, err
 	}
-	named := s.namedProjects(req.Query, lex)
+	named, err := s.namedProjects(ctx, req.Query, lex)
+	if err != nil {
+		return nil, nil, err
+	}
 	lex = lex[:min(len(lex), DensePool)]
 	info.Lexical, info.Candidates = len(lex), len(dense)
 	if slices.ContainsFunc(lex, func(h Hit) bool { return !h.relaxed }) {

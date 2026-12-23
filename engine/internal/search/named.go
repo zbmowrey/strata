@@ -1,6 +1,10 @@
 package search
 
 import (
+	"context"
+	"fmt"
+	"slices"
+
 	"github.com/zbmowrey/strata/engine/internal/corpus"
 	"github.com/zbmowrey/strata/engine/internal/index"
 )
@@ -13,12 +17,13 @@ import (
 // and leaves the rest of a longer listing to shards (know L-190).
 const namedPool = 3
 
-// projectWord next to a one-word slug makes it name the project.
+// projectWord next to a slug that also names something else (named) makes it
+// name the project.
 const projectWord = "project"
 
 // namedProjects returns the first namedPool records in lex, which is in
 // lexical order, that belong to a project the query names.
-func (s *Searcher) namedProjects(q Query, lex []Hit) []Hit {
+func (s *Searcher) namedProjects(ctx context.Context, q Query, lex []Hit) ([]Hit, error) {
 	toks := queryTokens(q)
 	dir := s.ix.Instance().Config.Paths.Projects
 	named := map[string]bool{}
@@ -30,7 +35,10 @@ func (s *Searcher) namedProjects(q Query, lex []Hit) []Hit {
 		slug := index.ProjectSlug(lex[i].Path, dir)
 		is, seen := named[slug]
 		if !seen {
-			is = namesProject(toks, scopeTokens(slug))
+			var err error
+			if is, err = s.namesProject(ctx, toks, slug); err != nil {
+				return nil, err
+			}
 			named[slug] = is
 		}
 		if !is {
@@ -40,23 +48,39 @@ func (s *Searcher) namedProjects(q Query, lex []Hit) []Hit {
 			break
 		}
 	}
-	return out
+	return out, nil
 }
 
 // namesProject reports whether the query tokens name the project with this
-// slug: a slug of several words as consecutive tokens, a one-word slug only
-// beside the word "project". One-word slugs are often also the name of an app
-// that shards describe ("tube", "k8s"); lifting project records for those
-// lost nDCG@10 0.008 on know's gate suite (L-190).
-func namesProject(toks, slug []string) bool {
-	switch len(slug) {
-	case 0:
-		return false
-	case 1:
-		return containsSeq(toks, []string{slug[0], projectWord}) || containsSeq(toks, []string{projectWord, slug[0]})
-	default:
-		return containsSeq(toks, slug)
+// slug: its words as consecutive tokens. A slug that is also the name of
+// something else counts only beside the word "project": a one-word slug
+// ("tube", "k8s"), or the id of a document that is not a project record
+// ("hockey-pool"). Those are mostly apps that shards describe, and lifting
+// their project records pushes the shards out (know L-190).
+func (s *Searcher) namesProject(ctx context.Context, toks []string, slug string) (bool, error) {
+	words := scopeTokens(slug)
+	if len(words) == 0 || !containsSeq(toks, words) {
+		return false, nil
 	}
+	if containsSeq(toks, append(slices.Clone(words), projectWord)) || containsSeq(toks, append([]string{projectWord}, words...)) {
+		return true, nil
+	}
+	if len(words) == 1 {
+		return false, nil
+	}
+	shared, err := s.otherDocHasID(ctx, slug)
+	return !shared, err
+}
+
+// otherDocHasID reports whether a document that is not a project record has
+// this id, so that the id alone names that document (a shard wins the bare id,
+// and the project is listed as project:<slug>).
+func (s *Searcher) otherDocHasID(ctx context.Context, id string) (bool, error) {
+	var n int
+	if err := s.db().QueryRowContext(ctx, "SELECT count(*) FROM docs WHERE id = ? AND kind <> ?", id, string(corpus.Project)).Scan(&n); err != nil {
+		return false, fmt.Errorf("search named project: %w", err)
+	}
+	return n > 0, nil
 }
 
 // fuseNamed adds the named projects' records to the fused scores as a list
