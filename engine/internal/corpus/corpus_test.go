@@ -131,7 +131,7 @@ func TestReadDirStat(t *testing.T) {
 	for _, e := range es {
 		switch e.Name {
 		case "f.txt":
-			if !e.Regular || e.IsDir || e.Size != 3 || e.ModNS == 0 {
+			if !e.Regular || e.IsDir || e.Size != 3 || e.ModNS == 0 || e.ChangeNS == 0 {
 				t.Errorf("file entry %+v", e)
 			}
 		case "d":

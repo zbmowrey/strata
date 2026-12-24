@@ -93,11 +93,13 @@ func (d derived) has(rel string) bool {
 
 func hasMeta(p string) bool { return strings.ContainsAny(p, "*?[{") }
 
-// diskFile is a file on disk keyed by path, size and mtime.
+// diskFile is a file on disk: its path, size, mtime and ctime. The repo-scope
+// cache key uses the first three; the secrets scan uses all four.
 type diskFile struct {
 	rel   string
 	size  int64
 	mtime int64
+	ctime int64 // 0 where the platform does not report it
 }
 
 // treeCache snapshots the working tree for repo-scope cache keys, shared
@@ -278,7 +280,7 @@ func readDir(root, dir string, der derived) (files []diskFile, dirs []string) {
 				dirs = append(dirs, rel)
 			}
 		case e.Regular && !der.isFile(rel):
-			files = append(files, diskFile{rel, e.Size, e.ModNS})
+			files = append(files, diskFile{rel, e.Size, e.ModNS, e.ChangeNS})
 		}
 	}
 	return files, dirs
