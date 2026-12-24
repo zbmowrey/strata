@@ -206,6 +206,46 @@ func fakeClaude(calls [][2]string, answer, touch string) ClaudeFunc {
 	}
 }
 
+func TestSplitCommands(t *testing.T) {
+	t.Parallel()
+	for line, want := range map[string][]string{
+		"cd /x && strata show a | head; ls || true\npwd":    {"cd /x ", " strata show a ", " head", " ls ", " true", "pwd"},
+		`strata capture "a; b | c && d" --type gotcha`:      {`strata capture "a; b | c && d" --type gotcha`},
+		`strata capture 'a; "b' --type gotcha; ls`:          {`strata capture 'a; "b' --type gotcha`, " ls"},
+		`strata capture "say \"x; y\"" --type gotcha | cat`: {`strata capture "say \"x; y\"" --type gotcha `, " cat"},
+		"strata capture \"one\ntwo\" --type gotcha":         {"strata capture \"one\ntwo\" --type gotcha"},
+		`echo 'a\'; ls`:            {`echo 'a\'`, " ls"},
+		`echo a\;b; ls`:            {`echo a\;b`, " ls"},
+		"# don't; stop\nls # it's": {"", "ls "},
+		"echo a#b; ls":             {"echo a#b", " ls"},
+		"echo 'open; ls":           {"echo 'open; ls"},
+	} {
+		if got := splitCommands(line); !slices.Equal(got, want) {
+			t.Errorf("%q: %q, want %q", line, got, want)
+		}
+	}
+	tr := ParseTrace(stream([][2]string{
+		{"Bash", `{"command":"strata capture \"the app reads SECS; README says\\nSECONDS | both\" --type gotcha"}`},
+	}, nil, "", 0))
+	rs := &runState{trace: tr}
+	if msg := rs.calledWith(&CalledWith{Tool: "Bash", Match: "strata capture.*--type[ =]gotcha"}); msg != "" {
+		t.Error(msg)
+	}
+}
+
+func TestExecClaudeRunsTheNamedProgram(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "my-claude")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho \"ran $1\"\n"), 0o700); err != nil { //nolint:gosec // G306: an executable test double
+		t.Fatal(err)
+	}
+	out, err := ProtocolOptions{ClaudeBin: bin}.withDefaults().Claude(context.Background(), dir, []string{"-p"}, os.Environ())
+	if err != nil || string(out) != "ran -p\n" {
+		t.Fatalf("%q %v", out, err)
+	}
+}
+
 func TestRunProtocolEndToEnd(t *testing.T) {
 	t.Parallel()
 	sc, err := Select(must(LoadSuite(SuiteStandard)), []string{"kb-first", "correct-shard"})

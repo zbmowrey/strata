@@ -150,7 +150,28 @@ func (tp toolPattern) matches(c Call) bool {
 	return false
 }
 
-var reShellSplit = regexp.MustCompile(`&&|\|\||[;|\n]`)
+// reShellToken matches one piece of a shell line: an escaped character, a
+// quoted string (an unclosed one runs to the end), a comment, a word, or a
+// single operator or space.
+var reShellToken = regexp.MustCompile(`(?s)\\.|'[^']*'?|"(?:\\.|[^"\\])*"?|#[^\n]*|[^\s;&|()'"\\]+|&&|\|\||.`)
+
+// splitCommands splits a shell line into its simple commands at `&&`, `||`,
+// `;`, `|` and newlines, as the shell does: an operator that is quoted,
+// escaped or in a comment does not split.
+func splitCommands(line string) []string {
+	var out []string
+	var b strings.Builder
+	for _, tok := range reShellToken.FindAllString(line, -1) {
+		switch {
+		case tok == "&&" || tok == "||" || tok == ";" || tok == "|" || tok == "\n":
+			out = append(out, b.String())
+			b.Reset()
+		case tok[0] != '#':
+			b.WriteString(tok)
+		}
+	}
+	return append(out, b.String())
+}
 
 // callArgs returns the strings a pattern's argument glob is matched
 // against: each simple command of a Bash line (a path to the strata binary
@@ -160,7 +181,7 @@ func callArgs(c Call) []string {
 	switch c.Name {
 	case "Bash":
 		var out []string
-		for _, seg := range reShellSplit.Split(str("command"), -1) {
+		for _, seg := range splitCommands(str("command")) {
 			seg = strings.TrimSpace(seg)
 			if f := strings.Fields(seg); len(f) > 0 && filepath.Base(f[0]) == "strata" {
 				seg = "strata" + strings.TrimPrefix(seg, f[0])

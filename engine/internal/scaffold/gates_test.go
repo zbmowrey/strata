@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"errors"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -123,6 +125,53 @@ func TestDepsGateTargetsGoMod(t *testing.T) {
 	}
 	if !slices.Contains(g.AppliesTo, "**/go.mod") || slices.Contains(g.AppliesTo, "**/go.sum") {
 		t.Fatalf("deps applies_to = %v, want **/go.mod and no **/go.sum", g.AppliesTo)
+	}
+}
+
+// pip-audit must not build its own environment: with some uv-managed Pythons
+// that aborts, and py-audit then fails in every new Python instance. The stubs
+// stand in for uv and uvx; a failed export must fail the gate.
+func TestPyAuditUsesResolvedPins(t *testing.T) {
+	t.Parallel()
+	raw, err := scaffold.RenderGates([]string{"python"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := gates.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, ok := cfg.Get("py-audit")
+	if !ok {
+		t.Fatal("no py-audit gate")
+	}
+	bin := t.TempDir()
+	stub := func(name, body string) {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body), 0o700); err != nil { //nolint:gosec // G306: an executable test double
+			t.Fatal(err)
+		}
+	}
+	stub("uv", "[ -f broken ] && exit 2\necho \"$1==1.0\"\n")
+	stub("uvx", "echo \"$@\"; cat\n")
+	audit := func(files ...string) (string, error) {
+		dir := t.TempDir()
+		for _, f := range files {
+			testutil.WriteFile(t, dir, f, "")
+		}
+		cmd := exec.CommandContext(t.Context(), g.Cmd[0], g.Cmd[1:]...) //nolint:gosec // G204: the template's own command
+		cmd.Dir, cmd.Env = dir, append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+		out, err := cmd.Output()
+		return string(out), err
+	}
+	const flags = "pip-audit -r /dev/stdin --no-deps --disable-pip\n"
+	if out, err := audit("uv.lock"); err != nil || out != flags+"export==1.0\n" {
+		t.Errorf("with a lockfile: %q %v", out, err)
+	}
+	if out, err := audit("pyproject.toml"); err != nil || out != flags+"pip==1.0\n" {
+		t.Errorf("without a lockfile: %q %v", out, err)
+	}
+	if out, err := audit("uv.lock", "broken"); err == nil {
+		t.Errorf("a failed export passed: %q", out)
 	}
 }
 

@@ -38,12 +38,14 @@ timeout = "120s"
 
 [[gate]]
 id = "py-audit"
-desc = "pip-audit over the uv lockfile"
+desc = "pip-audit over the uv lockfile (or the resolved pyproject.toml when there is none)"
 applies_to = ["**/uv.lock", "**/pyproject.toml"]
 stages = ["commit", "ci"]
 scope = "repo"
 module = "pyproject.toml"
-cmd = ["uvx", "pip-audit", "."]
+# uv resolves, pip-audit only looks the pins up: `pip-audit .` builds a venv, and
+# that venv's python aborts with some uv-managed interpreters.
+cmd = ["sh", "-c", 'r=$(if [ -f uv.lock ]; then uv export --quiet --frozen --no-emit-local --format requirements-txt; else uv pip compile --quiet pyproject.toml; fi) && printf "%s\n" "$r" | uvx pip-audit -r /dev/stdin --no-deps --disable-pip']
 parser = "exitcode"
 timeout = "300s"
 

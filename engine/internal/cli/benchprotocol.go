@@ -22,6 +22,7 @@ type protocolFlags struct {
 	suite     string
 	model     string
 	pluginDir string
+	claude    string
 	scenarios []string
 	runs      int
 	parallel  int
@@ -46,6 +47,7 @@ func newBenchProtocolCmd(a *app) *cobra.Command {
 	fl.IntVar(&f.parallel, "parallel", 3, "sessions run at once")
 	fl.StringVar(&f.model, "model", "", "model passed to claude --model")
 	fl.StringVar(&f.pluginDir, "plugin-dir", "", "Strata plugin directory (default: found next to the binary or above the instance)")
+	fl.StringVar(&f.claude, "claude", "", "Claude Code program to run (default: claude on PATH; name the real one when a terminal wraps it)")
 	fl.BoolVar(&f.list, "list", false, "list the scenarios and exit")
 	return cmd
 }
@@ -91,7 +93,7 @@ func (a *app) runProtocol(cmd *cobra.Command, f protocolFlags) error {
 		a.warnf("plugin directory not found; sessions run without the Strata plugin (pass --plugin-dir)")
 	}
 	rep := bench.RunProtocol(cmd.Context(), scenarios, bench.ProtocolOptions{
-		Now: a.now, Claude: protocolClaude, Strata: bin, PluginDir: plugin, Model: f.model,
+		Now: a.now, Claude: protocolClaude, Strata: bin, ClaudeBin: f.claude, PluginDir: plugin, Model: f.model,
 		Version: version.Current(), Runs: f.runs, Parallel: f.parallel,
 	})
 	if _, err := bench.SaveProtocol(inst, rep); err != nil {

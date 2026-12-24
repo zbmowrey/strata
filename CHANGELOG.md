@@ -16,6 +16,19 @@ Claude Code plugin are versioned together.
   meanwhile and every file it was given is still there. Whole scans run one at a time, at low priority and on a
   third of the CPUs. No configuration change is needed.
 
+### Added
+
+- **`strata bench protocol --claude <program>`** runs the evals with that Claude Code program instead of the
+  `claude` on PATH, for terminals whose wrapper delays each permission denial.
+
+### Fixed
+
+- **Protocol evals read quoted commands whole.** A `;`, `|`, `&&` or newline inside a quoted note no longer
+  splits the command, so a correct `strata capture "a; b" --type gotcha` counts.
+- **The python profile's `py-audit` gate no longer crashes with some uv-managed Pythons.** uv resolves the pins
+  and pip-audit only looks them up; no virtual environment is built. Existing instances keep their `gates.toml`:
+  copy the new `cmd` from `strata init` output to get the fix.
+
 ## [0.1.44] - 2026-12-16
 
 ### Changed
