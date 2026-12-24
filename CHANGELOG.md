@@ -13,14 +13,14 @@ Claude Code plugin are versioned together.
   unreadable file), and the edit-guard messages say what to do (gardener writes to the private
   tier, generated catalogs, managed blocks, hubs, which now name `strata hubs`, and the projects `.gitignore` block,
   which named a command that does not exist and now names `strata gitignore sync`). What blocks is unchanged.
-
 - **The secrets gate scans only what changed.** A repo-scope `gitleaks dir .` gate now skips files that an
   earlier scan found clean under the same rules, with the same coverage as before (tracked, untracked and
   git-ignored files). On a 43k-file repository a commit's scan went from about 318 to 2.5 CPU seconds. A
   change to the gitleaks binary, its config or `.gitleaksignore` scans the whole tree again, and so does the
   first scan after 24 hours. A scan is recorded only when gitleaks logged no problem, the rules did not change
   meanwhile and every file it was given is still there. Whole scans run one at a time, at low priority and on a
-  third of the CPUs. No configuration change is needed.
+  third of the CPUs; runs queued in one repository wait for the first and reuse its result. No configuration
+  change is needed.
 - **A remote-only `destructive` script no longer has to invent `writes`:** lint accepts `side_effect: destructive` with an empty `writes` list when `network` hosts are declared (`script/writes` still fires when both are empty). `strata run` still refuses it without `--yes`.
 - **Lexical and embedding results now count equally in search.** The embedding list used to get weight 5 when no
   document matched every query word, so one long page that lists everything, such as a generated hub, could change the
@@ -53,6 +53,8 @@ Claude Code plugin are versioned together.
   3 best lexical matches among its records now join the fusion as a list of their own. A slug of one word, or one
   that is also the id of a shard or other document (usually an app), counts only beside the word "project". On know's 40 project questions the right record is in the top 5 for 36 (0 before), with no
   significant change on its 428-question gate suite. `--explain` shows the named project rank.
+- **The engine's tests pass with `GOFLAGS=-trimpath`,** so its pre-commit hook no longer rejects every commit on
+  a machine that sets it.
 
 ### Added
 
