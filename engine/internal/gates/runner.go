@@ -168,7 +168,7 @@ const builtinCrashedHint = "the built-in check did not run; fix the error it rep
 
 // baselineHint is the fix for a baseline file that cannot be read or saved.
 func baselineHint(g *Gate) string {
-	return "make this baseline file readable and writable, or remove it and record it again with `strata gates baseline " + g.ID + " --accept`"
+	return "restore the " + g.ID + " baseline file from git, or make it readable and writable; do not record it again to get past this"
 }
 
 // crashedHint is the fix for a gate whose tool failed without findings.

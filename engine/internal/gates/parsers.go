@@ -447,7 +447,7 @@ func goTestFinding(pkg, test string, lines []string, g *Gate) finding.Finding {
 		}
 	}
 	if f.Line == 0 {
-		f.FixHint = "run `go test " + pkg + "` to see the failure"
+		f.FixHint = "run `go test " + pkg + "` from its module's directory to see the failure, with the flags this gate uses"
 	}
 	return f
 }
@@ -496,12 +496,15 @@ func parseLines(o Output, g *Gate) ([]finding.Finding, error) {
 			f.Message = g.Desc
 		}
 		if g != nil && g.Mode == ModeFix {
-			f.FixHint = "run `strata check --fix`"
+			f.FixHint = fixModeHint
 		}
 		out = append(out, f)
 	}
 	return out, nil
 }
+
+// fixModeHint is the fix for a gate that can rewrite the files itself.
+const fixModeHint = "run `strata check --fix`, then stage what it changed"
 
 // parseExitcode yields one finding with the (trimmed) output on failure.
 func parseExitcode(o Output, g *Gate) ([]finding.Finding, error) {
@@ -518,7 +521,11 @@ func parseExitcode(o Output, g *Gate) ([]finding.Finding, error) {
 		msg += ": " + strings.Join(lines, "\n    ")
 	}
 	f := finding.Finding{Rule: "exit", Severity: severity("", defSev(g)), Message: msg}
-	if g != nil {
+	switch {
+	case g == nil:
+	case g.Mode == ModeFix:
+		f.FixHint = fixModeHint
+	default:
 		f.FixHint = "fix what the command reports (`strata gates explain " + g.ID + "` describes the gate)"
 	}
 	return []finding.Finding{f}, nil
