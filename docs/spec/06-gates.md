@@ -154,7 +154,7 @@ Fix these, then continue. Explain a gate: strata gates explain go-lint/gocognit
 | `py-lint` | `ruff check` | `select = ["ALL"]`, ignore only documented conflicts (D203/D213, COM812, ISC001); `mccabe.max-complexity = 10`; `pylint.max-args = 6`; includes `S` (bandit) rules |
 | `py-types` | `pyright --strict` (or `basedpyright`) | `reportMissingTypeStubs = error`; no `Any` leaks |
 | `py-audit` | `pip-audit` | commit, ci; audits the pins uv exports from `uv.lock` (else resolves from `pyproject.toml`), and builds no environment; a stale lock fails; git and URL dependencies are listed as skipped |
-| `py-test` | `pytest -q` with `pytest-cov` | coverage floor 80% for `lib/py`; one process per Python script (each has its own `main`) and one for the rest, with `scripts/lib/py` on `PYTHONPATH` |
+| `py-test` | `pytest -q` with `pytest-cov` | coverage floor 80% for `lib/py`; one process per Python script (each has its own `main`) and one for the rest, with `scripts/lib/py` on `PYTHONPATH`. A `--cov-fail-under` in the root `addopts` would apply to each process, so keep a coverage floor in a separate gate |
 
 ### 4.3 TypeScript (plugin, TS scripts)
 
