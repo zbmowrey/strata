@@ -185,6 +185,7 @@ func TestRunPolicies(t *testing.T) {
 	t.Parallel()
 	inst := gitInstance(t, map[string]string{
 		"nuke":     "side_effect: destructive\nwrites: [\"**\"]\nsummary: deletes everything\n---\necho boom\n",
+		"purge":    "side_effect: destructive\nnetwork: [api.example.com]\n---\necho purged\n",
 		"fetch":    "side_effect: network\nnetwork: [api.example.com]\n---\necho fetched\n",
 		"old":      "side_effect: read-only\nreplaced_by: fetch\n---\necho old\n",
 		"needy":    "side_effect: read-only\nrequires: [definitely-not-a-real-tool-xyz]\n---\necho\n",
@@ -201,6 +202,12 @@ func TestRunPolicies(t *testing.T) {
 	}
 	if _, out, _, err := run(t, inst, "nuke", RunOptions{Yes: true}); err != nil || out != "boom\n" {
 		t.Fatalf("destructive with --yes: %q %v", out, err)
+	}
+	if _, out, errOut, err := run(t, inst, "purge", RunOptions{}); fail.CodeOf(err) != fail.Usage || out != "" || !strings.Contains(errOut, "api.example.com") {
+		t.Fatalf("remote destructive without --yes: %q %q %v", out, errOut, err)
+	}
+	if _, out, _, err := run(t, inst, "purge", RunOptions{Yes: true}); err != nil || out != "purged\n" {
+		t.Fatalf("remote destructive with --yes: %q %v", out, err)
 	}
 	if _, out, errOut, err := run(t, inst, "fetch", RunOptions{}); err != nil || out != "fetched\n" || !strings.Contains(errOut, "api.example.com") {
 		t.Fatalf("network: %q %q %v", out, errOut, err)

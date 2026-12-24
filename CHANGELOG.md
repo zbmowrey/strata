@@ -6,8 +6,26 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+### Changed
+
+- **The secrets gate scans only what changed.** A repo-scope `gitleaks dir .` gate now skips files that an
+  earlier scan found clean under the same rules, with the same coverage as before (tracked, untracked and
+  git-ignored files). On a 43k-file repository a commit's scan went from about 318 to 2.5 CPU seconds. A
+  change to the gitleaks binary, its config or `.gitleaksignore` scans the whole tree again, and so does the
+  first scan after 24 hours. A scan is recorded only when gitleaks logged no problem, the rules did not change
+  meanwhile and every file it was given is still there. Whole scans run one at a time, at low priority and on a
+  third of the CPUs. No configuration change is needed.
+- **A remote-only `destructive` script no longer has to invent `writes`:** lint accepts `side_effect: destructive` with an empty `writes` list when `network` hosts are declared (`script/writes` still fires when both are empty). `strata run` still refuses it without `--yes`.
+
 ### Fixed
 
+- **A search or `show` running while a shard is re-indexed no longer loses that shard.** Each request runs
+  several SQL statements joined by rowid, and re-indexing a file gives its documents new rowids, so a refresh
+  committed between two statements dropped the edited document from the results without a warning. Every
+  request now reads one snapshot of the index (one read transaction).
+- **A damaged page in the index's file table is repaired.** Damage there fails the freshness check rather than
+  the query, so the existing repair never ran and every later search used the slower full scan with a
+  different ranking. Opening the index now rebuilds it, with the usual "index was corrupt" warning.
 - **The garden plans `resolve-conflict` for notes that state one thing with a different value in
   different words** ("Ledger remembers idempotency ids for 36 hours", "Ledger idempotency window is
   60 hours"). The detector asked for near-identical wording (at most one differing word), so on
@@ -19,6 +37,14 @@ Claude Code plugin are versioned together.
   values of different attributes (connect and idle timeout, an interval and a run time) are not
   compared. On 40 review pairs it plans 6 of 22 non-contradictions, was 10, and 10 of 18 contradictions,
   was 9.
+
+### Added
+
+- **Recovery tests, run by `just test` and CI** (know R-16 S-1, S-2, S-3, S-5): searches during edits, a refresh
+  killed with SIGKILL before its commit, every page of the index damaged in turn, and a disk that fills up
+  during a refresh.
+- **Performance budgets at 100k shards.** `strata bench perf --corpus DIR` applies them to a corpus of 50,000
+  files or more, without the 10k baseline (docs/spec/01-architecture.md §7).
 
 ## [0.1.44] - 2026-12-16
 
