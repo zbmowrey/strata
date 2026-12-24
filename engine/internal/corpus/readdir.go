@@ -10,6 +10,7 @@ type entry struct {
 	name    string
 	size    int64
 	modNS   int64
+	chgNS   int64 // inode change time; 0 where the platform does not report it
 	isDir   bool
 	regular bool
 }
@@ -31,7 +32,7 @@ func readDirPortable(f *os.File) ([]entry, error) {
 			if err != nil {
 				continue // vanished
 			}
-			e.size, e.modNS = info.Size(), info.ModTime().UnixNano()
+			e.size, e.modNS, e.chgNS = info.Size(), info.ModTime().UnixNano(), ChangeNS(info)
 		}
 		out = append(out, e)
 	}
@@ -40,14 +41,15 @@ func readDirPortable(f *os.File) ([]entry, error) {
 
 // DirStat is one entry of ReadDirStat.
 type DirStat struct {
-	Name    string
-	Size    int64
-	ModNS   int64
-	IsDir   bool
-	Regular bool
+	Name     string
+	Size     int64
+	ModNS    int64
+	ChangeNS int64 // inode change time; 0 where the platform does not report it
+	IsDir    bool
+	Regular  bool
 }
 
-// ReadDirStat lists a directory with each regular file's size and mtime,
+// ReadDirStat lists a directory with each regular file's size, mtime and ctime,
 // using the fastest reader for the platform (getattrlistbulk on darwin,
 // where a per-file lstat serializes). Symlinks are neither dirs nor regular.
 func ReadDirStat(dir string) ([]DirStat, error) {
@@ -62,7 +64,7 @@ func ReadDirStat(dir string) ([]DirStat, error) {
 	}
 	out := make([]DirStat, len(es))
 	for i, e := range es {
-		out[i] = DirStat{e.name, e.size, e.modNS, e.isDir, e.regular}
+		out[i] = DirStat{e.name, e.size, e.modNS, e.chgNS, e.isDir, e.regular}
 	}
 	return out, nil
 }

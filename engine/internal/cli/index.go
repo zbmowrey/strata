@@ -23,6 +23,9 @@ func (a *app) openIndex(ctx context.Context) (*config.Instance, *index.Index, er
 	if a.g.verbose {
 		a.warnf("index: %d files, +%d ~%d -%d in %s (events: %v)", st.Files, st.Added, st.Changed, st.Removed, st.Elapsed.Round(time.Microsecond), ix.Events)
 	}
+	if st.Rebuilt {
+		a.warnf("index was corrupt; rebuilt it from the markdown")
+	}
 	if st.Skipped && !a.g.noRefresh {
 		a.warnf("index is being refreshed by another process; results may be slightly stale (use --strict-fresh to wait)")
 	}
