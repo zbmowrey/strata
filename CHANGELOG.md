@@ -26,6 +26,17 @@ Claude Code plugin are versioned together.
 - **A damaged page in the index's file table is repaired.** Damage there fails the freshness check rather than
   the query, so the existing repair never ran and every later search used the slower full scan with a
   different ranking. Opening the index now rebuilds it, with the usual "index was corrupt" warning.
+- **The garden plans `resolve-conflict` for notes that state one thing with a different value in
+  different words** ("Ledger remembers idempotency ids for 36 hours", "Ledger idempotency window is
+  60 hours"). The detector asked for near-identical wording (at most one differing word), so on
+  know's L-189 corpus it planned none of the six such pairs; it now plans five, and the false
+  conflicts stay at one. Both notes must state a unit; no configuration key changed.
+- **Garden conflicts compare amounts, not spellings.** Time and size values are converted to one unit
+  first ("60 minutes" agrees with "1 hour", "2 GB" with "2048 MB" and "2000 MB"), "expire after 5
+  minutes" no longer counts as a negation, synonyms such as prod and production are one word, and
+  values of different attributes (connect and idle timeout, an interval and a run time) are not
+  compared. On 40 review pairs it plans 6 of 22 non-contradictions, was 10, and 10 of 18 contradictions,
+  was 9.
 
 ### Added
 
