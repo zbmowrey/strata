@@ -511,5 +511,9 @@ func parseExitcode(o Output, g *Gate) ([]finding.Finding, error) {
 	if text != "" {
 		msg += ": " + strings.Join(lines, "\n    ")
 	}
-	return []finding.Finding{{Rule: "exit", Severity: severity("", defSev(g)), Message: msg}}, nil
+	f := finding.Finding{Rule: "exit", Severity: severity("", defSev(g)), Message: msg}
+	if g != nil {
+		f.FixHint = "fix what the command reports (`strata gates explain " + g.ID + "` shows the command)"
+	}
+	return []finding.Finding{f}, nil
 }
