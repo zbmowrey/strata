@@ -32,9 +32,10 @@ func DefaultStage(sel Selection) string {
 		return StageCommit
 	case SelectAll:
 		return StageCI
-	default:
-		return StageStop
+	case SelectChanged, SelectPaths:
+		// Both run at the stop stage.
 	}
+	return StageStop
 }
 
 // git runs git in root and returns NUL-separated paths.
@@ -68,8 +69,11 @@ func Files(ctx context.Context, root string, sel Selection, explicit []string) (
 		paths, err = git(ctx, root, "diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR")
 	case SelectAll:
 		paths, err = git(ctx, root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
-	default:
+	case SelectChanged:
 		paths, err = changed(ctx, root)
+	default:
+		// Fail closed: an unknown selection must not pass by checking nothing.
+		err = fmt.Errorf("unknown selection %d", sel)
 	}
 	if err != nil {
 		return nil, fail.Wrap(fail.Runtime, "run inside a git repository, or pass explicit paths", err)

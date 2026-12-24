@@ -50,7 +50,8 @@ func buildTable(items []*item) *table {
 			t.scripts[it.id] = append(t.scripts[it.id], it)
 		case corpus.Playbook:
 			t.playbooks[it.id] = it
-		default:
+		case corpus.Inbox, corpus.Project:
+			// Not in any id space.
 		}
 	}
 	t.indexAliases()
@@ -78,8 +79,8 @@ func (t *table) duplicates(it *item) []finding.Finding {
 		others = t.knowledge[it.id]
 	case corpus.Script:
 		others = t.scripts[it.id]
-	default:
-		return nil
+	case corpus.Inbox, corpus.Playbook, corpus.Project:
+		// No duplicate-id rule; others stays empty.
 	}
 	if len(others) < 2 {
 		return nil
@@ -170,8 +171,8 @@ func (t *table) refs(it *item) []finding.Finding {
 		refs = []ref{{"shards", it.meta.Strings("shards"), t.knowledge}, {"replaced_by", nonEmpty(it.meta.String("replaced_by")), t.scripts}}
 	case corpus.Playbook:
 		refs = []ref{{"shards", it.meta.Strings("shards"), t.knowledge}, {"scripts", it.meta.Strings("scripts"), t.scripts}}
-	default:
-		return nil
+	case corpus.Hub, corpus.Inbox, corpus.Question, corpus.Project:
+		// No frontmatter references to check; refs stays empty.
 	}
 	var out []finding.Finding
 	for _, r := range refs {
