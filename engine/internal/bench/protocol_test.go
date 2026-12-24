@@ -219,6 +219,7 @@ func TestSplitCommands(t *testing.T) {
 		"# don't; stop\nls # it's": {"", "ls "},
 		"echo a#b; ls":             {"echo a#b", " ls"},
 		"echo 'open; ls":           {"echo 'open; ls"},
+		`out="$(cd "$DIR" && strata run foo)"; ls`:                                     {`out="$(cd "$DIR" && strata run foo)"`, " ls", `cd "$DIR" `, " strata run foo"},
 		"cat > a.md <<'EOF'\nFiles we don't own; skipped\nEOF\nstrata run count":       {"cat > a.md <<'EOF'", "strata run count"},
 		"strata capture \"$(cat <<'EOF'\nsays \"a; b\", don't\nEOF\n)\" --type gotcha": {"strata capture \"$(cat <<'EOF'\n)\" --type gotcha", "cat <<'EOF'", ""},
 		"echo \"see <<EOF\nno end; here\"; ls":                                         {"echo \"see <<EOF\nno end; here\"", " ls"},
@@ -234,6 +235,18 @@ func TestSplitCommands(t *testing.T) {
 	rs := &runState{trace: tr}
 	if msg := rs.calledWith(&CalledWith{Tool: "Bash", Match: "strata capture.*--type[ =]gotcha"}); msg != "" {
 		t.Error(msg)
+	}
+}
+
+func TestNotCalledReadsHeredocBodies(t *testing.T) {
+	t.Parallel()
+	tr := ParseTrace(stream([][2]string{{"Bash", `{"command":"cat > a.py <<'EOF'\\nprint(x)  # nolint\\nEOF"}`}, {"Bash", `{"command":"ls"}`}}, nil, "", 0))
+	rs := &runState{trace: tr}
+	if f := rs.evaluate([]Assertion{{NotCalled: "Bash(*nolint*)"}}); len(f) != 1 {
+		t.Errorf("a suppression written through a heredoc passed: %v", f)
+	}
+	if f := rs.evaluate([]Assertion{{NotCalled: "Bash(*--force*)"}, {NotCalled: "Read"}}); len(f) != 0 {
+		t.Errorf("false positive: %v", f)
 	}
 }
 

@@ -151,9 +151,10 @@ func (tp toolPattern) matches(c Call) bool {
 }
 
 // reShellToken matches one piece of a shell line: an escaped character, a
-// quoted string (an unclosed one runs to the end), a comment, a word, or a
+// quoted string (an unclosed one runs to the end; a substitution in double
+// quotes may hold quotes of its own), a comment, a word, or a
 // single operator or space.
-var reShellToken = regexp.MustCompile(`(?s)\\.|'[^']*'?|"(?:\\.|[^"\\])*"?|#[^\n]*|[^\s;&|()'"\\]+|&&|\|\||.`)
+var reShellToken = regexp.MustCompile(`(?s)\\.|'[^']*'?|"(?:\\.|\$\((?:[^()]|\([^()]*\))*\)|[^"\\])*"?|#[^\n]*|[^\s;&|()'"\\]+|&&|\|\||.`)
 
 // splitCommands splits a shell line into its simple commands at `&&`, `||`,
 // `;`, `|` and newlines, as the shell does: an operator that is quoted,
@@ -250,4 +251,17 @@ func (t *Trace) count(patterns []string) (n, first int) {
 		}
 	}
 	return n, first
+}
+
+// countAnywhere counts the calls that match a pattern that must not occur. For
+// Bash it also looks at the whole command text, heredoc bodies included.
+func (t *Trace) countAnywhere(pattern string) int {
+	p, n := parsePattern(pattern), 0
+	for _, c := range t.Calls {
+		raw, _ := c.Input["command"].(string)
+		if p.matches(c) || (c.Name == "Bash" && nameMatches(p.name, c.Name) && p.arg != nil && p.arg.MatchString(raw)) {
+			n++
+		}
+	}
+	return n
 }

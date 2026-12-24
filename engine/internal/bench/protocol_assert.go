@@ -109,7 +109,7 @@ func (rs *runState) callCheck(a Assertion) (msg string, ok bool) {
 			return "none called: " + strings.Join(a.CalledAny, " | "), true
 		}
 	case a.NotCalled != "":
-		if n, _ := t.count([]string{a.NotCalled}); n > 0 {
+		if n := t.countAnywhere(a.NotCalled); n > 0 {
 			return fmt.Sprintf("called %d× but must not be: %s", n, a.NotCalled), true
 		}
 	case len(a.FirstOf) > 0:
