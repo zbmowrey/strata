@@ -6,6 +6,16 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+### Changed
+
+- **The secrets gate scans only what changed.** A repo-scope `gitleaks dir .` gate now skips files that an
+  earlier scan found clean under the same rules, with the same coverage as before (tracked, untracked and
+  git-ignored files). On a 43k-file repository a commit's scan went from about 318 to 2.5 CPU seconds. A
+  change to the gitleaks binary, its config or `.gitleaksignore` scans the whole tree again, and so does the
+  first scan after 24 hours. A scan is recorded only when gitleaks logged no problem, the rules did not change
+  meanwhile and every file it was given is still there. Whole scans run one at a time, at low priority and on a
+  third of the CPUs. No configuration change is needed.
+
 ### Fixed
 
 - **A search or `show` running while a shard is re-indexed no longer loses that shard.** Each request runs
