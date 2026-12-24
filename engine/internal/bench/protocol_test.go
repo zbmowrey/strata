@@ -219,6 +219,10 @@ func TestSplitCommands(t *testing.T) {
 		"# don't; stop\nls # it's": {"", "ls "},
 		"echo a#b; ls":             {"echo a#b", " ls"},
 		"echo 'open; ls":           {"echo 'open; ls"},
+		"cat > a.md <<'EOF'\nFiles we don't own; skipped\nEOF\nstrata run count":       {"cat > a.md <<'EOF'", "strata run count"},
+		"strata capture \"$(cat <<'EOF'\nsays \"a; b\", don't\nEOF\n)\" --type gotcha": {"strata capture \"$(cat <<'EOF'\n)\" --type gotcha", "cat <<'EOF'", ""},
+		"echo \"see <<EOF\nno end; here\"; ls":                                         {"echo \"see <<EOF\nno end; here\"", " ls"},
+		`out="$(cd /x && strata run foo)"; ls`:                                         {`out="$(cd /x && strata run foo)"`, " ls", "cd /x ", " strata run foo"},
 	} {
 		if got := splitCommands(line); !slices.Equal(got, want) {
 			t.Errorf("%q: %q, want %q", line, got, want)

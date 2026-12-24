@@ -44,8 +44,9 @@ stages = ["commit", "ci"]
 scope = "repo"
 module = "pyproject.toml"
 # uv resolves, pip-audit only looks the pins up: `pip-audit .` builds a venv, and
-# that venv's python aborts with some uv-managed interpreters.
-cmd = ["sh", "-c", 'r=$(if [ -f uv.lock ]; then uv export --quiet --frozen --no-emit-local --format requirements-txt; else uv pip compile --quiet pyproject.toml; fi) && printf "%s\n" "$r" | uvx pip-audit -r /dev/stdin --no-deps --disable-pip']
+# that venv's python aborts with some uv-managed interpreters. A stale lock
+# fails; a git or URL dependency has no pin to look up and is listed as skipped.
+cmd = ["sh", "-c", 'r=$(if [ -f uv.lock ]; then uv export --quiet --locked --all-packages --no-emit-local --no-hashes --format requirements-txt; else uv pip compile --quiet pyproject.toml; fi) && printf "%s\n" "$r" | uvx pip-audit -r /dev/stdin --no-deps --disable-pip']
 parser = "exitcode"
 timeout = "300s"
 

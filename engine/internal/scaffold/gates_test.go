@@ -163,6 +163,11 @@ func TestPyAuditUsesResolvedPins(t *testing.T) {
 		out, err := cmd.Output()
 		return string(out), err
 	}
+	for _, flag := range []string{"--locked", "--no-hashes", "--all-packages"} { // stale lock fails; git dependencies pass; workspace members count
+		if !strings.Contains(g.Cmd[2], flag) {
+			t.Errorf("py-audit lacks %s: %v", flag, g.Cmd)
+		}
+	}
 	const flags = "pip-audit -r /dev/stdin --no-deps --disable-pip\n"
 	if out, err := audit("uv.lock"); err != nil || out != flags+"export==1.0\n" {
 		t.Errorf("with a lockfile: %q %v", out, err)

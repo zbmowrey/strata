@@ -157,10 +157,12 @@ var reShellToken = regexp.MustCompile(`(?s)\\.|'[^']*'?|"(?:\\.|[^"\\])*"?|#[^\n
 
 // splitCommands splits a shell line into its simple commands at `&&`, `||`,
 // `;`, `|` and newlines, as the shell does: an operator that is quoted,
-// escaped or in a comment does not split.
+// escaped, in a comment or in a heredoc body does not split. The commands of a
+// substitution in double quotes follow the command that holds it.
 func splitCommands(line string) []string {
-	var out []string
+	var out, inner []string
 	var b strings.Builder
+	line = dropHeredocs(line)
 	for _, tok := range reShellToken.FindAllString(line, -1) {
 		switch {
 		case tok == "&&" || tok == "||" || tok == ";" || tok == "|" || tok == "\n":
@@ -168,9 +170,32 @@ func splitCommands(line string) []string {
 			b.Reset()
 		case tok[0] != '#':
 			b.WriteString(tok)
+			if _, sub, ok := strings.Cut(tok, "$("); ok && tok[0] == '"' {
+				if end := strings.LastIndexByte(sub, ')'); end >= 0 {
+					inner = append(inner, splitCommands(sub[:end])...)
+				}
+			}
 		}
 	}
-	return append(out, b.String())
+	return append(append(out, b.String()), inner...)
+}
+
+var reHeredoc = regexp.MustCompile(`<<-?[ \t]*['"]?([A-Za-z_]\w*)['"]?[^\n]*\n`)
+
+// dropHeredocs removes heredoc bodies with their closing line: they are data,
+// and a quote in one would hide the commands after it. A `<<` with no closing
+// line is kept as it is.
+func dropHeredocs(line string) string {
+	var b strings.Builder
+	for m := reHeredoc.FindStringSubmatchIndex(line); m != nil; m = reHeredoc.FindStringSubmatchIndex(line) {
+		end := regexp.MustCompile(`(?m)^\t*` + line[m[2]:m[3]] + `$\n?`).FindStringIndex(line[m[1]:])
+		b.WriteString(line[:m[1]])
+		line = line[m[1]:]
+		if end != nil {
+			line = line[end[1]:]
+		}
+	}
+	return b.String() + line
 }
 
 // callArgs returns the strings a pattern's argument glob is matched

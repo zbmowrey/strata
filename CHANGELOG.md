@@ -26,7 +26,8 @@ Claude Code plugin are versioned together.
 - **Protocol evals read quoted commands whole.** A `;`, `|`, `&&` or newline inside a quoted note no longer
   splits the command, so a correct `strata capture "a; b" --type gotcha` counts.
 - **The python profile's `py-audit` gate no longer crashes with some uv-managed Pythons.** uv resolves the pins
-  and pip-audit only looks them up; no virtual environment is built. Existing instances keep their `gates.toml`:
+  and pip-audit only looks them up; no virtual environment is built. Dev groups and workspace members are
+  audited too, a stale `uv.lock` fails, and git dependencies are listed as skipped. Existing instances keep their `gates.toml`:
   copy the new `cmd` from `strata init` output to get the fix.
 
 ## [0.1.44] - 2026-12-16
