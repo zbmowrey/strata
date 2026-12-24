@@ -446,6 +446,9 @@ func goTestFinding(pkg, test string, lines []string, g *Gate) finding.Finding {
 			break
 		}
 	}
+	if f.Line == 0 {
+		f.FixHint = "run `go test " + pkg + "` to see the failure"
+	}
 	return f
 }
 
@@ -492,6 +495,9 @@ func parseLines(o Output, g *Gate) ([]finding.Finding, error) {
 		if f.Message == "" && g != nil {
 			f.Message = g.Desc
 		}
+		if g != nil && g.Mode == ModeFix {
+			f.FixHint = "run `strata check --fix`"
+		}
 		out = append(out, f)
 	}
 	return out, nil
@@ -513,7 +519,7 @@ func parseExitcode(o Output, g *Gate) ([]finding.Finding, error) {
 	}
 	f := finding.Finding{Rule: "exit", Severity: severity("", defSev(g)), Message: msg}
 	if g != nil {
-		f.FixHint = "fix what the command reports (`strata gates explain " + g.ID + "` shows the command)"
+		f.FixHint = "fix what the command reports (`strata gates explain " + g.ID + "` describes the gate)"
 	}
 	return []finding.Finding{f}, nil
 }

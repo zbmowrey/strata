@@ -21,7 +21,7 @@ import (
 )
 
 // GardenEnv marks a session started by the gardener (`strata garden`); such
-// sessions may not write the private tier (docs/spec/07-gardener.md §6).
+// sessions may not write the private tier (docs/spec/07-gardener.md §2).
 const GardenEnv = "STRATA_GARDEN"
 
 // generatedMarker identifies fully generated files by their first line.
@@ -35,7 +35,7 @@ var managedBlocks = []struct {
 }{
 	{scaffold.ClaudeMarkers, "strata upgrade"},
 	{scaffold.LocalMarkers, "strata init"},
-	{projects.GitignoreMarkers, "strata project sync"},
+	{projects.GitignoreMarkers, "strata gitignore sync"},
 	{knowledge.HubMarkers, "strata hubs"},
 }
 
@@ -71,7 +71,7 @@ func (h *handler) preEdit() (outcome, error) {
 func (h *handler) guard(abs, rel string) string {
 	private := h.inst.Config.Paths.Knowledge + "/_private/"
 	if h.gardener() && strings.HasPrefix(rel+"/", private) {
-		return "strata: gardener sessions may not write " + private + " (docs/spec/07-gardener.md §6); leave that file unchanged and report what it needs to the owner"
+		return "strata: gardener sessions may not write " + private + " (docs/spec/07-gardener.md §2); leave that file unchanged and report what it needs to the owner"
 	}
 	cur, err := os.ReadFile(abs) //nolint:gosec // G304: the path Claude is about to edit, inside the instance
 	if err != nil {

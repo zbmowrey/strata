@@ -8,9 +8,11 @@ Claude Code plugin are versioned together.
 
 ### Changed
 
-- **Blocking messages name the way out.** The findings that gave none now carry a hint (a gate tool that failed,
-  an `exit` gate, an unreadable file), and four edit-guard messages say what to do (gardener writes to the private
-  tier, generated catalogs, managed blocks, hubs, which now name `strata hubs`). What blocks is unchanged.
+- **Blocking messages name the way out.** Findings that gave none now carry a hint (a gate tool that failed,
+  an `exit` gate, a fix-mode gate run without `--fix`, a Go package that failed to build, a bad baseline or
+  unreadable file), and the edit-guard messages say what to do (gardener writes to the private
+  tier, generated catalogs, managed blocks, hubs, which now name `strata hubs`, and the projects `.gitignore` block,
+  which named a command that does not exist and now names `strata gitignore sync`). What blocks is unchanged.
 
 - **The secrets gate scans only what changed.** A repo-scope `gitleaks dir .` gate now skips files that an
   earlier scan found clean under the same rules, with the same coverage as before (tracked, untracked and
