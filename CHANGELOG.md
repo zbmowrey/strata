@@ -16,6 +16,11 @@ Claude Code plugin are versioned together.
   meanwhile and every file it was given is still there. Whole scans run one at a time, at low priority and on a
   third of the CPUs. No configuration change is needed.
 - **A remote-only `destructive` script no longer has to invent `writes`:** lint accepts `side_effect: destructive` with an empty `writes` list when `network` hosts are declared (`script/writes` still fires when both are empty). `strata run` still refuses it without `--yes`.
+- **Lexical and embedding results now count equally in search.** The embedding list used to get weight 5 when no
+  document matched every query word, so one long page that lists everything, such as a generated hub, could change the
+  ranking of every other note. On know's 428 judged questions nDCG@10 rises from 0.555 to 0.576; on 190 sealed ones from
+  0.524 to 0.600, with 132 fewer tokens read per question. `--explain` still prints `gate=strict|relaxed`; it changes
+  no rank.
 
 ### Fixed
 

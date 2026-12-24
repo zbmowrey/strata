@@ -422,7 +422,7 @@ func rankText(r int) string {
 	return strconv.Itoa(r)
 }
 
-// denseExplain describes the G5 gate decision.
+// denseExplain describes how the lexical list matched and the fusion weights.
 func denseExplain(d *search.Dense) string {
 	why := "a lexical hit matched every query term"
 	if d.Gate == search.GateRelaxed {
@@ -432,7 +432,7 @@ func denseExplain(d *search.Dense) string {
 		d.Gate, why, d.K, d.LexWeight, d.DenseWeight, d.Lexical, d.Candidates, d.Model, d.EmbedMS)
 }
 
-// explainHeader is --explain's preamble: the dense gate decision and the
+// explainHeader is --explain's preamble: how the lexical list matched and the
 // active search scopes.
 func (a *app) explainHeader(res *search.Result) error {
 	if res.Dense != nil {

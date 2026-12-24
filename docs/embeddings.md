@@ -121,7 +121,7 @@ upgrade) drops them. `remove` refuses a directory that holds anything other than
 - **Similarity:** exact cosine over every stored vector that passes the search's filters
   (kind, tag, type, status, path, private, archived…). The top 50 are fused.
 
-`strata search --explain` prints the gate decision and each hit's lexical rank, dense rank,
+`strata search --explain` prints whether a lexical hit matched every query word and each hit's lexical rank, dense rank,
 cosine and fused score. `--format json` adds a `dense` object.
 
 ## CPU, memory and latency
@@ -167,6 +167,9 @@ or vectors all of this falls back to the lexical rules without a message.
 
 - English-centred model. Accent stripping and CJK splitting follow BERT's tokenizer, but
   quality outside English is unmeasured.
-- Fusion rule G5 was validated on one corpus of 72 shards (know R-11). The default became
+- The table above was measured with rule G5, which gave the dense list weight 5 when no lexical hit matched
+  every query term. The weights are now equal (spec 03 §4 step 7): better on know's 428 judged questions, but
+  the first no-overlap set loses a little (nDCG@10 0.146 to 0.122, 64 questions).
+- Fusion was first validated on one corpus of 72 shards (know R-11). The default became
   `"auto"` in 0.1.16, and installing the model is the opt-in. Re-validate on larger corpora.
 - No quantized (int8) weights yet. That could shrink the download to about 35 MB.
