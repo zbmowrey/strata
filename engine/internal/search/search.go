@@ -136,6 +136,9 @@ type Searcher struct {
 	// gateMinDF overrides relaxGateMinDF when > 0 (tests on small fixtures).
 	gateMinDF int
 	tx        *sql.Tx // the read transaction of this request (snapshot)
+	// beforeRead, when set, runs before each read of the index (tests: commit
+	// a refresh at a chosen point of a request).
+	beforeRead func()
 }
 
 // New returns a Searcher over ix.
@@ -147,6 +150,9 @@ func New(ix *index.Index) *Searcher {
 // db returns the request's snapshot, else the index connection (looked up per
 // call: a rebuild replaces it).
 func (s *Searcher) db() graph.Querier {
+	if s.beforeRead != nil {
+		s.beforeRead()
+	}
 	if s.tx != nil {
 		return s.tx
 	}
