@@ -110,6 +110,8 @@ upgrade) drops them. `remove` refuses a directory that holds anything other than
 
 - **Documents:** knowledge shards and inbox items. Scripts, playbooks, hubs, questions and
   project records stay lexical-only. These are the documents the R-11 measurements covered.
+  Vectors for project records were measured and rejected (know L-190: gate suite nDCG@10
+  −0.045); a query that names a project lifts its records instead ([spec 03 §4 step 7](spec/03-search.md)).
 - **Document text:** title, summary and aliases, then the body, truncated at 256 tokens (the
   model allows 512). Long shards are represented by their beginning. know measured 256 against
   512 tokens: no significant recall change on no-overlap queries (−0.014, p = 0.78) for half

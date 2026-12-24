@@ -72,10 +72,11 @@ func (x *extractor) extract(f corpus.File, raw []byte) []Record {
 		return []Record{x.script(f, raw)}
 	case corpus.Project:
 		return x.project(f, raw)
-	default:
-		d, _ := doc.Parse(f.Rel, raw)
-		return []Record{x.markdown(f, d)}
+	case corpus.Shard, corpus.Hub, corpus.Inbox, corpus.Question, corpus.Playbook:
+		// Single markdown documents, parsed below.
 	}
+	d, _ := doc.Parse(f.Rel, raw)
+	return []Record{x.markdown(f, d)}
 }
 
 func (x *extractor) base(f corpus.File, d *doc.Doc) Record {
@@ -122,7 +123,8 @@ func (x *extractor) markdown(f corpus.File, d *doc.Doc) Record {
 		r.Status = firstNonEmpty(r.Status, "active")
 		r.Links = append(r.Links, refLinks(d.Meta, corpus.ShardRefKey, LinkShardRef)...)
 		r.Links = append(r.Links, refLinks(d.Meta, "scripts", "scripts")...)
-	default:
+	case corpus.Script, corpus.Project:
+		// extract handles these without markdown.
 	}
 	if r.Title == "" {
 		r.Title = r.ID
