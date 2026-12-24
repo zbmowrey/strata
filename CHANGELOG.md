@@ -15,6 +15,7 @@ Claude Code plugin are versioned together.
   first scan after 24 hours. A scan is recorded only when gitleaks logged no problem, the rules did not change
   meanwhile and every file it was given is still there. Whole scans run one at a time, at low priority and on a
   third of the CPUs. No configuration change is needed.
+- **A remote-only `destructive` script no longer has to invent `writes`:** lint accepts `side_effect: destructive` with an empty `writes` list when `network` hosts are declared (`script/writes` still fires when both are empty). `strata run` still refuses it without `--yes`.
 
 ### Fixed
 
