@@ -246,7 +246,7 @@ func (r *Runner) execute(ctx context.Context, g *Gate, req Request, files []stri
 			return StatusCached, c
 		}
 	}
-	status, fs := r.invoke(ctx, g, argv)
+	status, fs := r.runTool(ctx, g, argv)
 	if fixing && status == StatusPass {
 		status = StatusFixed
 	}
@@ -256,8 +256,16 @@ func (r *Runner) execute(ctx context.Context, g *Gate, req Request, files []stri
 	return status, fs
 }
 
+// child says how to start a gate's tool. The zero value is the gate's own
+// workdir, strata's environment and normal priority.
+type child struct {
+	dir      string        // absolute working directory
+	throttle bool          // low priority and a bounded number of threads
+	stderr   *bytes.Buffer // when set, also receives the tool's stderr
+}
+
 // invoke runs the tool and parses its output.
-func (r *Runner) invoke(ctx context.Context, g *Gate, argv []string) (string, []finding.Finding) {
+func (r *Runner) invoke(ctx context.Context, g *Gate, argv []string, how child) (string, []finding.Finding) {
 	if _, err := exec.LookPath(argv[0]); err != nil {
 		return StatusMissing, []finding.Finding{{
 			Rule: ruleToolMissing, Severity: finding.Warning,
@@ -267,12 +275,24 @@ func (r *Runner) invoke(ctx context.Context, g *Gate, argv []string) (string, []
 	timeout, _ := config.ParseDuration(g.Timeout)
 	cctx, cancel := context.WithTimeout(ctx, timeout.D())
 	defer cancel()
+	if how.throttle {
+		argv = lowPriority(argv)
+	}
 	cmd := exec.CommandContext(cctx, argv[0], argv[1:]...) //nolint:gosec // G204: argv comes from the instance's own gates.toml
 	cmd.Dir = filepath.Join(r.Inst.Root, filepath.FromSlash(g.Workdir))
+	if how.dir != "" {
+		cmd.Dir = how.dir
+	}
+	if how.throttle {
+		cmd.Env = boundedThreads(os.Environ())
+	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	cmd.WaitDelay = time.Second
 	err := cmd.Run()
+	if how.stderr != nil {
+		how.stderr.Write(stderr.Bytes())
+	}
 	if cctx.Err() != nil && errors.Is(cctx.Err(), context.DeadlineExceeded) {
 		return StatusTimeout, []finding.Finding{{Rule: ruleTimeout, Severity: finding.Warning, Message: "gate timed out after " + g.Timeout}}
 	}

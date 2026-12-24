@@ -78,6 +78,23 @@ func TestRunPerfAndBaseline(t *testing.T) {
 	}
 }
 
+// A corpus of LargeCorpus documents or more has its own budgets and rebuild
+// operation.
+func TestLargeCorpusBudgets(t *testing.T) {
+	t.Parallel()
+	for files, want := range map[int]string{LargeCorpus - 1: "rebuild-10k", LargeCorpus: "rebuild-100k"} {
+		op := rebuildOp(files)
+		if op != want || budgetsFor(files)[op] <= 0 {
+			t.Errorf("%d files: op %s, budget %v", files, op, budgetsFor(files)[op])
+		}
+	}
+	for _, name := range []string{"search", "freshness", "refresh-10-changed", "show-10"} {
+		if budgetsFor(LargeCorpus)[name] <= 0 {
+			t.Errorf("no 100k budget for %s", name)
+		}
+	}
+}
+
 func TestLoadBaseline(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
