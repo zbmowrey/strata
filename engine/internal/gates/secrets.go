@@ -57,6 +57,11 @@ const (
 	// otherwise look unchanged.
 	settleTime = 2 * time.Second
 	lockPoll   = 50 * time.Millisecond
+	// maxTurn is about the longest one run holds a repository's lock, in gate
+	// timeouts: an incremental scan that cannot be trusted, the wait for the
+	// user's lock and the whole scan. With a wait of one timeout, every queued
+	// run gave up when the first did, and each scanned the whole tree.
+	maxTurn = 3
 	// wholeScanEvery bounds how long a miss that left no trace can last.
 	wholeScanEvery = 24 * time.Hour
 )
@@ -76,7 +81,7 @@ func (r *Runner) runTool(ctx context.Context, g *Gate, argv []string) (string, [
 	}
 	// Runs in one repository take turns: the next one finds this one's
 	// results and scans only what changed since.
-	lock := waitLock(ctx, r.Inst.Path(filepath.FromSlash(CacheDir), "gitleaks.lock"), g.timeout())
+	lock := waitLock(ctx, r.Inst.Path(filepath.FromSlash(CacheDir), "gitleaks.lock"), maxTurn*g.timeout())
 	defer func() { _ = lock.Unlock() }()
 	if lock == nil {
 		return r.wholeScan(ctx, g, argv, nil)
@@ -92,11 +97,21 @@ func isTreeScan(g *Gate, argv []string) bool {
 // per user; a run that has waited for the gate's timeout goes ahead anyway,
 // because a scan is never skipped. stderr, when set, receives gitleaks' log.
 func (r *Runner) wholeScan(ctx context.Context, g *Gate, argv []string, stderr *bytes.Buffer) (string, []finding.Finding) {
-	if dir, err := os.UserCacheDir(); err == nil {
-		lock := waitLock(ctx, filepath.Join(dir, "strata", "gitleaks.lock"), g.timeout())
+	if path := cmp.Or(r.scanLock, userScanLock()); path != "" {
+		lock := waitLock(ctx, path, g.timeout())
 		defer func() { _ = lock.Unlock() }()
 	}
 	return r.invoke(ctx, g, argv, child{throttle: true, stderr: stderr})
+}
+
+// userScanLock is the lock whole scans share across the user's repositories,
+// or "" when there is no user cache directory.
+func userScanLock() string {
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(dir, "strata", "gitleaks.lock")
 }
 
 // waitLock takes the lock at path, or returns nil (which is safe to unlock)

@@ -8,13 +8,61 @@ Claude Code plugin are versioned together.
 
 ### Changed
 
+- **Blocking messages name the way out.** Findings that gave none now carry a hint (a gate tool that failed,
+  an `exit` gate, a fix-mode gate run without `--fix`, a Go package that failed to build, a bad baseline or
+  unreadable file), and the edit-guard messages say what to do (gardener writes to the private
+  tier, generated catalogs, managed blocks, hubs, which now name `strata hubs`, and the projects `.gitignore` block,
+  which named a command that does not exist and now names `strata gitignore sync`). What blocks is unchanged.
 - **The secrets gate scans only what changed.** A repo-scope `gitleaks dir .` gate now skips files that an
   earlier scan found clean under the same rules, with the same coverage as before (tracked, untracked and
   git-ignored files). On a 43k-file repository a commit's scan went from about 318 to 2.5 CPU seconds. A
   change to the gitleaks binary, its config or `.gitleaksignore` scans the whole tree again, and so does the
   first scan after 24 hours. A scan is recorded only when gitleaks logged no problem, the rules did not change
   meanwhile and every file it was given is still there. Whole scans run one at a time, at low priority and on a
-  third of the CPUs. No configuration change is needed.
+  third of the CPUs; runs queued in one repository wait for the first and reuse its result. No configuration
+  change is needed.
+- **A remote-only `destructive` script no longer has to invent `writes`:** lint accepts `side_effect: destructive` with an empty `writes` list when `network` hosts are declared (`script/writes` still fires when both are empty). `strata run` still refuses it without `--yes`.
+- **Lexical and embedding results now count equally in search.** The embedding list used to get weight 5 when no
+  document matched every query word, so one long page that lists everything, such as a generated hub, could change the
+  ranking of every other note. On know's 428 judged questions nDCG@10 rises from 0.555 to 0.576; on 190 sealed ones from
+  0.524 to 0.600, with 132 fewer tokens read per question. `--explain` still prints `gate=strict|relaxed`; it changes
+  no rank.
+
+### Fixed
+
+- **A search or `show` running while a shard is re-indexed no longer loses that shard.** Each request runs
+  several SQL statements joined by rowid, and re-indexing a file gives its documents new rowids, so a refresh
+  committed between two statements dropped the edited document from the results without a warning. Every
+  request now reads one snapshot of the index (one read transaction).
+- **A damaged page in the index's file table is repaired.** Damage there fails the freshness check rather than
+  the query, so the existing repair never ran and every later search used the slower full scan with a
+  different ranking. Opening the index now rebuilds it, with the usual "index was corrupt" warning.
+- **The garden plans `resolve-conflict` for notes that state one thing with a different value in
+  different words** ("Ledger remembers idempotency ids for 36 hours", "Ledger idempotency window is
+  60 hours"). The detector asked for near-identical wording (at most one differing word), so on
+  know's L-189 corpus it planned none of the six such pairs; it now plans five, and the false
+  conflicts stay at one. Both notes must state a unit; no configuration key changed.
+- **Garden conflicts compare amounts, not spellings.** Time and size values are converted to one unit
+  first ("60 minutes" agrees with "1 hour", "2 GB" with "2048 MB" and "2000 MB"), "expire after 5
+  minutes" no longer counts as a negation, synonyms such as prod and production are one word, and
+  values of different attributes (connect and idle timeout, an interval and a run time) are not
+  compared. On 40 review pairs it plans 6 of 22 non-contradictions, was 10, and 10 of 18 contradictions,
+  was 9.
+- **A search that names a project finds its records.** With dense search on, project records (handoff, plan,
+  log entries) have no vectors and sank below every shard that does. When the query holds a project's slug, the
+  3 best lexical matches among its records now join the fusion as a list of their own. A slug of one word, or one
+  that is also the id of a shard or other document (usually an app), counts only beside the word "project". On know's 40 project questions the right record is in the top 5 for 36 (0 before), with no
+  significant change on its 428-question gate suite. `--explain` shows the named project rank.
+- **The engine's tests pass with `GOFLAGS=-trimpath`,** so its pre-commit hook no longer rejects every commit on
+  a machine that sets it.
+
+### Added
+
+- **Recovery tests, run by `just test` and CI** (know R-16 S-1, S-2, S-3, S-5): searches during edits, a refresh
+  killed with SIGKILL before its commit, every page of the index damaged in turn, and a disk that fills up
+  during a refresh.
+- **Performance budgets at 100k shards.** `strata bench perf --corpus DIR` applies them to a corpus of 50,000
+  files or more, without the 10k baseline (docs/spec/01-architecture.md §7).
 
 ### Added
 

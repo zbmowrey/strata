@@ -11,7 +11,7 @@ import (
 // Script vocabularies (docs/spec/04-scriptorium.md §3–§5).
 var (
 	Runtimes      = []string{"go", "python", "rust", "typescript", "bash"}
-	SideEffects   = []string{"read-only", "writes-local", SideNetwork, "destructive"}
+	SideEffects   = []string{"read-only", "writes-local", SideNetwork, sideDestructive}
 	ScriptStatus  = []string{"draft", "active", "deprecated"}
 	ScriptOwners  = []string{"gardener", "user"}
 	BuildModes    = []string{"auto", "pinned"} // "pinned": run and build never compile the script; only `scripts install` replaces its binary
@@ -19,6 +19,8 @@ var (
 	scriptKnown   = set(ScriptKeys...)
 	minJustifyLen = 40
 )
+
+const sideDestructive = "destructive"
 
 // Script manifest rules.
 const (
@@ -78,8 +80,12 @@ func manifestPolicy(c *checker, rt, side, status, defaultRuntime string) {
 	if rt != "" && rt != defaultRuntime && len([]rune(c.str("runtime_justification"))) < minJustifyLen {
 		c.at(finding.Error, RuleJustify, "runtime", fmt.Sprintf("name the purpose %s serves here (≥ 40 chars): %s", RuntimeTitle(rt), RuntimePurpose(rt)), "runtime %q requires runtime_justification of at least %d chars", rt, minJustifyLen)
 	}
-	if side != "" && side != "read-only" && len(c.meta.Strings("writes")) == 0 && side != SideNetwork {
-		c.at(finding.Error, RuleWrites, "side_effect", "list the globs it may write in writes:", "side_effect %q requires writes globs", side)
+	if needsWrites(side, c.meta.Strings(SideNetwork)) && len(c.meta.Strings("writes")) == 0 {
+		hint := "list the globs it may write in writes:"
+		if side == sideDestructive {
+			hint = "list the globs it may write in writes:, or the remote hosts it changes in network:"
+		}
+		c.at(finding.Error, RuleWrites, "side_effect", hint, "side_effect %q requires writes globs", side)
 	}
 	if side == SideNetwork && len(c.meta.Strings(SideNetwork)) == 0 {
 		c.at(finding.Error, RuleNetwork, "side_effect", "list hosts in network:", "side_effect network requires network hosts")
@@ -87,6 +93,18 @@ func manifestPolicy(c *checker, rt, side, status, defaultRuntime string) {
 	if status == "deprecated" && c.str("replaced_by") == "" {
 		c.at(finding.Warning, RuleDeprecated, "status", "set replaced_by: <id>", "deprecated script has no replaced_by")
 	}
+}
+
+// needsWrites reports whether a side-effect class must declare writes globs. A
+// destructive script that declares network hosts may change only remote data.
+func needsWrites(side string, hosts []string) bool {
+	switch side {
+	case "", "read-only", SideNetwork:
+		return false
+	case sideDestructive:
+		return len(hosts) == 0
+	}
+	return true
 }
 
 // placeholders flags scaffold TODO values left in the manifest.

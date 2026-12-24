@@ -73,11 +73,13 @@ func Open(ctx context.Context, inst *config.Instance, opts Options) (*Index, Sta
 	if opts.NoRefresh {
 		return ix, Stats{Skipped: true}, nil
 	}
-	st, err := ix.Refresh(ctx, opts.StrictFresh)
+	var st Stats
+	healed, err := ix.Healed(ctx, func() (e error) { st, e = ix.Refresh(ctx, opts.StrictFresh); return e })
 	if err != nil {
 		_ = ix.Close()
 		return nil, st, err
 	}
+	st.Rebuilt = healed
 	return ix, st, nil
 }
 

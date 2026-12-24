@@ -92,8 +92,18 @@ type ShowResult struct {
 var ErrNoSection = errors.New("no such section")
 
 // Show resolves and loads documents in the order requested (deduplicated,
-// first occurrence wins), then the link neighborhood, within the budget.
+// first occurrence wins), then the link neighborhood, within the budget. It
+// reads one snapshot of the index.
 func (s *Searcher) Show(ctx context.Context, root string, req ShowRequest) (*ShowResult, error) {
+	snap, done, err := s.snapshot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	return snap.show(ctx, root, req)
+}
+
+func (s *Searcher) show(ctx context.Context, root string, req ShowRequest) (*ShowResult, error) {
 	res := &ShowResult{}
 	seen := map[string]bool{}
 	var printed []string

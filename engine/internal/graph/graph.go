@@ -12,13 +12,19 @@ import (
 	"strings"
 )
 
+// Querier reads an index: a database, or one read transaction on it.
+type Querier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
 // Graph queries the links/tags tables of an index.
 type Graph struct {
-	db *sql.DB
+	db Querier
 }
 
 // New returns a Graph over db (an open index database).
-func New(db *sql.DB) *Graph { return &Graph{db: db} }
+func New(db Querier) *Graph { return &Graph{db: db} }
 
 // Edge is a directed relation between two document ids.
 type Edge struct {

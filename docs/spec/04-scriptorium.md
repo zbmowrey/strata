@@ -56,7 +56,7 @@ inputs:  [{ name: --path, type: dir, default: ".", desc: "root to scan" }]
 outputs: [{ kind: stdout, format: "text|json", desc: "one finding per line / JSON array" }]
 exit_codes: { 0: no findings, 1: findings present, 2: usage or runtime error }
 side_effect: read-only       # read-only|writes-local|network|destructive
-writes: []                   # globs it may write (required unless read-only)
+writes: []                   # globs it may write (required for writes-local, and for destructive without network hosts)
 network: []                  # hosts it may contact (required if network)
 idempotent: true
 deterministic: true          # same inputs → same outputs (no time/random/network dependence)
@@ -81,6 +81,8 @@ Validated by `strata lint` against the compiled schema. The manifest is the sing
 | `writes-local` | Writes files inside the repo (declared `writes` globs) | auto-allowed | runs; post-run check that only declared globs changed (git status diff) — violation = error + telemetry |
 | `network` | Contacts declared hosts; may write locally | prompt (not allowlisted) | runs; prints hosts first |
 | `destructive` | Deletes/overwrites data, mutates external systems, irreversible | never allowlisted | requires `--yes`; prints a summary of what will happen first |
+
+A `destructive` script that changes only remote data lists those hosts in `network:` and may leave `writes` empty; with neither, lint fails (`script/writes`). The post-run write check covers `writes-local` only, so a destructive script's `writes` are declarations, not verified.
 
 A script's class is the **maximum** effect of any code path. Changing a script's class is a semantic change (→ new script or explicit user approval).
 

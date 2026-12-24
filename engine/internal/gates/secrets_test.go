@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/zbmowrey/strata/engine/internal/config"
+	"github.com/zbmowrey/strata/engine/internal/fsutil"
 	"github.com/zbmowrey/strata/engine/internal/scaffold"
 	"github.com/zbmowrey/strata/engine/internal/testutil"
 )
@@ -55,11 +56,15 @@ echo "$files" | while read -r f; do grep -lE "$word" "$f"; done 2>/dev/null |
   awk 'BEGIN{printf "["} {printf "%s{\"RuleID\":\"fake\",\"File\":\"%s\",\"StartLine\":1}", (NR>1?",":""), $0} END{print "]"}'`), log
 }
 
+// wholeLock stands in for the user's scan lock, which a real scan in another
+// repository may hold for minutes. It lies beside the instance.
+func wholeLock(inst *config.Instance) string { return inst.Root + ".whole.lock" }
+
 func secretsRunner(inst *config.Instance, bin string, extra ...string) *Runner {
 	g := Gate{ID: "secrets", Scope: ScopeRepo, Parser: ParserGitleaks, Timeout: "60s", RepoTarget: ".", Cmd: append([]string{bin, "dir", "{targets}", "--no-banner", "--redact", "--report-format", "json", "--report-path", "-", "--exit-code", "0"}, extra...)}
 	g.Stages = []string{StageCommit}
 	// An hour ahead, so that files the test just wrote count as settled.
-	return &Runner{Inst: inst, Cfg: &Config{Gates: []Gate{g}}, Now: func() time.Time { return time.Now().Add(time.Hour) }}
+	return &Runner{Inst: inst, Cfg: &Config{Gates: []Gate{g}}, scanLock: wholeLock(inst), Now: func() time.Time { return time.Now().Add(time.Hour) }}
 }
 
 // leaks runs the gate and returns the files it reports.
@@ -232,12 +237,32 @@ func TestSecretsScanWorktreeStartsFromMainCheckout(t *testing.T) {
 func TestSecretsScanConcurrentRuns(t *testing.T) {
 	t.Parallel()
 	inst, dir := secretsRepo(t, map[string]string{noteFile: "ok"})
+	concurrentRuns(t, inst, dir, "60s")
+}
+
+// They still do when a scan in another repository holds the user's lock for
+// longer than the gate's timeout: only the first run gives up waiting for it.
+func TestSecretsScanConcurrentRunsBehindAnotherRepository(t *testing.T) {
+	t.Parallel()
+	inst, dir := secretsRepo(t, map[string]string{noteFile: "ok"})
+	other, err := fsutil.TryLock(wholeLock(inst))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = other.Unlock() }()
+	concurrentRuns(t, inst, dir, "5s")
+}
+
+func concurrentRuns(t *testing.T, inst *config.Instance, dir, timeout string) {
+	t.Helper()
 	testutil.WriteFile(t, dir, "ignored.txt", leak)
 	bin, log := fakeGitleaks(t)
 	var wg sync.WaitGroup
 	got := make([][]string, 4)
 	for i := range got {
-		wg.Go(func() { got[i] = leaks(t, secretsRunner(inst, bin)) })
+		r := secretsRunner(inst, bin)
+		r.Cfg.Gates[0].Timeout = timeout
+		wg.Go(func() { got[i] = leaks(t, r) })
 	}
 	wg.Wait()
 	for _, g := range got {
