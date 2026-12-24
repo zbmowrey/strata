@@ -25,7 +25,9 @@ class Options:
 
 def parse(name: str, usage: str, argv: list[str]) -> Options:
     """Parse the common flags; raise UsageError on bad input."""
-    parser = argparse.ArgumentParser(prog=name, usage=usage, add_help=True, exit_on_error=False)
+    parser = argparse.ArgumentParser(
+        prog=name, usage=usage, add_help=True, exit_on_error=False
+    )
     parser.add_argument("--format", choices=["text", "json"], default="text")
     try:
         known, rest = parser.parse_known_args(argv)

@@ -112,7 +112,7 @@ Gates per runtime are defined in [06-gates.md](06-gates.md) §4.
 - Any logic used by two scripts lives in `scripts/lib/<runtime>/`. Lint (`dupl` for Go, a jscpd-style duplicate detector across runtimes) flags duplicated blocks ≥ 50 tokens between scripts.
 - `lib/go` starter packages created by `strata init --scripts`: `cli` (flag parsing conventions, `--format text|json`, exit-code helpers), `out` (stable JSON/text writers), `repo` (repo root discovery, path safety), `exec` (safe subprocess with timeouts, no shell), `fsx` (atomic writes).
 - `lib/rust` (crate `strata_lib`, standard library only) mirrors them too: `cli`, `out` (a `Value` type with sorted-key JSON), `repo`, `exec` (argv + timeout) and `fsx`.
-- `lib/py/strata_lib` mirrors the same conventions (modules `cli`, `out`, `repo`, `proc` — named to avoid shadowing the `exec` builtin — and `fsx`); `strata run` puts `scripts/lib/py` on `PYTHONPATH`.
+- `lib/py/strata_lib` mirrors the same conventions (modules `cli`, `out`, `repo`, `proc` — named to avoid shadowing the `exec` builtin — and `fsx`); `strata run` puts `scripts/lib/py` on `PYTHONPATH`. With the Python lib, Strata writes a root `pyrightconfig.json` whose `extraPaths` names it, unless the repository already configures pyright.
 - Conventions all scripts follow: `--help` is generated from the manifest `usage`; `--format json` for machine output; errors on stderr; exit codes per manifest; no interactive prompts unless `destructive`; no network unless declared; never read secrets from files in the repo.
 
 ## 7. Running and building

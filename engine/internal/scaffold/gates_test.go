@@ -180,6 +180,62 @@ func TestPyAuditUsesResolvedPins(t *testing.T) {
 	}
 }
 
+// Each script's tests run in their own process (all scripts are called main),
+// the rest of the repository in one more; any failure fails the gate.
+func TestPyTestRunsEachScriptAlone(t *testing.T) {
+	t.Parallel()
+	raw, err := scaffold.RenderGates([]string{"python"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := gates.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, ok := cfg.Get("py-test")
+	if !ok {
+		t.Fatal("no py-test gate")
+	}
+	bin := t.TempDir()
+	// The stub logs its arguments and exits with the code in rc-<script>, or rc-rest.
+	stub := "#!/bin/sh\nshift 3\necho \"$@\"\ncase \"$1\" in -o) f=${2##*/}; f=rc-${f%?} ;; *) f=rc-rest ;; esac\n[ ! -f \"$f\" ] || exit \"$(cat \"$f\")\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "uv"), []byte(stub), 0o700); err != nil { //nolint:gosec // G306: an executable test double
+		t.Fatal(err)
+	}
+	scripts := map[string]string{
+		"scripts/x/one/script.yaml": "", "scripts/x/one/test_main.py": "", "scripts/x/two/script.yaml": "", "scripts/x/two/test_main.py": "",
+		"scripts/x/gotool/script.yaml": "", "scripts/x/gotool/main_test.go": "",
+	}
+	const each, rest = "-o testpaths='scripts/x/one'\n-o testpaths='scripts/x/two'\n", "--ignore=scripts/x/one --ignore=scripts/x/two\n"
+	for name, c := range map[string]struct {
+		files, rc map[string]string
+		out       string
+		fails     bool
+	}{
+		"all pass":               {scripts, nil, each + rest, false},
+		"one script fails":       {scripts, map[string]string{"rc-one": "1"}, each + rest, true},
+		"the rest fails":         {scripts, map[string]string{"rc-rest": "1"}, each + rest, true},
+		"the rest has no tests":  {scripts, map[string]string{"rc-rest": "5"}, each + rest, false},
+		"one script is empty":    {scripts, map[string]string{"rc-one": "5"}, each + rest, false},
+		"no tests anywhere":      {scripts, map[string]string{"rc-one": "5", "rc-two": "5", "rc-rest": "5"}, each + rest, true},
+		"no scripts, no tests":   {nil, map[string]string{"rc-rest": "5"}, "\n", true},
+		"no scripts, tests pass": {nil, nil, "\n", false},
+	} {
+		dir := t.TempDir()
+		for _, files := range []map[string]string{c.files, c.rc} {
+			for f, content := range files {
+				testutil.WriteFile(t, dir, f, content)
+			}
+		}
+		cmd := exec.CommandContext(t.Context(), g.Cmd[0], g.Cmd[1:]...) //nolint:gosec // G204: the template's own command
+		cmd.Dir, cmd.Env = dir, append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+		out, err := cmd.Output()
+		if (err != nil) != c.fails || string(out) != c.out {
+			t.Errorf("%s: %q %v", name, out, err)
+		}
+	}
+}
+
 // The scaffolded exec helper must carry a justified suppression, or a new
 // instance's own SAST gate blocks the template on its first commit.
 func TestExecTemplateSuppressesSAST(t *testing.T) {

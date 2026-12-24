@@ -23,6 +23,10 @@ Claude Code plugin are versioned together.
 
 ### Fixed
 
+- **A new Python script passes its own gates.** `py-test` runs each script's tests in their own process, so a
+  second script's `test_main.py` no longer collides with the first; `strata new script` and `strata init` write a
+  `pyrightconfig.json` that finds `strata_lib` (only when the repository has no pyright configuration); the
+  scaffolded files are ruff-formatted. Existing instances: copy the new `py-test` `cmd` into `gates.toml`.
 - **Protocol evals read quoted commands whole.** A `;`, `|`, `&&` or newline inside a quoted note no longer
   splits the command, so a correct `strata capture "a; b" --type gotcha` counts.
 - **The python profile's `py-audit` gate no longer crashes with some uv-managed Pythons.** uv resolves the pins

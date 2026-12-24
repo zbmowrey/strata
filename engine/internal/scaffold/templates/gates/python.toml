@@ -52,11 +52,31 @@ timeout = "300s"
 
 [[gate]]
 id = "py-test"
-desc = "pytest with coverage"
+desc = "pytest, one process per Python script and one for everything else"
 applies_to = ["**/*.py"]
 exclude = ["**/.venv/**"]
 stages = ["stop", "commit", "ci"]
 scope = "repo"
-cmd = ["uv", "run", "pytest", "-q"]
+# Every script has its own `main` and `test_main`, which one pytest process
+# cannot hold twice. testpaths, not an argument, keeps the root's pytest
+# configuration. PYTHONPATH is what `strata run` sets. A run without tests
+# (exit 5) is fine as long as another run had some.
+cmd = ["sh", "-c", '''
+export PYTHONPATH="$PWD/scripts/lib/py${PYTHONPATH:+:$PYTHONPATH}"
+rc=0 ran=0
+t() {
+  uv run pytest -q "$@" && c=0 || c=$?
+  case $c in 0) ran=1 ;; 5) ;; *) rc=$c ;; esac
+}
+for m in scripts/*/*/script.yaml; do
+  d=${m%/script.yaml}
+  [ -n "$(find "$d" -name 'test_*.py' -o -name '*_test.py' 2>/dev/null)" ] || continue
+  t -o "testpaths='$d'"
+  set -- "$@" "--ignore=$d"
+done
+t "$@"
+[ $rc -ne 0 ] || [ $ran -eq 1 ] || rc=5
+exit $rc
+''']
 parser = "exitcode"
 timeout = "600s"
