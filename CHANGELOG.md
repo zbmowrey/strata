@@ -64,6 +64,24 @@ Claude Code plugin are versioned together.
 - **Performance budgets at 100k shards.** `strata bench perf --corpus DIR` applies them to a corpus of 50,000
   files or more, without the 10k baseline (docs/spec/01-architecture.md §7).
 
+### Added
+
+- **`strata bench protocol --claude <program>`** runs the evals with that Claude Code program instead of the
+  `claude` on PATH, for terminals whose wrapper delays each permission denial.
+
+### Fixed
+
+- **A new Python script passes its own gates.** `py-test` runs each script's tests in their own process, so a
+  second script's `test_main.py` no longer collides with the first; `strata new script` and `strata init` write a
+  `pyrightconfig.json` that finds `strata_lib` (only when the repository has no pyright configuration); the
+  scaffolded files are ruff-formatted. Existing instances: copy the new `py-test` `cmd` into `gates.toml`.
+- **Protocol evals read quoted commands whole.** A `;`, `|`, `&&` or newline inside a quoted note no longer
+  splits the command, so a correct `strata capture "a; b" --type gotcha` counts.
+- **The python profile's `py-audit` gate no longer crashes with some uv-managed Pythons.** uv resolves the pins
+  and pip-audit only looks them up; no virtual environment is built. Dev groups and workspace members are
+  audited too, a stale `uv.lock` fails, and git dependencies are listed as skipped. Existing instances keep their `gates.toml`:
+  copy the new `cmd` from `strata init` output to get the fix.
+
 ## [0.1.44] - 2026-12-16
 
 ### Changed
