@@ -1,6 +1,7 @@
 package search
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -28,7 +29,7 @@ func TestDenseNoOverlapQuery(t *testing.T) {
 	s := denseFixture(t)
 	lexical := query(t, New(s.ix), "undo previous", 5)
 	res := query(t, s, "undo previous", 5)
-	if res.Dense == nil || res.Dense.Gate != GateRelaxed || res.Dense.DenseWeight != 5 || res.Dense.K != 5 || res.Dense.Model != "fake" {
+	if res.Dense == nil || res.Dense.Gate != GateRelaxed || res.Dense.DenseWeight != 1 || res.Dense.K != 5 || res.Dense.Model != "fake" {
 		t.Fatalf("dense info: %+v", res.Dense)
 	}
 	got := ids(res.Hits)
@@ -83,8 +84,12 @@ func TestDenseDemotesSuperseded(t *testing.T) {
 	}
 	got := ids(res.Hits)
 	cur, old := slices.Index(got, "rollback-procedure"), slices.Index(got, "rollback-procedure-v0")
-	if cur < 0 || cur > 2 || (old >= 0 && old < 3) {
+	if cur < 0 || cur > 2 || old < cur {
 		t.Fatalf("superseded twin not demoted: current at %d, twin at %d (%v)", cur, old, got)
+	}
+	e := res.Hits[old].Explain
+	if want := 1/float64(rrfK+e.LexRank) + 0.3/float64(rrfK+e.DenseRank); math.Abs(e.Fused-want) > 1e-4 {
+		t.Fatalf("superseded twin: fused %.4f, want %.4f (dense term × status 0.3)", e.Fused, want)
 	}
 }
 
@@ -114,6 +119,45 @@ func TestDenseStrictGateAndExplain(t *testing.T) {
 	}
 	if !denseOnly {
 		t.Fatal("no dense-only hit fused in")
+	}
+}
+
+// One page that holds every query word, such as a generated hub, must not
+// change how the dense list is weighted for all the others (know ERG-1882).
+func TestDenseWeightIgnoresGate(t *testing.T) {
+	t.Parallel()
+	dense := func(withHub bool) *Dense {
+		dir := testutil.CopyFixture(t, "instance-basic")
+		if withHub {
+			hub := filepath.Join(dir, "knowledge", "_hubs", "hub-infra.md")
+			if err := os.MkdirAll(filepath.Dir(hub), 0o750); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(hub, []byte("# Infra\n\n- undo previous\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		inst, err := config.Open(dir, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ix, _, err := index.Open(t.Context(), inst, index.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = ix.Close() })
+		emb := &testutil.FakeEmbedder{}
+		if _, err := ix.SyncVectors(t.Context(), emb, nil); err != nil {
+			t.Fatal(err)
+		}
+		return query(t, New(ix).WithEmbedder(emb), "undo previous", 50).Dense
+	}
+	without, with := dense(false), dense(true)
+	if without.Gate != GateRelaxed || with.Gate != GateStrict {
+		t.Fatalf("gates: %s without the hub, %s with it", without.Gate, with.Gate)
+	}
+	if without.DenseWeight != 1 || with.DenseWeight != 1 {
+		t.Fatalf("dense weight: %g without the hub, %g with it, want 1", without.DenseWeight, with.DenseWeight)
 	}
 }
 
