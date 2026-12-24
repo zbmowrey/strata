@@ -37,6 +37,11 @@ Claude Code plugin are versioned together.
   values of different attributes (connect and idle timeout, an interval and a run time) are not
   compared. On 40 review pairs it plans 6 of 22 non-contradictions, was 10, and 10 of 18 contradictions,
   was 9.
+- **A search that names a project finds its records.** With dense search on, project records (handoff, plan,
+  log entries) have no vectors and sank below every shard that does. When the query holds a project's slug, the
+  3 best lexical matches among its records now join the fusion as a list of their own. A slug of one word, or one
+  that is also the id of a shard or other document (usually an app), counts only beside the word "project". On know's 40 project questions the right record is in the top 5 for 36 (0 before), with no
+  significant change on its 428-question gate suite. `--explain` shows the named project rank.
 
 ### Added
 

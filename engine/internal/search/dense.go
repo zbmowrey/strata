@@ -75,13 +75,19 @@ type denseHit struct {
 
 // fuse merges the lexical hits with the dense top DensePool by rule G5:
 // reciprocal-rank fusion with k = 5, weighting dense 1× when some lexical
-// hit matched all query terms and 5× otherwise. Exact id/alias matches stay
-// first. Scores become the fused score relative to the best (1.00).
+// hit matched all query terms and 5× otherwise. The records of a project the
+// query names are a third list with the dense weight (named.go). Exact
+// id/alias matches stay first. Scores become the fused score relative to the
+// best (1.00).
 func (s *Searcher) fuse(ctx context.Context, req Request, w *where, text string, lex []Hit) ([]Hit, *Dense, error) {
 	start := time.Now()
 	qv := s.emb.EmbedQuery(text)
 	info := &Dense{Model: s.emb.ModelID(), K: rrfK, LexWeight: 1, DenseWeight: 1, Gate: GateRelaxed, EmbedMS: float64(time.Since(start).Microseconds()) / 1000}
 	dense, err := s.denseTop(ctx, w, qv)
+	if err != nil {
+		return nil, nil, err
+	}
+	named, err := s.namedProjects(ctx, req.Query, lex)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -123,6 +129,7 @@ func (s *Searcher) fuse(ctx context.Context, req Request, w *where, text string,
 		}
 		fused[d.rowid] += info.DenseWeight * m / float64(rrfK+i+1)
 	}
+	order = info.fuseNamed(named, byRow, fused, order)
 	// The scope factor scales the fused score itself: a factor on one list's
 	// scores would only move a hit within that list, and reciprocal ranks
 	// forget how far (docs/spec/03-search.md §4a).
