@@ -57,10 +57,10 @@ const (
 	// otherwise look unchanged.
 	settleTime = 2 * time.Second
 	lockPoll   = 50 * time.Millisecond
-	// maxTurn is the longest one run can hold a repository's lock, in gate
+	// maxTurn is about the longest one run holds a repository's lock, in gate
 	// timeouts: an incremental scan that cannot be trusted, the wait for the
-	// user's lock and the whole scan. A shorter wait would let every queued
-	// run give up at once, and each scan the whole tree.
+	// user's lock and the whole scan. With a wait of one timeout, every queued
+	// run gave up when the first did, and each scanned the whole tree.
 	maxTurn = 3
 	// wholeScanEvery bounds how long a miss that left no trace can last.
 	wholeScanEvery = 24 * time.Hour
