@@ -503,8 +503,9 @@ func parseLines(o Output, g *Gate) ([]finding.Finding, error) {
 	return out, nil
 }
 
-// fixModeHint is the fix for a gate that can rewrite the files itself.
-const fixModeHint = "run `strata check --fix`, then stage what it changed"
+// fixModeHint is the fix for a gate that can rewrite files itself. It may also
+// fail for a reason rewriting cannot clear, such as a syntax error.
+const fixModeHint = "fix any error reported; if the files only need rewriting, run `strata check --fix` and stage what it changed"
 
 // parseExitcode yields one finding with the (trimmed) output on failure.
 func parseExitcode(o Output, g *Gate) ([]finding.Finding, error) {
