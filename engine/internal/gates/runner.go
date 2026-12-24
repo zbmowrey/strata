@@ -44,7 +44,8 @@ type Runner struct {
 	Ratchet bool // shrink baselines when baselined findings disappear
 	NoCache bool
 
-	tree treeCache // per-Run snapshot of the working tree (tree.go)
+	scanLock string    // overrides userScanLock, so that tests wait for no real scan
+	tree     treeCache // per-Run snapshot of the working tree (tree.go)
 }
 
 // Request selects what to run.

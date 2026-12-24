@@ -16,6 +16,14 @@ Claude Code plugin are versioned together.
   meanwhile and every file it was given is still there. Whole scans run one at a time, at low priority and on a
   third of the CPUs. No configuration change is needed.
 
+### Fixed
+
+- **Runs queued in one repository no longer each scan the whole tree for secrets.** When a scan in another
+  repository outlasted the gate's `timeout`, every queued run gave up its place at the same moment and scanned
+  everything. They now wait for the first run and reuse its result.
+- **The engine's tests pass with `GOFLAGS=-trimpath`,** so its pre-commit hook no longer rejects every commit on
+  a machine that sets it.
+
 ## [0.1.44] - 2026-12-16
 
 ### Changed
