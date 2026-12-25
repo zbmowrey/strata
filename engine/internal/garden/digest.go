@@ -24,7 +24,7 @@ func RenderDigest(mainRoot string, s *Session) string {
 	plan := loadRunPlan(mainRoot, s.Run)
 	var b strings.Builder
 	summary := ""
-	if raw, err := os.ReadFile(filepath.Join(s.Worktree, filepath.FromSlash(summaryFile))); err == nil { //nolint:gosec // G304: the run's own worktree
+	if raw, err := os.ReadFile(filepath.Join(s.Worktree, filepath.FromSlash(summaryFile))); err == nil {
 		summary = strings.TrimSpace(string(raw))
 	}
 	// The gardener's summary usually brings its own "## Garden …" heading.
@@ -77,7 +77,7 @@ func digestLine(id string, t *TaskState, planned Task) string {
 // loadRunPlan indexes the run's plan by task id (empty when unreadable).
 func loadRunPlan(mainRoot, run string) map[string]Task {
 	out := map[string]Task{}
-	raw, err := os.ReadFile(filepath.Join(RunDir(mainRoot, run), runPlanFile)) //nolint:gosec // G304: engine-owned run state
+	raw, err := os.ReadFile(filepath.Join(RunDir(mainRoot, run), runPlanFile))
 	if err != nil {
 		return out
 	}

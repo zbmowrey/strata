@@ -82,7 +82,7 @@ func (s *Store) summarize(p *Project) (Summary, error) {
 	}
 	staleAfter := s.inst.Config.Projects.StaleAfter.DaysCount()
 	sum.Stale = p.Status == StatusActive && staleAfter > 0 && sum.AgeDays > staleAfter
-	raw, err := os.ReadFile(filepath.Join(s.inst.Root, filepath.FromSlash(p.Dir), HandoffFile)) //nolint:gosec // G304: path from a loaded project
+	raw, err := os.ReadFile(filepath.Join(s.inst.Root, filepath.FromSlash(p.Dir), HandoffFile))
 	if err == nil {
 		d, _ := doc.Parse(HandoffFile, raw)
 		sum.Next = sectionBody(d, "Next")

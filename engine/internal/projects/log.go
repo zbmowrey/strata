@@ -51,7 +51,7 @@ func (s *Store) Entries(slug string) ([]Entry, error) {
 	if err != nil {
 		return nil, err
 	}
-	raw, err := os.ReadFile(filepath.Join(s.inst.Root, filepath.FromSlash(p.Dir), LogFile)) //nolint:gosec // G304: path from a loaded project
+	raw, err := os.ReadFile(filepath.Join(s.inst.Root, filepath.FromSlash(p.Dir), LogFile))
 	if os.IsNotExist(err) {
 		return nil, nil
 	}

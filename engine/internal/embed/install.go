@@ -204,7 +204,7 @@ func (in *Installer) open(ctx context.Context, f File) (io.ReadCloser, error) {
 	if c == nil {
 		c = http.DefaultClient
 	}
-	resp, err := c.Do(req) //nolint:gosec // G107/G704: the URL is the pinned model location (or a test server)
+	resp, err := c.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("download %s: %w", f.Name, err)
 	}

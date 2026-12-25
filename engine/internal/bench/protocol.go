@@ -281,7 +281,7 @@ func copyFixture(src fs.FS, dir string) error {
 		if err != nil {
 			return err //nolint:wrapcheck // wrapped once after WalkDir
 		}
-		return os.WriteFile(dst, b, 0o600) //nolint:gosec // G703: destination is our own temp copy
+		return os.WriteFile(dst, b, 0o600)
 	})
 	if err != nil {
 		return fmt.Errorf("copy fixture: %w", err)

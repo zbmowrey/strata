@@ -48,7 +48,7 @@ func TestDomainPreservesIntroAndIndex(t *testing.T) {
 	}
 	hand := []byte("---\nid: hub-ci-cd\ntitle: CI\nsummary: Mine.\ntype: index\n---\nIntro stays.\n")
 	out, summary := Domain(hand, "ci-cd", entries)
-	if !strings.HasPrefix(string(out), string(hand)) || summary != "Mine." || !strings.Contains(string(out), "- [[x]] — X.") {
+	if !bytes.HasPrefix(out, hand) || summary != "Mine." || !strings.Contains(string(out), "- [[x]] — X.") {
 		t.Fatalf("hand-written hub:\n%s", out)
 	}
 	idx := string(Index([]string{"a", "b"}, map[string]int{"a": 2}, map[string]string{"a": "A hub.", "b": "B hub."}))

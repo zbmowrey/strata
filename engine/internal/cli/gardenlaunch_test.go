@@ -233,7 +233,7 @@ func recordingLauncher(calls *[][]string) launcher {
 	}
 }
 
-func TestSessionLine(t *testing.T) { //nolint:paralleltest // sets environment variables
+func TestSessionLine(t *testing.T) {
 	at := launchNow
 	lease := func(beat time.Time, attempt int) string {
 		return `{"v":2,"run":"r1","fence":1,"attempt":` + fmt.Sprint(attempt) + `,"started":"2026-11-07T11:00:00Z","heartbeat_at":"` +
