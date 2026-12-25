@@ -44,9 +44,7 @@ func gitInstance(t *testing.T, prList string) *config.Instance {
 	}
 	bin := t.TempDir()
 	fake := "#!/bin/sh\ncase \"$1 $2\" in\n\"pr create\") echo https://github.com/o/r/pull/7 ;;\n\"pr list\") echo '" + prList + "' ;;\nesac\n"
-	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(fake), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteExecutable(t, filepath.Join(bin, "gh"), fake)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	bare := t.TempDir()
 	shell(t, bare, "git", "init", "--quiet", "--bare", "-b", "main")
@@ -194,7 +192,10 @@ func TestClaudeArgs(t *testing.T) {
 		t.Fatal(err)
 	}
 	joined := strings.Join(args, " ")
-	for _, want := range []string{"-p do it", "--model opus", "--effort medium", "--permission-mode acceptEdits", "--agent strata:gardener", "Bash(strata garden task:*)", "Bash(git commit:*)"} {
+	for _, want := range []string{
+		"-p do it", "--model opus", "--effort medium", "--permission-mode acceptEdits", "--agent strata:gardener", "Bash(strata garden task:*)", "Bash(git commit:*)",
+		"Bash(strata archive:*)", "Bash(strata supersede:*)", "Bash(strata hubs:*)", "Bash(strata sources stamp:*)",
+	} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("args missing %q: %s", want, joined)
 		}

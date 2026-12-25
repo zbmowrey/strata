@@ -23,70 +23,35 @@ The plugin does **not** register enforcement hooks if the repo already has them 
 <!-- strata:begin v1 — managed by `strata upgrade`; edit outside these markers -->
 ## Strata — how to work in this repository
 
-This repo runs Strata: a searchable knowledge base (`knowledge/`), a script library
-(`scripts/`), local project memory (`projects/`), and blocking quality gates. Use them.
+Strata here: searchable knowledge (`knowledge/`), scripts (`scripts/`), project memory (`projects/`), blocking gates.
 
-### 1. Search before you act
-Before answering questions about this codebase, editing an unfamiliar area, debugging,
-or running an ad-hoc command, search:
-  strata search '<terms>'                 # ranked one-line hits across knowledge, scripts, playbooks, projects
-  strata show <id> [<id> …]               # fetch everything you need in ONE call, in order
-  strata show <id>#<section>              # one section of a long shard
-  strata context <path>                   # knowledge that applies to a file
-Climb only as far as needed: search → show → show --links 1 → code/web. Batch ids into a
-single `show`. If you used outside sources, capture what you learned (step 3).
-If the answer could depend on scope (for example average vs peak, staging vs production), check
-for the other scope before answering, and give each value labelled with its scope. If a note is
-marked superseded, give only the current one.
-
-### 2. Scripts before improvisation
-If an operation is repeatable and can be deterministic, find a script first:
-  strata search '<need> kind:script'      then   strata run <id> -- <args>
-- Fits → run it. Nearly fits and the change is additive → extend it with tests.
-- Nearly fits but changing it is risky (semantics, interface, side effects) → write a new
-  script that reuses scripts/lib/. Nothing fits and it will recur → `strata new script`.
-- Pick the runtime by purpose: Rust for latency/resources, Python for data and analysis,
-  Go for fast development and concurrency. Mix freely (a Go operator calling Python and
-  Rust scripts is fine). Outside Go, `runtime_justification` names the purpose served.
-- Strict typing everywhere; formatters, linters and complexity gates decide quality.
-  Simple beats complex; a few lines of custom code beat a dependency for a small need.
-
-### 3. Capture and file
-When you learn something non-obvious and reusable — a gotcha, a decision and its reason,
-how a thing really works, a correction from the user — capture it immediately:
-  strata capture "<what, why, evidence>" [--type gotcha|fact|decision|correction] [--project <slug>]
-Don't capture what the code or git history already says. Never capture secrets.
-When the user corrects you, capture it with --type correction.
-Before you stop, file each capture: `strata file <item> --into <id>` (merged into that
-shard) | `--new <domain>/<topic>/<id>` | `--defer "<why>"` | `--drop "<why>"`. A new shard is a
-template: fill every `<!-- fill: … -->` marker and link it from a related shard. Likely
-duplicates are refused: extend that shard, or pass `--distinct-from <id>` after checking.
-
-### 4. Correct the record
-If a shard is wrong, fix it in place now: correct the claim, add the evidence to `sources`,
-bump `updated`/`verified_at`. Never overwrite a `trust: user-stated` shard on your own:
-record the conflict with `strata questions ask "<question>" --blocking <id>` and tell the
-user. Precedence: user-stated > verified > observed > inferred.
-Only user-stated/verified `decision` and `standard` shards are binding.
-A shard that reads unclear, contradicts another or looks stale, and that you cannot fix now:
-`strata flag <id> unclear|contradicts|stale "<why>"` (one line for the gardener; nothing is blocked).
-
-### 5. Gates are law
-Edits are checked as you make them; failing checks block. Fix the root cause. Don't
-suppress a finding without a rule id and a reason; never weaken gate config to pass.
-  strata check --changed        strata gates explain <gate>/<rule>
-
-### 6. Projects hold multi-session work
-For work spanning sessions: `strata project new <slug>`; keep `plan.md` current; log
-tried/failed/learned/decided steps (`strata project log <slug> --tried "…"`); update
-`handoff.md` before stopping or when context is about to be compacted. `strata resume`
-shows where active work stands.
-
-### 7. Leave it better
-Don't hand-edit generated files (hubs, catalogs, managed blocks). Finishing your own
-knowledge is your job: stop and commit block until it is filed, linked and filled in.
-`/garden` is maintenance (retire expired/superseded shards, re-verify stale ones, reconcile
-duplicates and conflicts across sessions, promote patterns) and opens a PR for review.
+1. **Search before you act** (questions, unfamiliar code, debugging, ad-hoc commands):
+   `strata search '<terms>'` → `strata show <id> [<id>…]` (batch ids; `<id>#<section>` for one section)
+   → `show --links 1` → code/web. `strata context <path>`: knowledge for a file. Climb only as far
+   as needed. If scope matters (average vs peak, staging vs prod), check the other scope and label
+   each value. Give only the current note, never a superseded one.
+2. **Scripts before improvisation:** repeatable, deterministic work → `strata search '<need> kind:script'`,
+   `strata run <id> -- <args>`. Fits: run. Additive change: extend with tests. Risky change: new
+   script reusing `scripts/lib/`. Nothing fits and it recurs: `strata new script`. Runtime by
+   purpose (Rust latency, Python analysis, Go fast dev/concurrency; outside Go set
+   `runtime_justification`). Strict typing; gates decide quality; simple beats a dependency.
+3. **Capture and file** non-obvious, reusable lessons (gotcha, decision + reason, how it works,
+   user correction → `--type correction`): `strata capture "<what, why, evidence>" [--type …] [--project <slug>]`.
+   Not what code or git says; never secrets. Before stopping, file each:
+   `strata file <item> --into <id> | --new <domain>/<topic>/<id> | --defer "<why>" | --drop "<why>"`.
+   Fill every `<!-- fill: … -->` marker and link the new shard. Duplicates: extend, or `--distinct-from <id>`.
+4. **Correct the record:** fix a wrong shard in place (claim, `sources`, `updated`/`verified_at`).
+   Never overwrite `trust: user-stated`: `strata questions ask "<q>" --blocking <id>` and tell the user.
+   Precedence user-stated > verified > observed > inferred; only user-stated/verified `decision`
+   and `standard` shards bind. Can't fix now: `strata flag <id> unclear|contradicts|stale "<why>"`.
+5. **Gates are law:** fix root causes; suppress only with a rule id and reason; never weaken config.
+   `strata check --changed`, `strata gates explain <gate>/<rule>`.
+6. **Projects** for multi-session work: `strata project new <slug>`, keep `plan.md` current, log
+   (`strata project log <slug> --tried "…"`), update `handoff.md` before stopping or compaction;
+   `strata resume` shows state.
+7. **Leave it better:** never hand-edit generated files (hubs, catalogs, managed blocks); stop and
+   commit block until your knowledge is filed, linked and filled. `/garden` (retire, re-verify,
+   reconcile, promote) opens a PR.
 <!-- strata:end -->
 ```
 
@@ -101,7 +66,8 @@ duplicates and conflicts across sessions, promote patterns) and opens a PR for r
 | `SessionStart` | (all sources) | `strata hook session-start` | no | 10 s |
 | `PreToolUse` | `Edit\|Write\|MultiEdit\|NotebookEdit` | `strata hook pre-edit` | only for generated-file / private-tier guards | 5 s |
 | `PostToolUse` | `Edit\|Write\|MultiEdit\|NotebookEdit` | `strata hook post-edit` | **yes** (code-quality + structural lint) | 30 s |
-| `PostToolUse` | `Bash` | `strata hook post-bash` | no (telemetry only) | 2 s |
+| `PreToolUse` | `Bash` | `strata hook pre-bash` | no (snapshots the changed files for attribution) | 5 s |
+| `PostToolUse` | `Bash` | `strata hook post-bash` | no (telemetry and attribution) | 5 s |
 | `Stop` | — | `strata hook stop` | **yes** (bounded; [06](06-gates.md) §2.1) + one optional knowledge nudge | 120 s |
 | `SubagentStop` | — | `strata hook stop --subagent` | yes (same bound) | 120 s |
 | `PreCompact` | — | `strata hook pre-compact` | no (advisory) | 5 s |
@@ -130,12 +96,14 @@ garden ▸ launched (opus, inbox oldest 6d) — strata garden status
 ### 4.3 `post-edit`
 Run `edit`-stage gates on the touched file(s) ([06](06-gates.md) §2): fix-mode gates first, then checks. Blocking findings → exit 2 with the formatted findings on stderr (Claude receives them and must fix). Clean → exit 0 silently. Markdown in `knowledge/` → `strata lint` on that file (schema, size, links) is part of this stage; completeness never blocks an edit (`shard/placeholder` is a warning here, D-034). A knowledge markdown path outside `_hubs/` joins the own-work set.
 
-### 4.4 `post-bash`
-Record a `bash` telemetry event (program name + normalized hash only; [01](01-architecture.md) §8). Also records `strata run`/`strata search` usage counts for protocol evals. After `strata new|capture|file|mv|supersede|archive`, the knowledge markdown paths the command printed on stdout (one per line, the mutating-command contract; hubs excluded) join the own-work set. Silent.
+### 4.4 `pre-bash` and `post-bash`
+`pre-bash` fingerprints (size and mtime) every file the stop stage would check (`git status`: changed from HEAD or untracked, not ignored; no optional locks) and leaves the snapshot in `.strata/session/<id>.bash/<tool_use_id>.json`. Outside a git work tree, or without a session id, it does nothing. Silent.
+
+`post-bash` compares a fresh snapshot with it and **claims** each file whose fingerprint changed (new files included) in the session's state (`files`: path → fingerprint after the change, `via: bash`), except a file whose fingerprint equals another session's `via: edit` claim (that session's Edit wrote it while the command ran). It also records a `bash` telemetry event (program name + normalized hash only; [01](01-architecture.md) §8). Also records `strata run`/`strata search` usage counts for protocol evals. After `strata new|capture|file|mv|supersede|archive`, the knowledge markdown paths the command printed on stdout (one per line, the mutating-command contract; hubs excluded) join the own-work set. Silent. `post-edit` claims the edited file the same way (`via: edit`), after its gates ran.
 
 ### 4.5 `stop`
 1. If the own-work set holds a path that can change a hub (knowledge markdown outside `_hubs/`, `_inbox/`, `_questions/`, `_private/`), regenerate the hubs ([14](14-write-time-knowledge.md) §5; a failure is reported on stderr and the gates still run).
-2. Run `stop`-stage gates on changed files (cached results reused), with the own-work set as `strata-lint`'s scope ([06](06-gates.md) §2.2). Blocking findings → block with findings (bounded by the loop guard).
+2. Run `stop`-stage gates on changed files (cached results reused), with the own-work set as `strata-lint`'s scope ([06](06-gates.md) §2.2). Blocking findings → block with findings (bounded by the loop guard). Blocking findings in files another session changed last are not this session's: they never block it and are shown after the report, or alone as a `systemMessage` on a clean stop ([06](06-gates.md) §2.3).
 3. **Knowledge nudge** (`[hooks] stop_nudge = "once"|"off"`, default `once`): if gates are clean and this session made code changes or had gate failures or a `correction`-like event, *and* no `capture`/`project log` occurred this session, block **once** with: "Knowledge checkpoint: capture anything non-obvious you learned and file it (strata capture …, then strata file …), and update the project handoff if this is multi-session work — or reply that there is nothing to capture." Never fires twice per session. This is the soft side of D-008: one nudge, trivially satisfiable.
 
 ### 4.6 `pre-compact`

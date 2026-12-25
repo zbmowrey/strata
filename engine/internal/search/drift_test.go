@@ -89,6 +89,48 @@ func TestDriftMarker(t *testing.T) {
 	}
 }
 
+// TestDriftedSourcesOrder: drifted_sources lists the changed refs in the
+// order the shard writes them, on every call (it used to follow Go map
+// order, which changes from call to call).
+func TestDriftedSourcesOrder(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dir := testutil.CopyFixture(t, "instance-basic")
+	h := srcref.HashBytes([]byte("old\n"))
+	var srcs string
+	var want []string
+	for _, name := range []string{"f", "c", "e", "a", "d", "b"} {
+		ref := "notes/" + name + ".yaml"
+		testutil.WriteFile(t, dir, ref, "new "+name+"\n")
+		srcs += "  - { kind: file, ref: " + ref + ", at: 2026-10-01, hash: \"" + h + "\" }\n"
+		want = append(want, ref)
+	}
+	testutil.WriteFile(t, dir, "knowledge/infra/drift/zebra-many.md", driftDoc("zebra-many", srcs))
+	inst, err := config.Open(dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ix, _, err := index.Open(ctx, inst, index.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ix.Close() })
+	s := New(ix)
+	for i := range 20 {
+		res := query(t, s, "zebrafish", 5)
+		if len(res.Hits) != 1 || !equalStrings(res.Hits[0].DriftedSources, want) {
+			t.Fatalf("search run %d: drifted_sources %v, want %v", i, res.Hits[0].DriftedSources, want)
+		}
+		shown, err := s.Show(ctx, dir, ShowRequest{IDs: []string{"zebra-many"}, Today: today})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := shown.Docs[0].DriftedSources; !equalStrings(got, want) {
+			t.Fatalf("show run %d: drifted_sources %v, want %v", i, got, want)
+		}
+	}
+}
+
 func equalStrings(a, b []string) bool {
 	if len(a) != len(b) {
 		return false

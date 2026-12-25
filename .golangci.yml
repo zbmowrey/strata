@@ -74,7 +74,7 @@ linters:
     dupl:
       threshold: 100
     exhaustive:
-      default-signifies-exhaustive: true
+      default-signifies-exhaustive: false
     goconst:
       min-len: 3
       min-occurrences: 4

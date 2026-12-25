@@ -21,7 +21,7 @@ import (
 )
 
 // GardenEnv marks a session started by the gardener (`strata garden`); such
-// sessions may not write the private tier (docs/spec/07-gardener.md §6).
+// sessions may not write the private tier (docs/spec/07-gardener.md §2).
 const GardenEnv = "STRATA_GARDEN"
 
 // generatedMarker identifies fully generated files by their first line.
@@ -35,8 +35,8 @@ var managedBlocks = []struct {
 }{
 	{scaffold.ClaudeMarkers, "strata upgrade"},
 	{scaffold.LocalMarkers, "strata init"},
-	{projects.GitignoreMarkers, "strata project sync"},
-	{knowledge.HubMarkers, "strata garden"},
+	{projects.GitignoreMarkers, "strata gitignore sync"},
+	{knowledge.HubMarkers, "strata hubs"},
 }
 
 // preEdit guards generated content and, once per path, surfaces the
@@ -71,14 +71,18 @@ func (h *handler) preEdit() (outcome, error) {
 func (h *handler) guard(abs, rel string) string {
 	private := h.inst.Config.Paths.Knowledge + "/_private/"
 	if h.gardener() && strings.HasPrefix(rel+"/", private) {
-		return "strata: gardener sessions may not write " + private + " (docs/spec/07-gardener.md §6)"
+		return "strata: gardener sessions may not write " + private + " (docs/spec/07-gardener.md §2); leave that file unchanged and report what it needs to the owner"
 	}
 	cur, err := os.ReadFile(abs) //nolint:gosec // G304: the path Claude is about to edit, inside the instance
 	if err != nil {
 		return "" // new file
 	}
 	if first, _, _ := bytes.Cut(cur, []byte("\n")); bytes.Contains(first, []byte(generatedMarker)) {
-		return fmt.Sprintf("strata: %s is generated — %s", rel, strings.TrimSpace(stripComment(string(first))))
+		header := strings.TrimSpace(stripComment(string(first)))
+		if strings.Contains(header, "script.yaml") { // the catalog header names no command
+			header += ", then run `strata scripts catalog`"
+		}
+		return fmt.Sprintf("strata: %s is generated — %s", rel, header)
 	}
 	e := h.in.Edit()
 	for _, b := range managedBlocks {
@@ -87,7 +91,7 @@ func (h *handler) guard(abs, rel string) string {
 			continue
 		}
 		if touchesBlock(cur, start, end, e) {
-			return fmt.Sprintf("strata: %s touches the managed block %s — edit outside the markers; regenerate with %#q", rel, b.m.BeginPrefix+"…", b.cmd)
+			return fmt.Sprintf("strata: %s touches the managed block %s — edit outside its begin and end markers (a Write must keep the block verbatim); regenerate with %#q", rel, b.m.BeginPrefix+"…", b.cmd)
 		}
 	}
 	return ""
@@ -195,6 +199,7 @@ func (h *handler) postEdit() (outcome, error) {
 	}
 	err := update(h.inst.Root, h.in.SessionID, func(s *State) {
 		h.noteEdit(s, rel)
+		s.claim(rel, Fingerprint(h.inst.Root, rel), ViaEdit)
 		s.LastBlocking = gr.Blocking
 		if len(reports) > 0 {
 			s.GateFailures++

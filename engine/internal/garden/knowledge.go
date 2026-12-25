@@ -1,14 +1,12 @@
 package garden
 
 import (
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/zbmowrey/strata/engine/internal/corpus"
 	"github.com/zbmowrey/strata/engine/internal/index"
 	"github.com/zbmowrey/strata/engine/internal/schema"
-	"github.com/zbmowrey/strata/engine/internal/textsim"
 )
 
 const (
@@ -217,77 +215,4 @@ func (r *run) answers() error {
 		}
 	}
 	return nil
-}
-
-// conflicts: active claims about the same code (shared applies_to glob or
-// same topic with ≥ 2 shared tags) where exactly one side is negated and
-// their titles overlap. The agent confirms before acting (risk high).
-func (r *run) conflicts() error {
-	claims := make([]*index.Record, 0, len(r.data.shards))
-	for _, rec := range r.data.shards {
-		if rec.Status == "active" && (rec.Type == "fact" || rec.Type == "standard" || rec.Type == "gotcha") {
-			claims = append(claims, rec)
-		}
-	}
-	for i, a := range claims {
-		for _, b := range claims[i+1:] {
-			if !related(a, b) || textsim.Negated(a.Title+" "+a.Summary) == textsim.Negated(b.Title+" "+b.Summary) || sharedWords(a.Title, b.Title) < 2 || compatible(a, b) {
-				continue
-			}
-			r.add(newTask(ResolveConflict, High, "confirm the contradiction from code or sources; correct the weaker claim or raise a question",
-				[]string{a.ID, b.ID}, map[string]any{"titles": []string{a.Title, b.Title}}))
-		}
-	}
-	return nil
-}
-
-// compatible reports whether either shard records, in compatible_with, that it
-// was reviewed against the other and does not contradict it. This is how a
-// resolved false positive stays resolved instead of returning on every plan.
-func compatible(a, b *index.Record) bool {
-	return listsID(a, b.ID) || listsID(b, a.ID)
-}
-
-func listsID(r *index.Record, id string) bool {
-	return slices.Contains(metaStrings(r, "compatible_with"), id)
-}
-
-func related(a, b *index.Record) bool {
-	for _, g := range a.AppliesTo {
-		for _, h := range b.AppliesTo {
-			if g == h {
-				return true
-			}
-		}
-	}
-	if a.Domain != b.Domain || a.Topic != b.Topic {
-		return false
-	}
-	n := 0
-	for _, t := range a.Tags {
-		for _, u := range b.Tags {
-			if t == u {
-				n++
-			}
-		}
-	}
-	return n >= 2
-}
-
-func sharedWords(a, b string) int {
-	stop := map[string]bool{"the": true, "a": true, "an": true, "is": true, "are": true, "to": true, "of": true, "in": true, "on": true, "for": true, "and": true}
-	set := map[string]bool{}
-	for _, w := range textsim.Words(a) {
-		if !stop[w] {
-			set[w] = true
-		}
-	}
-	n := 0
-	for _, w := range textsim.Words(b) {
-		if set[w] {
-			n++
-			delete(set, w)
-		}
-	}
-	return n
 }

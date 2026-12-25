@@ -265,6 +265,13 @@ type Garden struct {
 	// SourceDrift plans reverify-drift tasks for shards whose `kind: file`
 	// sources changed after their `at` date or vanished (07 §2).
 	SourceDrift bool `toml:"source_drift"`
+	// Conflict detection (07 §2, resolve-conflict): two statements are the
+	// same claim when they share at least ConflictMinSharedWords content
+	// words and either differ in at most ConflictMaxWordDiff, or one holds
+	// all the other's words plus at most ConflictMaxExtraWords.
+	ConflictMinSharedWords int `toml:"conflict_min_shared_words"`
+	ConflictMaxWordDiff    int `toml:"conflict_max_word_diff"`
+	ConflictMaxExtraWords  int `toml:"conflict_max_extra_words"`
 	// LeaseTTL is the heartbeat age after which a run is lost (07 §9.2).
 	LeaseTTL Duration `toml:"lease_ttl"`
 	// MaxAttempts bounds resumes before a run is marked stuck (07 §9.3).
@@ -350,7 +357,7 @@ func Default() Config {
 		Garden: Garden{
 			Forge: "auto", BranchPrefix: "garden/", BenchTolerance: 0.02, OrphanMinAgeDays: 30, SupersededGraceDays: 30, AgingDays: 90, LeaseTTL: Duration{Seconds: 1800}, MaxAttempts: 3,
 			AutoLaunch: "off", SourceDrift: true, Model: "opus", Effort: "medium", Agent: "strata:gardener", MaxRun: Duration{Seconds: 5400},
-			MaxOpenPRs: 1, LaunchPerDay: 1, DebtInboxDays: 3, DebtTasks: 10, DebtDays: 7,
+			MaxOpenPRs: 1, LaunchPerDay: 1, DebtInboxDays: 3, DebtTasks: 10, DebtDays: 7, ConflictMinSharedWords: 3, ConflictMaxWordDiff: 1, ConflictMaxExtraWords: 3,
 			Scriptify: Scriptify{MinRepeats: 10, MinSessions: 3, MinDays: 3, MinLength: 20, MaxTasks: 5, Skip: DefaultScriptifySkip()},
 		},
 		Dupes:     Dupes{DenseThreshold: 0.88, DenseAdvisory: 0.75, MaxDenseTasks: 10},
@@ -524,10 +531,15 @@ func (g *Garden) validate() []error {
 		{"superseded_grace_days", g.SupersededGraceDays},
 		{"debt_inbox_days", g.DebtInboxDays},
 		{"debt_days", g.DebtDays},
+		{"conflict_max_word_diff", g.ConflictMaxWordDiff},
+		{"conflict_max_extra_words", g.ConflictMaxExtraWords},
 	} {
 		if kv.v < 0 {
 			errs = append(errs, fmt.Errorf("garden.%s must be >= 0, got %d", kv.k, kv.v))
 		}
+	}
+	if g.ConflictMinSharedWords < 1 {
+		errs = append(errs, fmt.Errorf("garden.conflict_min_shared_words must be >= 1, got %d", g.ConflictMinSharedWords))
 	}
 	if g.AgingDays < 1 {
 		errs = append(errs, fmt.Errorf("garden.aging_days must be >= 1, got %d", g.AgingDays))

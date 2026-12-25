@@ -9,7 +9,9 @@ from typing import TextIO
 def write(stream: TextIO, fmt: str, value: object) -> None:
     """Render value as indented JSON or as stable text (sorted keys)."""
     if fmt == "json":
-        stream.write(json.dumps(value, indent=2, sort_keys=True, ensure_ascii=False) + "\n")
+        stream.write(
+            json.dumps(value, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+        )
         return
     if isinstance(value, dict):
         for key in sorted(value):

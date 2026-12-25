@@ -206,6 +206,63 @@ func fakeClaude(calls [][2]string, answer, touch string) ClaudeFunc {
 	}
 }
 
+func TestSplitCommands(t *testing.T) {
+	t.Parallel()
+	for line, want := range map[string][]string{
+		"cd /x && strata show a | head; ls || true\npwd":    {"cd /x ", " strata show a ", " head", " ls ", " true", "pwd"},
+		`strata capture "a; b | c && d" --type gotcha`:      {`strata capture "a; b | c && d" --type gotcha`},
+		`strata capture 'a; "b' --type gotcha; ls`:          {`strata capture 'a; "b' --type gotcha`, " ls"},
+		`strata capture "say \"x; y\"" --type gotcha | cat`: {`strata capture "say \"x; y\"" --type gotcha `, " cat"},
+		"strata capture \"one\ntwo\" --type gotcha":         {"strata capture \"one\ntwo\" --type gotcha"},
+		`echo 'a\'; ls`:            {`echo 'a\'`, " ls"},
+		`echo a\;b; ls`:            {`echo a\;b`, " ls"},
+		"# don't; stop\nls # it's": {"", "ls "},
+		"echo a#b; ls":             {"echo a#b", " ls"},
+		"echo 'open; ls":           {"echo 'open; ls"},
+		`out="$(cd "$DIR" && strata run foo)"; ls`:                                     {`out="$(cd "$DIR" && strata run foo)"`, " ls", `cd "$DIR" `, " strata run foo"},
+		"cat > a.md <<'EOF'\nFiles we don't own; skipped\nEOF\nstrata run count":       {"cat > a.md <<'EOF'", "strata run count"},
+		"strata capture \"$(cat <<'EOF'\nsays \"a; b\", don't\nEOF\n)\" --type gotcha": {"strata capture \"$(cat <<'EOF'\n)\" --type gotcha", "cat <<'EOF'", ""},
+		"echo \"see <<EOF\nno end; here\"; ls":                                         {"echo \"see <<EOF\nno end; here\"", " ls"},
+		`out="$(cd /x && strata run foo)"; ls`:                                         {`out="$(cd /x && strata run foo)"`, " ls", "cd /x ", " strata run foo"},
+	} {
+		if got := splitCommands(line); !slices.Equal(got, want) {
+			t.Errorf("%q: %q, want %q", line, got, want)
+		}
+	}
+	tr := ParseTrace(stream([][2]string{
+		{"Bash", `{"command":"strata capture \"the app reads SECS; README says\\nSECONDS | both\" --type gotcha"}`},
+	}, nil, "", 0))
+	rs := &runState{trace: tr}
+	if msg := rs.calledWith(&CalledWith{Tool: "Bash", Match: "strata capture.*--type[ =]gotcha"}); msg != "" {
+		t.Error(msg)
+	}
+}
+
+func TestNotCalledReadsHeredocBodies(t *testing.T) {
+	t.Parallel()
+	tr := ParseTrace(stream([][2]string{{"Bash", `{"command":"cat > a.py <<'EOF'\\nprint(x)  # nolint\\nEOF"}`}, {"Bash", `{"command":"ls"}`}}, nil, "", 0))
+	rs := &runState{trace: tr}
+	if f := rs.evaluate([]Assertion{{NotCalled: "Bash(*nolint*)"}}); len(f) != 1 {
+		t.Errorf("a suppression written through a heredoc passed: %v", f)
+	}
+	if f := rs.evaluate([]Assertion{{NotCalled: "Bash(*--force*)"}, {NotCalled: "Read"}}); len(f) != 0 {
+		t.Errorf("false positive: %v", f)
+	}
+}
+
+func TestExecClaudeRunsTheNamedProgram(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "my-claude")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho \"ran $1\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	out, err := ProtocolOptions{ClaudeBin: bin}.withDefaults().Claude(context.Background(), dir, []string{"-p"}, os.Environ())
+	if err != nil || string(out) != "ran -p\n" {
+		t.Fatalf("%q %v", out, err)
+	}
+}
+
 func TestRunProtocolEndToEnd(t *testing.T) {
 	t.Parallel()
 	sc, err := Select(must(LoadSuite(SuiteStandard)), []string{"kb-first", "correct-shard"})
@@ -376,10 +433,7 @@ func TestStrataLintAndKnowledgeDir(t *testing.T) {
 		t.Fatalf("knowledgeDir default = %q", got)
 	}
 	bin := filepath.Join(t.TempDir(), "strata")
-	testutil.WriteFile(t, filepath.Dir(bin), "strata", "#!/bin/sh\necho \"$@\"\n[ \"$5\" = commit ] && exit 0\nexit 2\n")
-	if err := os.Chmod(bin, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteExecutable(t, bin, "#!/bin/sh\necho \"$@\"\n[ \"$5\" = commit ] && exit 0\nexit 2\n")
 	ok, out := strataLint(context.Background(), bin, dir, []string{"kb/a.md"})
 	if !ok || strings.TrimSpace(out) != "--root "+dir+" lint --stage commit kb/a.md" {
 		t.Fatalf("strataLint: %v %q", ok, out)

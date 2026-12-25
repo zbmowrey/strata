@@ -36,7 +36,9 @@ func Fleet(ctx context.Context, inst *config.Instance, local *index.Index, req R
 	wg.Go(func() { results[0], errs[0] = New(local).Search(ctx, req) })
 	for i, m := range members {
 		wg.Go(func() {
-			results[i+1], errs[i+1] = searchMember(ctx, m, req)
+			memberReq := req
+			memberReq.Scope.Private = false // the private tier never enters federation (spec 11 §3)
+			results[i+1], errs[i+1] = searchMember(ctx, m, memberReq)
 		})
 	}
 	wg.Wait()

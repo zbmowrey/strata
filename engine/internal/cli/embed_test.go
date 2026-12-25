@@ -106,7 +106,7 @@ func TestSearchDenseFused(t *testing.T) { //nolint:paralleltest // replaces the 
 	if !strings.Contains(errOut, "embedding 42 documents for dense search") {
 		t.Fatalf("backfill notice: %q", errOut)
 	}
-	if !strings.HasPrefix(out, "dense: gate=relaxed (no lexical hit matched every query term) → RRF k=5, lexical 1 : dense 5") ||
+	if !strings.HasPrefix(out, "dense: gate=relaxed (no lexical hit matched every query term) → RRF k=5, lexical 1 : dense 1") ||
 		!strings.Contains(out, "rollback-procedure") || !strings.Contains(out, "dense rank 1 cosine=") {
 		t.Fatalf("explain: %q", out)
 	}

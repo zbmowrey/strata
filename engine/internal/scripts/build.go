@@ -121,6 +121,9 @@ func Build(ctx context.Context, inst *config.Instance, s *Script, force bool) (B
 	if !Compiled(s.Runtime) {
 		return res, fail.New(fail.Usage, "only Go and Rust scripts are compiled; other runtimes run directly", "script %s has runtime %q", s.ID, s.Runtime)
 	}
+	if s.Pinned() { // every route (run, build <id>, --force, --all) ends here
+		return res, errPinned(s)
+	}
 	hash, err := SourceHash(inst, s)
 	if err != nil {
 		return res, err

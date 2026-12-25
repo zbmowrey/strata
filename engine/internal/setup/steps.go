@@ -31,6 +31,9 @@ func (r *run) scaffoldFiles() error {
 		{"synonyms.txt", ".strata/synonyms.txt"},
 		{"retrieval.yaml", ".strata/bench/retrieval.yaml"},
 	}
+	if !r.hasTyposConfig() {
+		files = append(files, struct{ tmpl, rel string }{"typos.toml", "_typos.toml"})
+	}
 	if r.opt.CI {
 		files = append(files, struct{ tmpl, rel string }{"ci.yml", ".github/workflows/strata.yml"})
 	}
@@ -50,6 +53,17 @@ func (r *run) scaffoldFiles() error {
 		}
 	}
 	return nil
+}
+
+// hasTyposConfig reports whether the repo root already holds a typos config
+// file; typos reads the first of these it finds, so a second would shadow it.
+func (r *run) hasTyposConfig() bool {
+	for _, name := range []string{"_typos.toml", "typos.toml", ".typos.toml"} {
+		if _, err := os.Stat(filepath.Join(r.inst.Root, name)); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // managed refreshes every Strata-owned block and generated file.

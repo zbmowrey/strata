@@ -32,7 +32,11 @@ and search marks the shard (drifted) as soon as a file's content differs, the sa
 
 Only the sources' hash and at change; updated and verified_at are yours to bump. Sources that
 do not name one existing file are skipped and counted: other kinds (not-file), globs, brace
-lists and free text (unresolvable), missing files, directories, unreadable files or revs.
+lists and free text (unresolvable), missing files, directories, unreadable files or revs,
+and files in a published package version (versioned: <name>@<semver>:<path> never changes).
+
+--source <ref> stamps only the source with that ref (the text in the shard's frontmatter;
+repeatable) and leaves the shard's other sources as they are.
 
 --all stamps every live shard, for adopting hashes; it skips sources whose file has already
 changed since the source was recorded (drifted): re-read those, then stamp them by id.`,
@@ -44,12 +48,13 @@ changed since the source was recorded (drifted): re-read those, then stamp them 
 	f := cmd.Flags()
 	f.BoolVar(&in.All, "all", false, "every live shard (skips already-drifted sources)")
 	f.BoolVar(&in.MissingOnly, "missing-only", false, "only sources that have no hash yet")
+	f.StringArrayVar(&in.Sources, "source", nil, "only the source with this ref, exactly as the frontmatter has it (repeatable; needs ids)")
 	f.BoolVar(&in.KeepDates, "keep-dates", false, "record the hash without setting at to today")
 	return cmd
 }
 
 // quietSkips are expected and not listed line by line.
-var quietSkips = []string{knowledge.SkipNotFile, knowledge.SkipHasHash}
+var quietSkips = []string{knowledge.SkipNotFile, knowledge.SkipHasHash, knowledge.SkipVersioned}
 
 func (a *app) runStamp(ctx context.Context, in knowledge.StampInput) error {
 	format, err := a.formatOr("line", "line", fmtJSON)

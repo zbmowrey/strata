@@ -20,6 +20,46 @@ func corpus() []Doc {
 	}
 }
 
+// TestNegationBodyMatch: a negation mismatch in title or summary drops a
+// title match but not a body match (R-58): a verbatim copy under a neutral
+// title is still a duplicate, reported on its body alone.
+func TestNegationBodyMatch(t *testing.T) {
+	t.Parallel()
+	docs := []Doc{
+		{ID: "no-pool", Title: "The app does not pool connections", Body: longBody},
+		{ID: "copy", Title: "The app does pool connections", Body: longBody},
+		{ID: "title-only", Title: "The app does pool connection", Body: "short"},
+	}
+	d := NewDupes(docs)
+	got := map[string]Pair{}
+	for _, p := range d.Pairs() {
+		got[d.Doc(p.A).ID+"+"+d.Doc(p.B).ID] = p
+	}
+	if p, ok := got["no-pool+copy"]; !ok || p.BodyJaccard < BodyJaccard || p.TitleDice != 0 {
+		t.Errorf("body match across a negation mismatch: %+v %v", p, ok)
+	}
+	if _, ok := got["no-pool+title-only"]; ok {
+		t.Error("title-only match across a negation mismatch is a contradiction, not a duplicate")
+	}
+	if p, ok := got["copy+title-only"]; !ok || p.TitleDice < TitleDice {
+		t.Errorf("same-negation title match: %+v %v", p, ok)
+	}
+	if len(got) != 2 {
+		t.Errorf("pairs: %v", got)
+	}
+	ms := d.Similar(Doc{ID: "new", Title: "The app does not pool connection", Body: longBody})
+	var ids []string
+	for _, m := range ms {
+		ids = append(ids, d.Doc(m.Index).ID)
+		if id := d.Doc(m.Index).ID; id != "no-pool" && m.TitleDice != 0 {
+			t.Errorf("%s: title score kept across a negation mismatch: %+v", id, m)
+		}
+	}
+	if s := strings.Join(ids, ","); s != "no-pool,copy" {
+		t.Errorf("similar: %q", s)
+	}
+}
+
 func TestPairs(t *testing.T) {
 	t.Parallel()
 	got := map[string]Pair{}

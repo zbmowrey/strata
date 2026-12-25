@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/zbmowrey/strata/engine/internal/config"
 	"github.com/zbmowrey/strata/engine/internal/fail"
+	"github.com/zbmowrey/strata/engine/internal/index"
 	"github.com/zbmowrey/strata/engine/internal/render"
 	"github.com/zbmowrey/strata/engine/internal/search"
 )
@@ -262,7 +264,10 @@ func (a *app) execSearch(ctx context.Context, raw string, q search.Query, alsos 
 func (a *app) searchRunner(ctx context.Context, inst *config.Instance, scope string) (func(search.Request) (*search.Result, error), func(), error) {
 	_, ix, err := a.openIndex(ctx)
 	if err != nil {
-		if fail.CodeOf(err) == fail.Locked {
+		// A lock is retryable, and an index of another schema version must
+		// stop the search: a full scan ranks differently, and a caller that
+		// passed --no-refresh is measuring the index.
+		if fail.CodeOf(err) == fail.Locked || errors.Is(err, index.ErrSchemaMismatch) {
 			return nil, nil, err
 		}
 		a.warnf("index unavailable (%v); falling back to a full scan without BM25 statistics", err)
@@ -384,7 +389,11 @@ func (a *app) printHitExplain(e *search.Explain, dense bool) error {
 	if !dense {
 		return nil
 	}
-	return a.printf("    lexical rank %s · dense rank %s cosine=%.4f · fused=%.4f\n", rankText(e.LexRank), rankText(e.DenseRank), e.Cosine, e.Fused)
+	named := ""
+	if e.ProjectRank > 0 {
+		named = fmt.Sprintf(" · named project rank %d", e.ProjectRank)
+	}
+	return a.printf("    lexical rank %s · dense rank %s cosine=%.4f%s · fused=%.4f\n", rankText(e.LexRank), rankText(e.DenseRank), e.Cosine, named, e.Fused)
 }
 
 // printHitDetail is --explain's per-hit block: the score breakdown and, with
@@ -413,7 +422,7 @@ func rankText(r int) string {
 	return strconv.Itoa(r)
 }
 
-// denseExplain describes the G5 gate decision.
+// denseExplain describes how the lexical list matched and the fusion weights.
 func denseExplain(d *search.Dense) string {
 	why := "a lexical hit matched every query term"
 	if d.Gate == search.GateRelaxed {
@@ -423,7 +432,7 @@ func denseExplain(d *search.Dense) string {
 		d.Gate, why, d.K, d.LexWeight, d.DenseWeight, d.Lexical, d.Candidates, d.Model, d.EmbedMS)
 }
 
-// explainHeader is --explain's preamble: the dense gate decision and the
+// explainHeader is --explain's preamble: how the lexical list matched and the
 // active search scopes.
 func (a *app) explainHeader(res *search.Result) error {
 	if res.Dense != nil {

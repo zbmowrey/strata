@@ -51,7 +51,7 @@ A search hit that other shards break on purpose (`departs_from`, [02](02-knowled
 | `archive` | `strata archive <id>…` (regenerates hubs) |
 | `lint` | `strata lint [paths…] [--fix] [--kind K] [--stage edit\|stop\|commit\|ci]` (the write-time rules' severity, default `ci`; [06](06-gates.md) §2.2) |
 | `hubs` | `strata hubs` (regenerate) |
-| `sources stamp` | `strata sources stamp [<id>…] [--all] [--missing-only] [--keep-dates]` records the content hash (`hash: "xxh3:<16 hex>"`) of each cited file in the shards' `kind: file` sources and sets their `at` to today ([02](02-knowledge.md) §2.1); ids or `--all`, not both. Prints the written paths, one `skipped (<reason>) <shard>: <ref>` line per source it could not stamp (`not-file` and `has-hash` are only counted), then `stamped N sources in M shards · U unchanged · K skipped (<reason> n, …)`; `--format json`: `{"v":1,"written":[…],"shards","stamped","unchanged","skipped":{"<reason>":n},"details":[{shard,ref,reason}]}`. Reasons: `not-file`, `unresolvable`, `missing`, `directory`, `unreadable`, `has-hash` (`--missing-only`), `drifted` (`--all`) |
+| `sources stamp` | `strata sources stamp [<id>…] [--all] [--source <ref>]… [--missing-only] [--keep-dates]` records the content hash (`hash: "xxh3:<16 hex>"`) of each cited file in the shards' `kind: file` sources and sets their `at` to today ([02](02-knowledge.md) §2.1); ids or `--all`, not both; `--source <ref>` (with ids) stamps only the source with that exact ref. Prints the written paths, one `skipped (<reason>) <shard>: <ref>` line per source it could not stamp (`not-file`, `has-hash` and `versioned` are only counted), then `stamped N sources in M shards · U unchanged · K skipped (<reason> n, …)`; `--format json`: `{"v":1,"written":[…],"shards","stamped","unchanged","skipped":{"<reason>":n},"details":[{shard,ref,reason}]}`. Reasons: `not-file`, `unresolvable`, `missing`, `directory`, `unreadable`, `has-hash` (`--missing-only`), `drifted` (`--all`) |
 | `questions` | `strata questions list\|show <id>\|ask "<q>" [--blocking id…]\|answer <id>` |
 
 ### Scripts
@@ -60,7 +60,9 @@ A search hit that other shards break on purpose (`departs_from`, [02](02-knowled
 | `new script` | `strata new script <domain>/<name> [--runtime go\|python\|rust]` (pick by purpose, D-041) |
 | `run` | `strata run <id> [--yes] [-- args…]` |
 | `scripts list` | `strata scripts list [--domain D] [--side S]` |
-| `scripts build` | `strata scripts build [<id>…\|--all]` (Go and Rust) |
+| `scripts build` | `strata scripts build [<id>…\|--all]` (Go and Rust; skips or refuses scripts with `build: pinned`) |
+| `scripts install` | `strata scripts install <id> --candidate DIR --sha256 HASH` (pinned scripts only; verified candidate, atomic, prior binary retained) |
+| `scripts rollback` | `strata scripts rollback <id> [--sha256 HASH]` (pinned scripts only; restores the retained previous binary) |
 | `scripts catalog` | `strata scripts catalog` (regenerate) |
 
 ### Playbooks
@@ -76,7 +78,7 @@ A search hit that other shards break on purpose (`departs_from`, [02](02-knowled
 `strata garden [--plan] [--auto] [--format json]` (deterministic phase; judgment phase is `/garden` in the plugin). Run control ([07](07-gardener.md) §3, §9): `garden start [--launcher manual|headless]` · `garden finish [--fence N] […]` (without an `origin` remote: keeps the branch, or with `local_merge = "ff"` fast-forwards the default branch when it still points at the run's base; json adds `branch`, `digest`, `merged`) · `garden abort` · `garden resume [--force]` · `garden task start|done|skip|escalate <task-id> [--note …]` · `garden status` · `garden dismiss <task-id> [--reason …]` (never plan this scriptify task again; 07 §2) · `garden launch [--resume] [--dry-run]` (`garden supervise` is internal).
 
 ### Claude integration
-`strata hook <session-start\|pre-edit\|post-edit\|post-bash\|stop\|pre-compact> [--subagent]` (reads stdin JSON) · `strata perms sync`.
+`strata hook <session-start\|pre-edit\|post-edit\|pre-bash\|post-bash\|stop\|pre-compact> [--subagent]` (reads stdin JSON) · `strata perms sync`.
 
 ### Embeddings
 `strata embed install [--from DIR]` (download the pinned model, ~134 MB, sha256-verified, atomic per file, idempotent; the only networked command; `--from` copies a local directory instead) · `embed status` (installed?, path, size, model id, `search.dense`, documents with vectors; `--format json`) · `embed index` (refresh, then embed every shard and inbox item that lacks a vector; search does this on demand) · `embed remove` (delete the model directory). See [embeddings](../embeddings.md).
@@ -131,7 +133,7 @@ phrase_synonyms = false   # match multi-word synonym phrases (≤4 query tokens)
 relax_gate_df = 0         # >0: the any-term fallback only scores docs holding a term with df ≤ this fraction (all terms still scored); engages only when that limit is ≥ 50 docs; 0.01 cut p95 at 100k from 129 to 20 ms
 tag_drive = false         # true: a tag filter with ≤ 100 docs drives the plan (FTS probed per tagged doc); results identical; tag-filtered p95 at 100k 208 → 42 ms
 skip_counts = false       # true: skip count queries whose answer is known (relaxed total; totals below the candidate pool); results identical; 100k p95 35 → 31 ms
-dense = "auto"            # "auto" (default): fuse local embedding similarity with the lexical ranking (rule G5, 03 §4 step 7) when the model is installed (`strata embed install`); "off": lexical only. See docs/embeddings.md
+dense = "auto"            # "auto" (default): fuse local embedding similarity with the lexical ranking (03 §4 step 7) when the model is installed (`strata embed install`); "off": lexical only. See docs/embeddings.md
 fuzzy_ranked = false      # true: when a query word has no index hit, pick typo candidates by trigram bm25 over the missing words (not the first rows in rowid order) and score similarity on those words only; the typo stage then runs only for a missing word, so results do not depend on index build history; at 100k typo-id recall@1 0 → 0.79, typo-name 0.01 → 0.78
 drift_check = true        # mark listed/shown shards whose cited file no longer matches a source's `hash` (03 §6.1); one stat per cited file of the hits returned; no ranking effect
 scope_demote = 0.5        # default multiplier for a hit in a search scope that the request did not activate (03 §4a); > 0, ≤ 1
@@ -187,6 +189,9 @@ superseded_grace_days = 30   # archive-superseded after this many days since upd
 aging_days = 90              # draft/deprecated older than this → question
 local_merge = "off"          # off | ff — fast-forward the default branch at a remote-less finish (D-039)
 source_drift = true          # plan reverify-drift when a `kind: file` source's content hash differs, or (no hash) it changed after its `at` (07 §2)
+conflict_min_shared_words = 3 # resolve-conflict: content words two statements must share to be one claim (07 §2)
+conflict_max_word_diff = 1   # … and at most this many words in only one of them
+conflict_max_extra_words = 3 # … or one holds all the other's words plus at most this many (a qualifier)
 debt_inbox_days = 3          # debt is due when any threshold is crossed (07 §9.1)
 debt_tasks = 10
 debt_days = 7

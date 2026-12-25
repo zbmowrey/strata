@@ -2,6 +2,7 @@ package bench
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -101,6 +102,28 @@ func TestRunRetrievalAndBaseline(t *testing.T) {
 	testutil.WriteFile(t, dir, RetrievalFile, "not: [yaml")
 	if _, err := LoadGolden(inst); fail.CodeOf(err) != fail.Usage {
 		t.Fatalf("bad yaml: %v", err)
+	}
+}
+
+func TestLoadGoldenGradeRange(t *testing.T) {
+	t.Parallel()
+	for grade, refused := range map[string]bool{"0": false, "3": false, "4": true, "1024": true, "-1": true} {
+		dir := testutil.CopyFixture(t, "instance-basic")
+		inst, err := config.Open(dir, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		testutil.WriteFile(t, dir, RetrievalFile, "- q: \"tests hang\"\n  relevant: { doc-a: "+grade+" }\n")
+		_, err = LoadGolden(inst)
+		if !refused {
+			if err != nil {
+				t.Errorf("grade %s: %v", grade, err)
+			}
+			continue
+		}
+		if fail.CodeOf(err) != fail.Usage || !strings.Contains(err.Error(), "tests hang") || !strings.Contains(err.Error(), "doc-a") {
+			t.Errorf("grade %s: err = %v", grade, err)
+		}
 	}
 }
 

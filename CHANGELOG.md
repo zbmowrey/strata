@@ -6,6 +6,271 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+### Changed
+
+- **Blocking messages name the way out.** Findings that gave none now carry a hint (a gate tool that failed,
+  an `exit` gate, a fix-mode gate run without `--fix`, a Go package that failed to build, a bad baseline or
+  unreadable file), and the edit-guard messages say what to do (gardener writes to the private
+  tier, generated catalogs, managed blocks, hubs, which now name `strata hubs`, and the projects `.gitignore` block,
+  which named a command that does not exist and now names `strata gitignore sync`). What blocks is unchanged.
+- **The secrets gate scans only what changed.** A repo-scope `gitleaks dir .` gate now skips files that an
+  earlier scan found clean under the same rules, with the same coverage as before (tracked, untracked and
+  git-ignored files). On a 43k-file repository a commit's scan went from about 318 to 2.5 CPU seconds. A
+  change to the gitleaks binary, its config or `.gitleaksignore` scans the whole tree again, and so does the
+  first scan after 24 hours. A scan is recorded only when gitleaks logged no problem, the rules did not change
+  meanwhile and every file it was given is still there. Whole scans run one at a time, at low priority and on a
+  third of the CPUs; runs queued in one repository wait for the first and reuse its result. No configuration
+  change is needed.
+- **A remote-only `destructive` script no longer has to invent `writes`:** lint accepts `side_effect: destructive` with an empty `writes` list when `network` hosts are declared (`script/writes` still fires when both are empty). `strata run` still refuses it without `--yes`.
+- **Lexical and embedding results now count equally in search.** The embedding list used to get weight 5 when no
+  document matched every query word, so one long page that lists everything, such as a generated hub, could change the
+  ranking of every other note. On know's 428 judged questions nDCG@10 rises from 0.555 to 0.576; on 190 sealed ones from
+  0.524 to 0.600, with 132 fewer tokens read per question. `--explain` still prints `gate=strict|relaxed`; it changes
+  no rank.
+
+### Fixed
+
+- **A search or `show` running while a shard is re-indexed no longer loses that shard.** Each request runs
+  several SQL statements joined by rowid, and re-indexing a file gives its documents new rowids, so a refresh
+  committed between two statements dropped the edited document from the results without a warning. Every
+  request now reads one snapshot of the index (one read transaction).
+- **A damaged page in the index's file table is repaired.** Damage there fails the freshness check rather than
+  the query, so the existing repair never ran and every later search used the slower full scan with a
+  different ranking. Opening the index now rebuilds it, with the usual "index was corrupt" warning.
+- **The garden plans `resolve-conflict` for notes that state one thing with a different value in
+  different words** ("Ledger remembers idempotency ids for 36 hours", "Ledger idempotency window is
+  60 hours"). The detector asked for near-identical wording (at most one differing word), so on
+  know's L-189 corpus it planned none of the six such pairs; it now plans five, and the false
+  conflicts stay at one. Both notes must state a unit; no configuration key changed.
+- **Garden conflicts compare amounts, not spellings.** Time and size values are converted to one unit
+  first ("60 minutes" agrees with "1 hour", "2 GB" with "2048 MB" and "2000 MB"), "expire after 5
+  minutes" no longer counts as a negation, synonyms such as prod and production are one word, and
+  values of different attributes (connect and idle timeout, an interval and a run time) are not
+  compared. On 40 review pairs it plans 6 of 22 non-contradictions, was 10, and 10 of 18 contradictions,
+  was 9.
+- **A search that names a project finds its records.** With dense search on, project records (handoff, plan,
+  log entries) have no vectors and sank below every shard that does. When the query holds a project's slug, the
+  3 best lexical matches among its records now join the fusion as a list of their own. A slug of one word, or one
+  that is also the id of a shard or other document (usually an app), counts only beside the word "project". On know's 40 project questions the right record is in the top 5 for 36 (0 before), with no
+  significant change on its 428-question gate suite. `--explain` shows the named project rank.
+- **The engine's tests pass with `GOFLAGS=-trimpath`,** so its pre-commit hook no longer rejects every commit on
+  a machine that sets it.
+
+### Added
+
+- **Recovery tests, run by `just test` and CI** (know R-16 S-1, S-2, S-3, S-5): searches during edits, a refresh
+  killed with SIGKILL before its commit, every page of the index damaged in turn, and a disk that fills up
+  during a refresh.
+- **Performance budgets at 100k shards.** `strata bench perf --corpus DIR` applies them to a corpus of 50,000
+  files or more, without the 10k baseline (docs/spec/01-architecture.md §7).
+
+### Added
+
+- **`strata bench protocol --claude <program>`** runs the evals with that Claude Code program instead of the
+  `claude` on PATH, for terminals whose wrapper delays each permission denial.
+
+### Fixed
+
+- **A new Python script passes its own gates.** `py-test` runs each script's tests in their own process, so a
+  second script's `test_main.py` no longer collides with the first; `strata new script` and `strata init` write a
+  `pyrightconfig.json` that finds `strata_lib` (only when the repository has no pyright configuration); the
+  scaffolded files are ruff-formatted. Existing instances: copy the new `py-test` `cmd` into `gates.toml`.
+- **Protocol evals read quoted commands whole.** A `;`, `|`, `&&` or newline inside a quoted note no longer
+  splits the command, so a correct `strata capture "a; b" --type gotcha` counts.
+- **The python profile's `py-audit` gate no longer crashes with some uv-managed Pythons.** uv resolves the pins
+  and pip-audit only looks them up; no virtual environment is built. Dev groups and workspace members are
+  audited too, a stale `uv.lock` fails, and git dependencies are listed as skipped. Existing instances keep their `gates.toml`:
+  copy the new `cmd` from `strata init` output to get the fix.
+
+## [0.1.44] - 2026-12-16
+
+### Changed
+
+- **Managed CLAUDE.md block compressed 42%** (4505 to 2613 characters): all seven rules kept, prose and repeated wording dropped. Run `strata upgrade` to refresh an instance.
+
+## [0.1.43] - 2026-12-16
+
+### Changed
+
+- **Plugin agent descriptions shortened** (gardener, scout, scribe, scriptsmith, verifier): description text loaded into every session drops from 1842 to 976 characters, trigger conditions kept.
+
+## [0.1.42] - 2026-12-15
+
+### Fixed
+
+- **A frontmatter-only change to a cited markdown file is no longer drift (R-83).** A source `hash` on a
+  `.md` / `.markdown` / `.mdx` file now covers the body after its YAML frontmatter, so the garden's run-start
+  normalize (which reorders keys such as `verified_at`) and `strata sources stamp` on one shard no longer
+  drift every shard that cites it. Hashes recorded earlier cover the raw bytes: they still match an
+  unchanged file, and when the file changed the garden looks up the recorded version in git history (last
+  50 versions) and flags it only if the body differs. Sources without a hash get the same body check
+  against the last version committed on or before `at`. `sources stamp` writes the body hash and
+  `--all` no longer skips such sources as drifted. The search drift marker's cache table is now
+  `source_stat2` (it stores both hashes).
+
+- **`strata init` scaffolds a `_typos.toml` that ignores source hashes.** The typos gate read the hex in
+  `hash: "xxh3:<16 hex>"` as words (about one stamped hash in 27 holds a hex run that typos corrects) and failed
+  `strata check`. Init now creates `_typos.toml` with `extend-ignore-re = ['xxh3:[0-9a-f]{16}']` when the
+  repo has no `_typos.toml`, `typos.toml` or `.typos.toml` of its own.
+
+## [0.1.41] - 2026-12-13
+
+### Changed
+
+- **`strata project log` accepts several flags in one call.** `--tried "a" --learned "b"` appends one
+  chronicle line per flag, in the flag-list order, and prints the log path once. It used to refuse
+  with "pass exactly one of --…", which workers hit about 34 times in 30 sessions in a week.
+
+## [0.1.40] - 2026-12-13
+
+### Changed
+
+- **The `hubs/stale` fix hint names the whole fix:** `strata hubs && git add knowledge/_hubs`, then
+  retry the commit. Running `strata hubs` alone left the regenerated hubs unstaged, so the commit
+  was blocked a second time.
+
+## [0.1.39] - 2026-12-13
+
+### Changed
+
+- **New shards state the size limits where the author writes.** The title and summary fill
+  markers now read `max_title` and `max_summary` from `[knowledge]` in config instead of fixed
+  numbers, and `strata new shard` and `strata file --new` add the body budget (`max_body_bytes`,
+  `max_body_lines`) with a `strata check --changed` hint to the body's first remaining fill marker,
+  which filling it removes. `size/summary` and `size/body-bytes` were the most frequent blocking
+  findings in the testbed's weekly retro (86 and 64 hits).
+
+## [0.1.38] - 2026-12-11
+
+### Added
+
+- **`strata lint` warns when more than one document declares an alias (`alias/shared`).** Since
+  0.1.36 a shared alias resolves by a fixed rule (a document whose id it is, else the best kind,
+  then the lowest id), so the answer is stable, but usually some of the declarers are the wrong
+  document for the phrase. The new rule reports the alias on every declaring shard, hub, question,
+  script and playbook, naming the other declarers and the document `alias_owner` picks, with the
+  hint to keep the alias on the one document the phrase names. It is a warning at every stage and
+  never blocks (on the testbed instance it reports 75 warnings over 36 shared aliases, a count
+  falling as those aliases are cleaned); a deliberate case is baselined like any finding.
+  `strata gates explain strata-lint/alias/shared` explains it: the explain command now prints an
+  `about:` line for `strata-lint` rules the engine documents.
+
+### Changed
+
+- **Aliases are stored trimmed as well as lowercased.** The index and the new lint rule share one
+  key (`schema.AliasKey`); an alias quoted with surrounding spaces now matches its trimmed form,
+  and an empty alias is no longer stored. The kind order for id and alias ownership now lives in
+  one place (`corpus.OwnerOrder`), from which the SQL `alias_owner` view's ranking is generated.
+
+## [0.1.37] - 2026-12-11
+
+### Fixed
+
+- **One session's unfinished file no longer blocks every other session's stop.** The stop stage
+  checks every changed file in the working tree, so with parallel sessions in one tree (eight
+  Claude workers in the testbed) an untracked manifest with placeholders from one task blocked all
+  of them. The hooks now claim each file a session changes: `post-edit` for Edit and Write, and a
+  new `pre-bash` hook plus `post-bash` for Bash, by fingerprinting the changed files before and
+  after each command. At `stop`, blocking findings in a file another session wrote last, and this
+  one never touched, are shown as a "not yours" advisory instead of blocking; the owning session
+  is still blocked, and `commit` and `ci` are unchanged. A file no session holds a current claim
+  on still blocks everyone (fail closed). Run `strata upgrade` to wire `pre-bash`;
+  `post-bash`'s timeout rises from 2 s to 5 s. D-044, spec 06 §2.3.
+
+## [0.1.36] - 2026-12-11
+
+### Fixed
+
+- **An alias that several documents declare now resolves the same way whatever the index's
+  history.** The `aliases` table held one row per alias, and the first document indexed with it
+  kept it: a cold build followed file-walk order, an incremental index its own history, and
+  deleting or editing the owner dropped the alias even though another document still declared it
+  (`strata show <alias>` then opened another document or exited 3). A replay of 50 git-history
+  checkouts on the testbed instance found the incremental index differing from a cold rebuild at
+  29 steps, every difference an alias row. The table now keeps every (alias, document) pair, and
+  a new `alias_owner` view picks the owner on read: an exact id match first, then the best kind
+  by the id-collision rank (shard, hub, question, script, playbook, inbox, project), then the
+  lowest id. `show`, the exact-match short-circuit in search and link resolution in the graph
+  read it. The index schema version rises from 3 to 4, so the first command after upgrading
+  rebuilds the index (with `--no-refresh` it is refused until then, as for every schema change).
+
+- **`drifted_sources` lists the changed refs in the order the shard writes them.** It followed
+  Go map order, so two identical searches could return the same refs in a different order.
+
+## [0.1.35] - 2026-12-11
+
+### Fixed
+
+- **`search --scope fleet --private` no longer returns a federation member's private documents.**
+  The request reached every member unchanged, so a member's `knowledge/_private/` notes were
+  returned and their ids written to the hub's telemetry, against spec 11 section 3 (the private
+  tier never enters federation). Members are now searched with the private tier off; `--private`
+  still includes the hub's own.
+
+## [0.1.34] - 2026-12-10
+
+### Fixed
+
+- **The garden no longer plans `resolve-conflict` for shards that only share a topic.** The
+  detector raised a pair when one side's title and summary held a negation word anywhere and the
+  titles shared two words; on the testbed instance that planned 889 tasks, and none of 25 reviewed
+  was a contradiction. It now aligns the two shards' statements (title, summary and body clauses)
+  and raises a pair only when two statements make the same claim and disagree in polarity (a
+  negation or an antonym such as disabled/enabled) or in a value of one unit (60 against 90
+  seconds, PostgreSQL 15 against 16). On the same corpus 10 tasks are planned (0 of the 25). In the
+  new fixture of planted contradictions it finds 39 of 40 and plans none of 22 topic-similar
+  non-contradictions; the old rule found 9 and planned 7. Evidence now carries the two `claims` and
+  `differs`. New `[garden]` keys `conflict_min_shared_words` (3), `conflict_max_word_diff` (1) and
+  `conflict_max_extra_words` (3); no existing key changed.
+
+- **A test that runs a fake tool no longer fails with "text file busy".** The tests wrote an
+  executable and ran it while other tests forked, so a forked child could still hold the file open
+  (seen once in CI on `TestModuleGatesRunPerModule`). Fake tools are now written by
+  `testutil.WriteExecutable`, which holds `syscall.ForkLock` while the file is open.
+
+## [0.1.33] - 2026-12-10
+
+### Fixed
+
+- **Source refs `<path>@<sha>` and `<name>@<semver>:<path>` no longer plan false drift (know
+  roadmap R-83).** The garden read both forms as paths that do not exist and planned
+  `reverify-drift` with `via: missing`. `<path>@<sha>` (a path inside a git checkout pinned to a
+  commit, no colon) is now read like `<dir>@<sha>:<path>`: when the suffix is 7 to 40 hex digits,
+  the path lies inside a git work tree and no file is literally named so, the working-tree file is
+  checked. `<name>@<semver>:<path>` (a file in a published package version, such as
+  `laravel-rust@0.1.4:src/foo.rs`) is immutable: it is never drifted, missing or unresolved in a
+  garden plan, search does not check it, and `strata sources stamp` skips it as `versioned`. No
+  registry is read. A directory named `<name>@<semver>` in the instance root keeps the old reading.
+
+### Added
+
+- **`strata sources stamp <id> --source <ref>`** stamps only the source with that ref (the exact
+  text in the shard's frontmatter; repeatable) and leaves the shard's other sources' `hash` and `at`
+  unchanged. A ref that none of the given shards cites is a usage error and nothing is written.
+  Without the flag the command behaves as before.
+
+### Security
+
+- Go toolchain 1.27.4 → 1.27.5 for four advisories (among them GO-2026-7052, net/http, and GO-2026-7038, encoding/json) in the
+  standard library, flagged by govulncheck.
+
+## [0.1.32] - 2026-12-10
+
+### Fixed
+
+- **`--no-refresh` no longer empties an index of another schema version (know lab L-082).** A
+  version mismatch rebuilds the index, but with `--no-refresh` nothing filled the new one: the
+  command deleted the old index, exited 0 and printed `no results`. It now leaves the index alone
+  and exits 1 with `index schema version mismatch: the index has schema version 2, this strata
+  reads 3`, and a hint to run once without `--no-refresh`. The default path is unchanged (rebuild,
+  then answer).
+
+- **A headless garden pass can run its own recipes (know lab L-085).** `strata garden launch` now
+  allows the gardener `strata archive`, `strata supersede`, `strata hubs` and `strata sources stamp`,
+  the commands the garden skill's recipes name. Without them a headless pass on a corpus with 24
+  planted defects verified 11 against their sources, reconciled none and escalated 19 of 33 tasks;
+  with them it reconciled 20 and seeded-question accuracy rose from 45 to 69 of 72 (post hoc run).
+
 ## [0.1.31] - 2026-12-10
 
 ### Added

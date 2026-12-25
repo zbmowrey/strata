@@ -31,6 +31,20 @@ const (
 // Kinds lists every kind in display order.
 var Kinds = []Kind{Shard, Hub, Inbox, Question, Script, Playbook, Project}
 
+// OwnerOrder ranks kinds for id and alias ownership, best first: on an id
+// collision the better kind keeps the bare id, and among the documents that
+// declare one alias the better kind owns it (the index's alias_owner view,
+// the strata-lint alias/shared rule).
+var OwnerOrder = []Kind{Shard, Hub, Question, Script, Playbook, Inbox, Project}
+
+// OwnerRank is k's position in OwnerOrder; an unknown kind ranks last.
+func OwnerRank(k Kind) int {
+	if i := slices.Index(OwnerOrder, k); i >= 0 {
+		return i
+	}
+	return len(OwnerOrder) - 1
+}
+
 // File is one discovered source file.
 type File struct {
 	Rel      string // slash-separated path relative to the instance root

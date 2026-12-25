@@ -21,6 +21,16 @@
             "timeout": 5
           }
         ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "strata hook pre-bash",
+            "timeout": 5
+          }
+        ]
       }
     ],
     "PostToolUse": [
@@ -40,7 +50,7 @@
           {
             "type": "command",
             "command": "strata hook post-bash",
-            "timeout": 2
+            "timeout": 5
           }
         ]
       }

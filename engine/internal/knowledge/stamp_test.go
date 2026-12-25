@@ -111,11 +111,12 @@ func TestStampSkips(t *testing.T) {
 		"  - { kind: file, ref: \""+dir+" nope:notes/a.yaml\", at: 2026-10-01 }\n"+
 		"  - { kind: url, ref: \"https://x.example\", at: 2026-10-01 }\n"+
 		"  - { kind: session, ref: s-1 }\n"+
-		"  - { kind: commit, ref: abc1234 }\n")
+		"  - { kind: commit, ref: abc1234 }\n"+
+		"  - { kind: file, ref: \"laravel-rust@0.1.4:src/foo.rs\", at: 2026-10-01 }\n")
 	before := read(t, dir, rel)
 	res := stamp(t, s, StampInput{IDs: []string{"stamp-skips"}, MissingOnly: true, KeepDates: true})
-	want := map[string]int{SkipHasHash: 1, SkipMissing: 1, SkipDirectory: 1, SkipUnresolvable: 3, SkipUnreadable: 1, SkipNotFile: 3}
-	if diff := cmp.Diff(want, res.Skipped); diff != "" || res.Stamped != 1 || len(res.Details) != 10 || res.Shards != 1 {
+	want := map[string]int{SkipHasHash: 1, SkipMissing: 1, SkipDirectory: 1, SkipUnresolvable: 3, SkipUnreadable: 1, SkipNotFile: 3, SkipVersioned: 1}
+	if diff := cmp.Diff(want, res.Skipped); diff != "" || res.Stamped != 1 || len(res.Details) != 11 || res.Shards != 1 {
 		t.Fatalf("skips (-want +got):\n%s\n%+v", diff, res)
 	}
 	ha := srcref.HashBytes([]byte("replicas: 2\n"))
@@ -136,6 +137,61 @@ func TestStampSkips(t *testing.T) {
 	}
 	if _, err := s.Stamp(context.Background(), StampInput{IDs: []string{"no-such-shard"}}); fail.CodeOf(err) != fail.Partial {
 		t.Errorf("unknown id: %v", err)
+	}
+}
+
+// TestStampOneSource: --source stamps the named source only; the shard's
+// other sources keep their hash and date, and are not counted.
+func TestStampOneSource(t *testing.T) {
+	t.Parallel()
+	s, dir := newStore(t)
+	testutil.WriteFile(t, dir, "notes/a.yaml", "replicas: 2\n")
+	testutil.WriteFile(t, dir, "notes/b.md", "b\n")
+	testutil.WriteFile(t, dir, ".git/HEAD", "ref: refs/heads/main\n") // the instance is a git work tree
+	ha, hb := srcref.HashBytes([]byte("replicas: 2\n")), srcref.HashBytes([]byte("b\n"))
+	old := "xxh3:0000000000000000"
+	src := "sources:\n" +
+		"  - { kind: file, ref: \"notes/a.yaml (replicas)\", at: 2026-10-01, hash: \"" + old + "\" }\n" +
+		"  - { kind: file, ref: notes/b.md, at: 2026-10-01, hash: \"" + old + "\" }\n" +
+		"  - { kind: file, ref: notes/b.md@f509f54, at: 2026-10-01 }\n" +
+		"  - { kind: file, ref: notes/gone.yaml, at: 2026-10-01 }\n" +
+		"  - { kind: session, ref: s-1 }\n"
+	rel := stampDoc(t, dir, "stamp-one", src)
+	stampDoc(t, dir, "stamp-other", "sources:\n  - { kind: file, ref: notes/b.md, at: 2026-10-01 }\n")
+	before := read(t, dir, rel)
+
+	// Refused before anything is written: an unknown ref, or --all.
+	for name, in := range map[string]StampInput{
+		"unknown":      {IDs: []string{"stamp-one"}, Sources: []string{"notes/a.yaml"}},
+		"one unknown":  {IDs: []string{"stamp-one"}, Sources: []string{"notes/b.md", "notes/none.md"}},
+		"with --all":   {All: true, Sources: []string{"notes/b.md"}},
+		"other shard":  {IDs: []string{"stamp-other"}, Sources: []string{"notes/gone.yaml"}},
+		"empty source": {IDs: []string{"stamp-one"}, Sources: []string{""}},
+	} {
+		if _, err := s.Stamp(context.Background(), in); fail.CodeOf(err) != fail.Usage {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if read(t, dir, rel) != before {
+		t.Fatal("a refused run wrote the shard")
+	}
+
+	res := stamp(t, s, StampInput{IDs: []string{"stamp-one"}, Sources: []string{"notes/b.md"}})
+	want := strings.Replace(before, "ref: notes/b.md, at: 2026-10-01, hash: \""+old+"\"", "ref: notes/b.md, at: 2026-11-07, hash: \""+hb+"\"", 1)
+	if diff := cmp.Diff(want, read(t, dir, rel)); diff != "" || res.Stamped != 1 || res.Unchanged != 0 || len(res.Details) != 0 {
+		t.Fatalf("one source (-want +got):\n%s\n%+v", diff, res)
+	}
+	// Several, the path@sha form included; a skipped one is still reported.
+	res = stamp(t, s, StampInput{IDs: []string{"stamp-one"}, Sources: []string{"notes/a.yaml (replicas)", " notes/b.md@f509f54 ", "notes/gone.yaml"}})
+	want = strings.Replace(want, "at: 2026-10-01, hash: \""+old+"\"", "at: 2026-11-07, hash: \""+ha+"\"", 1)
+	want = strings.Replace(want, "ref: notes/b.md@f509f54, at: 2026-10-01", "ref: notes/b.md@f509f54, at: 2026-11-07, hash: \""+hb+"\"", 1)
+	if diff := cmp.Diff(want, read(t, dir, rel)); diff != "" || res.Stamped != 2 || res.Skipped[SkipMissing] != 1 || len(res.Details) != 1 {
+		t.Fatalf("three sources (-want +got):\n%s\n%+v", diff, res)
+	}
+	// With several shards the ref is stamped wherever it is cited.
+	res = stamp(t, s, StampInput{IDs: []string{"stamp-one", "stamp-other"}, Sources: []string{"notes/b.md"}})
+	if res.Stamped != 1 || res.Unchanged != 1 || len(res.Written) != 1 || res.Shards != 2 {
+		t.Errorf("two shards: %+v", res)
 	}
 }
 

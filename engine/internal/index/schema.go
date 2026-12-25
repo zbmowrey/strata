@@ -3,10 +3,30 @@
 // corruption recovery. The index is disposable; markdown is the truth.
 package index
 
+import (
+	"strconv"
+	"strings"
+
+	"github.com/zbmowrey/strata/engine/internal/corpus"
+)
+
 // SchemaVersion is stored in PRAGMA user_version; a mismatch rebuilds.
 // 2: the vectors table (dense retrieval, docs/embeddings.md).
 // 3: the departures table (departs_from edges, docs/spec/02-knowledge.md §2.4).
-const SchemaVersion = 3
+// 4: aliases keyed on (alias, doc), owner chosen on read by alias_owner.
+const SchemaVersion = 4
+
+// kindRankSQL is corpus.OwnerRank as an SQL expression over a kind column.
+func kindRankSQL(col string) string {
+	var b strings.Builder
+	b.WriteString("CASE " + col)
+	last := len(corpus.OwnerOrder) - 1
+	for i, k := range corpus.OwnerOrder[:last] {
+		b.WriteString(" WHEN '" + string(k) + "' THEN " + strconv.Itoa(i))
+	}
+	b.WriteString(" ELSE " + strconv.Itoa(last) + " END")
+	return b.String()
+}
 
 // FTSColumns is the FTS column order; bm25 weights are passed in this order.
 var FTSColumns = []string{"title", "aliases", "summary", "tags", "headings", "body"}
@@ -31,8 +51,14 @@ var schemaSQL = []string{
 	`CREATE TABLE tags (doc INT, tag TEXT)`,
 	`CREATE INDEX tags_tag ON tags(tag)`,
 	`CREATE INDEX tags_doc ON tags(doc)`,
-	`CREATE TABLE aliases (alias TEXT PRIMARY KEY, doc INT) WITHOUT ROWID`,
+	// Every (alias, document) declaration is kept; alias_owner picks the one
+	// document an alias names by a fixed rule (kind rank, then id), so the
+	// answer never depends on the order the index saw the files in.
+	`CREATE TABLE aliases (alias TEXT NOT NULL, doc INT NOT NULL, PRIMARY KEY (alias, doc)) WITHOUT ROWID`,
 	`CREATE INDEX aliases_doc ON aliases(doc)`,
+	`CREATE VIEW alias_owner(alias, doc) AS SELECT a.alias, a.doc FROM aliases a
+		WHERE a.doc = (SELECT o.doc FROM aliases o JOIN docs d ON d.rowid = o.doc WHERE o.alias = a.alias
+			ORDER BY ` + kindRankSQL("d.kind") + `, d.id LIMIT 1)`,
 	`CREATE TABLE links (src INT, dst_id TEXT, anchor TEXT, kind TEXT)`,
 	`CREATE INDEX links_dst ON links(dst_id)`,
 	`CREATE INDEX links_src ON links(src)`,

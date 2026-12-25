@@ -34,12 +34,15 @@ const (
 // gardenerTools are what a headless gardener may run without a prompt, on
 // top of perms.Allowlist. Edits need no rule: acceptEdits approves them
 // inside the working directory (the worktree) only. Nothing here pushes,
-// opens a PR, merges or aborts: that is the supervisor's job.
+// opens a PR, merges or aborts: that is the supervisor's job. archive,
+// supersede, hubs and sources stamp are the commands the garden recipes
+// name; without them a headless pass escalates most of its plan (know L-085).
 var gardenerTools = []string{
 	"Read", "Glob", "Grep",
 	"Bash(strata new:*)", "Bash(strata questions ask:*)", "Bash(strata questions show:*)",
 	"Bash(strata garden task:*)", "Bash(strata scripts list:*)", "Bash(strata gates explain:*)",
 	"Bash(strata bench retrieval:*)",
+	"Bash(strata archive:*)", "Bash(strata supersede:*)", "Bash(strata hubs:*)", "Bash(strata sources stamp:*)",
 	"Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)",
 	"Bash(git add:*)", "Bash(git commit:*)", "Bash(git mv:*)", "Bash(git rm:*)",
 }

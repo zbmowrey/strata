@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"errors"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -123,6 +125,114 @@ func TestDepsGateTargetsGoMod(t *testing.T) {
 	}
 	if !slices.Contains(g.AppliesTo, "**/go.mod") || slices.Contains(g.AppliesTo, "**/go.sum") {
 		t.Fatalf("deps applies_to = %v, want **/go.mod and no **/go.sum", g.AppliesTo)
+	}
+}
+
+// pip-audit must not build its own environment: with some uv-managed Pythons
+// that aborts, and py-audit then fails in every new Python instance. The stubs
+// stand in for uv and uvx; a failed export must fail the gate.
+func TestPyAuditUsesResolvedPins(t *testing.T) {
+	t.Parallel()
+	raw, err := scaffold.RenderGates([]string{"python"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := gates.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, ok := cfg.Get("py-audit")
+	if !ok {
+		t.Fatal("no py-audit gate")
+	}
+	bin := t.TempDir()
+	stub := func(name, body string) {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stub("uv", "[ -f broken ] && exit 2\necho \"$1==1.0\"\n")
+	stub("uvx", "echo \"$@\"; cat\n")
+	audit := func(files ...string) (string, error) {
+		dir := t.TempDir()
+		for _, f := range files {
+			testutil.WriteFile(t, dir, f, "")
+		}
+		cmd := exec.CommandContext(t.Context(), g.Cmd[0], g.Cmd[1:]...)
+		cmd.Dir, cmd.Env = dir, append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+		out, err := cmd.Output()
+		return string(out), err
+	}
+	for _, flag := range []string{"--locked", "--no-hashes", "--all-packages"} { // stale lock fails; git dependencies pass; workspace members count
+		if !strings.Contains(g.Cmd[2], flag) {
+			t.Errorf("py-audit lacks %s: %v", flag, g.Cmd)
+		}
+	}
+	const flags = "pip-audit -r /dev/stdin --no-deps --disable-pip\n"
+	if out, err := audit("uv.lock"); err != nil || out != flags+"export==1.0\n" {
+		t.Errorf("with a lockfile: %q %v", out, err)
+	}
+	if out, err := audit("pyproject.toml"); err != nil || out != flags+"pip==1.0\n" {
+		t.Errorf("without a lockfile: %q %v", out, err)
+	}
+	if out, err := audit("uv.lock", "broken"); err == nil {
+		t.Errorf("a failed export passed: %q", out)
+	}
+}
+
+// Each script's tests run in their own process (all scripts are called main),
+// the rest of the repository in one more; any failure fails the gate.
+func TestPyTestRunsEachScriptAlone(t *testing.T) {
+	t.Parallel()
+	raw, err := scaffold.RenderGates([]string{"python"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := gates.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, ok := cfg.Get("py-test")
+	if !ok {
+		t.Fatal("no py-test gate")
+	}
+	bin := t.TempDir()
+	// The stub logs its arguments and exits with the code in rc-<script>, or rc-rest.
+	stub := "#!/bin/sh\nshift 3\necho \"$@\"\ncase \"$1\" in -o) f=${2##*/}; f=rc-${f%?} ;; *) f=rc-rest ;; esac\n[ ! -f \"$f\" ] || exit \"$(cat \"$f\")\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "uv"), []byte(stub), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	scripts := map[string]string{
+		"scripts/x/one/script.yaml": "", "scripts/x/one/test_main.py": "", "scripts/x/two/script.yaml": "", "scripts/x/two/test_main.py": "",
+		"scripts/x/gotool/script.yaml": "", "scripts/x/gotool/main_test.go": "",
+	}
+	const each, rest = "-o testpaths='scripts/x/one'\n-o testpaths='scripts/x/two'\n", "--ignore=scripts/x/one --ignore=scripts/x/two\n"
+	for name, c := range map[string]struct {
+		files, rc map[string]string
+		out       string
+		fails     bool
+	}{
+		"all pass":               {scripts, nil, each + rest, false},
+		"one script fails":       {scripts, map[string]string{"rc-one": "1"}, each + rest, true},
+		"the rest fails":         {scripts, map[string]string{"rc-rest": "1"}, each + rest, true},
+		"the rest has no tests":  {scripts, map[string]string{"rc-rest": "5"}, each + rest, false},
+		"one script is empty":    {scripts, map[string]string{"rc-one": "5"}, each + rest, false},
+		"no tests anywhere":      {scripts, map[string]string{"rc-one": "5", "rc-two": "5", "rc-rest": "5"}, each + rest, true},
+		"no scripts, no tests":   {nil, map[string]string{"rc-rest": "5"}, "\n", true},
+		"no scripts, tests pass": {nil, nil, "\n", false},
+	} {
+		dir := t.TempDir()
+		for _, files := range []map[string]string{c.files, c.rc} {
+			for f, content := range files {
+				testutil.WriteFile(t, dir, f, content)
+			}
+		}
+		cmd := exec.CommandContext(t.Context(), g.Cmd[0], g.Cmd[1:]...)
+		cmd.Dir, cmd.Env = dir, append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+		out, err := cmd.Output()
+		if (err != nil) != c.fails || string(out) != c.out {
+			t.Errorf("%s: %q %v", name, out, err)
+		}
 	}
 }
 
