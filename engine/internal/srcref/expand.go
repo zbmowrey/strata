@@ -195,8 +195,8 @@ type trackedState int
 const (
 	noneTracked trackedState = iota // nothing, or outside git
 	someTracked                     // files that are there
-	allDeleted                      // files, every one deleted but not committed
-	onlyDirs                        // links to directories or submodules: nothing is gone, nothing can be read
+	allDeleted                      // every match deleted but not committed
+	onlyDirs                        // what is left is links to directories or submodules, which cannot be read
 )
 
 // inGit lists the tracked files g matches; outside git there are none.
@@ -211,10 +211,10 @@ func (p *Prober) inGit(ctx context.Context, g fileGlob) ([]Ref, trackedState, er
 	if refs := g.present(names); len(refs) > 0 {
 		return refs, someTracked, nil
 	}
-	if slices.ContainsFunc(names, func(n string) bool { return !exists(g.ref(n).Path) }) {
-		return nil, allDeleted, nil
+	if g.rev != "" || slices.ContainsFunc(names, func(n string) bool { return exists(g.ref(n).Path) }) {
+		return nil, onlyDirs, nil
 	}
-	return nil, onlyDirs, nil
+	return nil, allDeleted, nil
 }
 
 // present turns tracked names into refs. In the work tree it leaves out a
@@ -243,20 +243,9 @@ func (p *Prober) onDisk(ctx context.Context, g fileGlob) ([]Ref, error) {
 		return nil, err
 	}
 	refs := g.present(names)
-	if !g.git {
-		return refs, nil
-	}
-	root, ok := p.mainWorkTree(ctx, p.top(ctx, g.dir))
+	dir, ok := p.mainDir(ctx, g)
 	if !ok {
 		return refs, nil
-	}
-	prefix, err := p.git(ctx, g.dir, "rev-parse", "--show-prefix")
-	if err != nil {
-		return nil, ErrUnresolvable
-	}
-	dir := filepath.Join(root, filepath.FromSlash(prefix))
-	if _, err := os.Stat(dir); err != nil {
-		return refs, nil //nolint:nilerr // the main work tree lacks the directory: no match there
 	}
 	if names, err = globDir(ctx, dir, g.pattern); err != nil {
 		return nil, err
@@ -272,12 +261,35 @@ func (p *Prober) onDisk(ctx context.Context, g fileGlob) ([]Ref, error) {
 	return refs, nil
 }
 
+// mainDir is g's directory in the main work tree, when g reads a linked one
+// and the main one has that directory.
+func (p *Prober) mainDir(ctx context.Context, g fileGlob) (string, bool) {
+	if !g.git {
+		return "", false
+	}
+	root, ok := p.mainWorkTree(ctx, p.top(ctx, g.dir))
+	if !ok {
+		return "", false
+	}
+	prefix, err := p.git(ctx, g.dir, "rev-parse", "--show-prefix")
+	if err != nil {
+		return "", false
+	}
+	dir := filepath.Join(root, filepath.FromSlash(prefix))
+	return dir, exists(dir)
+}
+
 // globDir lists the files under dir that match pattern. It stops with
 // ErrTooMany after maxOpens directories, and when ctx ends. Below dir it skips
-// .git and node_modules, and "**" does not follow links to directories.
+// .git and node_modules, and a pattern with "**" follows no link to a
+// directory, which could loop.
 func globDir(ctx context.Context, dir, pattern string) ([]string, error) {
 	fsys := &boundedFS{ctx: ctx, dir: dir}
-	names, err := doublestar.Glob(fsys, pattern, doublestar.WithFilesOnly(), doublestar.WithNoFollow())
+	opts := []doublestar.GlobOption{doublestar.WithFilesOnly()}
+	if strings.Contains(pattern, "**") {
+		opts = append(opts, doublestar.WithNoFollow())
+	}
+	names, err := doublestar.Glob(fsys, pattern, opts...)
 	switch {
 	case fsys.err != nil:
 		return nil, fsys.err
@@ -371,9 +383,24 @@ type removedFile struct {
 	ref        Ref
 }
 
+// everRemoved reports whether git history had matches of g and none of them is
+// left. In the work tree a file can outlive its removal from git (untracked
+// and ignored since), here or in the main work tree.
 func (p *Prober) everRemoved(ctx context.Context, g fileGlob) bool {
 	gone, err := p.removed(ctx, g, "")
-	return err == nil && len(gone) > 0
+	if err != nil || len(gone) == 0 {
+		return false
+	}
+	if g.rev != "" {
+		return true
+	}
+	dirs := []string{g.dir}
+	if main, ok := p.mainDir(ctx, g); ok {
+		dirs = append(dirs, main)
+	}
+	return !slices.ContainsFunc(gone, func(f removedFile) bool {
+		return slices.ContainsFunc(dirs, func(d string) bool { return exists(filepath.Join(d, filepath.FromSlash(f.name))) })
+	})
 }
 
 // removed lists files matching g that commits after the since day deleted

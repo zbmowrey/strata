@@ -130,14 +130,10 @@ func TestExpandInWorktree(t *testing.T) {
 }
 
 // TestExpandPresentFiles: an uncommitted deletion takes one file out of a
-// glob, and a link to a directory is no member.
+// glob, and the last one makes it gone.
 func TestExpandPresentFiles(t *testing.T) {
 	t.Parallel()
 	home, repo := expandRepo(t)
-	if err := os.Symlink("../infra", filepath.Join(repo, "docs", "link.md")); err != nil {
-		t.Fatal(err)
-	}
-	commitAll(t, repo, "2026-10-02")
 	expand := func() Set {
 		t.Helper()
 		set, err := NewProber().Expand(context.Background(), "~/app/docs/*.md", home, home)
@@ -221,6 +217,54 @@ func TestExpandGoneInLargeRepo(t *testing.T) {
 		}
 	}
 	gone("large")
+}
+
+// TestExpandLinksAndLeftovers: "*" passes through links to directories, one
+// deleted link among others is not "missing", and files that outlived their
+// removal from git are not gone, however large the disk search gets.
+func TestExpandLinksAndLeftovers(t *testing.T) {
+	t.Parallel()
+	home, repo := expandRepo(t)
+	ctx := context.Background()
+	link := func(target, name string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(name), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	testutil.WriteFile(t, home, "store/a/SKILL.md", "a\n")
+	testutil.WriteFile(t, home, "skills/b/SKILL.md", "b\n")
+	link("../store/a", filepath.Join(home, "skills", "a"))
+	set, err := NewProber().Expand(ctx, "~/skills/*/SKILL.md", home, home)
+	if err != nil || !slices.Equal(memberNames(set), []string{"~/skills/a/SKILL.md", "~/skills/b/SKILL.md"}) {
+		t.Errorf("a linked directory: %q %v", memberNames(set), err)
+	}
+
+	link("../infra", filepath.Join(repo, "ln", "one"))
+	link("../docs", filepath.Join(repo, "ln", "two"))
+	for i := range MaxSetFiles + 1 {
+		testutil.WriteFile(t, repo, fmt.Sprintf("state/%d/r.md", i), "r\n")
+	}
+	commitAll(t, repo, "2026-10-02")
+	gitOn(t, repo, "2026-10-03", "rm", "--quiet", "-r", "--cached", "state")
+	testutil.WriteFile(t, repo, ".gitignore", "state/\n")
+	commitAll(t, repo, "2026-10-03")
+	tree := filepath.Join(home, "trees", "garden")
+	gitOn(t, repo, "2026-10-04", "worktree", "add", "--quiet", "-b", "garden", tree)
+	for _, root := range []string{repo, tree} {
+		if set, err := NewProber().Expand(ctx, "state/*/r.md", root, home); !errors.Is(err, ErrTooMany) {
+			t.Errorf("untracked leftovers in %s: %+v %v", filepath.Base(root), set.Gone, err)
+		}
+	}
+	if err := os.Remove(filepath.Join(repo, "ln", "one")); err != nil {
+		t.Fatal(err)
+	}
+	if set, err := NewProber().Expand(ctx, "~/app/ln/*", home, home); !errors.Is(err, ErrUnresolvable) {
+		t.Errorf("one of two links deleted: %+v %v", set.Gone, err)
+	}
 }
 
 func TestGlobDirBounds(t *testing.T) {
