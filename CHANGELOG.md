@@ -33,6 +33,11 @@ Claude Code plugin are versioned together.
   meanwhile and every file it was given is still there. Whole scans run one at a time, at low priority and on a
   third of the CPUs; runs queued in one repository wait for the first and reuse its result. No configuration
   change is needed.
+- **The sast gate runs semgrep with two jobs.** Semgrep starts one job per core by default, and the extra jobs
+  mostly cost CPU. On a 14-core Mac a scan of 273 to 844 files took 89 to 119 CPU seconds, and 14 to 15 with `--jobs 2`,
+  in about half the wall time and with the same findings. Semgrep's own 5-second rule timeout, which skips a rule
+  on a file without a warning, was hit less often, though it still happens on slow files when the machine is
+  overloaded. New instances get the flag from the template. In an existing one, add `"--jobs", "2"` to the `sast` gate's `cmd` in `.strata/gates.toml` by hand.
 - **A remote-only `destructive` script no longer has to invent `writes`:** lint accepts `side_effect: destructive` with an empty `writes` list when `network` hosts are declared (`script/writes` still fires when both are empty). `strata run` still refuses it without `--yes`.
 - **Lexical and embedding results now count equally in search.** The embedding list used to get weight 5 when no
   document matched every query word, so one long page that lists everything, such as a generated hub, could change the

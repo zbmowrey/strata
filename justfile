@@ -54,7 +54,7 @@ sast:
     #!/usr/bin/env bash
     set -euo pipefail
     dirs=(); for d in engine plugin scripts; do [ -d "$d" ] && dirs+=("$d"); done
-    semgrep scan --quiet --error --metrics=off --config .semgrep/ --config p/golang --config p/typescript --config p/secrets "${dirs[@]}"
+    semgrep scan --quiet --error --metrics=off --jobs 2 --config .semgrep/ --config p/golang --config p/typescript --config p/secrets "${dirs[@]}"
 
 secrets:
     gitleaks detect --no-banner --redact --config .gitleaks.toml --source .
