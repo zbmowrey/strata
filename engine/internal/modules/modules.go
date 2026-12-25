@@ -15,6 +15,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -44,6 +45,10 @@ type Pin struct {
 	Commit string `toml:"commit" json:"commit"`
 	Date   string `toml:"date" json:"date"` // the commit's date, YYYY-MM-DD
 }
+
+// commitRE is a full commit id. A branch name in the lock would move the pin
+// with every commit of the provider.
+var commitRE = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 
 // Module is a synced module, ready to open.
 type Module struct {
@@ -137,6 +142,10 @@ func Open(inst *config.Instance, name string) (*Module, error) {
 	if err != nil {
 		return nil, fmt.Errorf("module %s: %w", name, err)
 	}
+	// Search by meaning is the consumer's choice. A note's sources are in the
+	// provider, so the copy cannot tell whether one drifted.
+	copied.Config.Search.Dense = inst.Config.Search.Dense
+	copied.Config.Search.DriftCheck = false
 	return &Module{Name: name, Pin: pin, Inst: copied}, nil
 }
 
@@ -162,6 +171,9 @@ func ReadLock(inst *config.Instance) (map[string]Pin, error) {
 	for _, name := range slices.Sorted(maps.Keys(pins)) {
 		if !config.IsModuleName(name) {
 			return nil, fail.New(fail.Usage, "remove that entry from .strata/"+LockFile+", then `strata modules sync`", "%s: %q is not a module name", LockFile, name)
+		}
+		if !commitRE.MatchString(pins[name].Commit) {
+			return nil, fail.New(fail.Usage, "remove that entry from .strata/"+LockFile+", then `strata modules sync`", "%s: the commit of %q is not a full commit id", LockFile, name)
 		}
 	}
 	return pins, nil

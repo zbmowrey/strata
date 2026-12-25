@@ -514,6 +514,22 @@ func Parse(raw []byte) (Config, []string, error) {
 	return cfg, warnings, nil
 }
 
+// ParseExport reads only what decides an export: the knowledge directory and
+// the export globs. The other settings, valid here or not, are left alone.
+func ParseExport(raw []byte) (Config, error) {
+	var in struct {
+		Paths struct {
+			Knowledge string `toml:"knowledge"`
+		} `toml:"paths"`
+		Export Export `toml:"export"`
+	}
+	in.Paths.Knowledge = Default().Paths.Knowledge
+	if err := toml.Unmarshal(raw, &in); err != nil {
+		return Config{}, fmt.Errorf("config.toml: %w", err)
+	}
+	return Config{Paths: Paths{Knowledge: in.Paths.Knowledge}, Export: in.Export}, nil
+}
+
 // Validate checks value ranges and enumerations.
 func (c *Config) Validate() error {
 	var errs []error

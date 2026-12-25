@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -546,7 +547,7 @@ func TestInterruptedSyncLeavesNoTrace(t *testing.T) {
 	if _, openErr := Open(inst, "pool"); openErr == nil {
 		t.Errorf("a half-deleted copy still opens (discard: %v)", err)
 	}
-	if err := os.Chmod(ops, 0o700); err != nil && !os.IsNotExist(err) { //nolint:gosec // G302: a directory
+	if err := os.Chmod(ops, 0o700); err != nil && !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
 	if _, res, err := syncPool(t, inst.Root, false); err != nil || res.Files != 3 {
@@ -598,5 +599,142 @@ func TestStrataDirectoryIsNeverExported(t *testing.T) {
 		if exported(cfg, dir+"/ops/a.md") {
 			t.Errorf("%s is exported", dir)
 		}
+	}
+}
+
+// gitOut runs git in dir with stdin and returns its output.
+func gitOut(t *testing.T, dir, stdin string, args ...string) string {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir}, args...)...)
+	cmd.Env = gitenv.Clean(os.Environ())
+	cmd.Stdin = strings.NewReader(stdin)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("git %v: %v", args, err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// The provider's git configuration must neither run a program nor get text into
+// the lock: with log.showSignature, git show calls gpg.program on a signed commit.
+func TestProviderGitConfigRunsNothing(t *testing.T) {
+	t.Parallel()
+	inst, provider := pair(t, opsExport)
+	raw := gitOut(t, provider, "", "cat-file", "commit", "main")
+	head, msg, _ := strings.Cut(raw, "\n\n")
+	signed := head + "\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n made-up\n -----END PGP SIGNATURE-----\n\n" + msg + "\n"
+	gitOut(t, provider, "", "update-ref", "refs/heads/main", gitOut(t, provider, signed, "hash-object", "-t", "commit", "-w", "--stdin"))
+	ran := filepath.Join(t.TempDir(), "ran")
+	program := filepath.Join(t.TempDir(), "gpg.sh")
+	if err := os.WriteFile(program, []byte("#!/bin/sh\necho made-up output\ntouch '"+ran+"'\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	gitOut(t, provider, "", "config", "log.showSignature", "true")
+	gitOut(t, provider, "", "config", "gpg.program", program)
+	gitOut(t, provider, "", "show", "-s", "main")
+	if err := os.Remove(ran); err != nil {
+		t.Fatalf("the trap does not work, so this test proves nothing: %v", err)
+	}
+	_, res, err := syncPool(t, inst.Root, false)
+	if err != nil || !regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`).MatchString(res.Pin.Date) {
+		t.Errorf("sync: %+v %v", res, err)
+	}
+	if _, err := os.Stat(ran); !os.IsNotExist(err) {
+		t.Errorf("a sync ran the provider's gpg.program: %v", err)
+	}
+}
+
+// A replace ref puts the text of an unexported note in place of an exported one.
+func TestReplaceRefsAreIgnored(t *testing.T) {
+	t.Parallel()
+	inst, provider := pair(t, opsExport)
+	testutil.WriteFile(t, provider, "knowledge/people/b.md", "names a person\n")
+	commit(t, provider)
+	gitOut(t, provider, "", "replace", gitOut(t, provider, "", "rev-parse", "main:knowledge/ops/a.md"), gitOut(t, provider, "", "rev-parse", "main:knowledge/people/b.md"))
+	if gitOut(t, provider, "", "show", "main:knowledge/ops/a.md") != "names a person" {
+		t.Fatal("the replace ref does not work, so this test proves nothing")
+	}
+	inst, _, err := syncPool(t, inst.Root, false)
+	if got := copied(t, inst); err != nil || strings.Contains(got, "names a person") || !strings.Contains(got, "alpha") {
+		t.Errorf("replaced text was copied: %v", err)
+	}
+}
+
+// A branch name as the pin would follow the provider without --update.
+func TestPinIsAFullCommitID(t *testing.T) {
+	t.Parallel()
+	inst, provider := pair(t, opsExport)
+	for _, id := range []string{"", "main", "abc1234", strings.Repeat("A", 40), strings.Repeat("0", 41)} {
+		if err := writeLock(inst, map[string]Pin{"pool": {Path: provider, Commit: id}}); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := syncPool(t, inst.Root, false); fail.CodeOf(err) != fail.Usage || !strings.Contains(err.Error(), "not a full commit id") {
+			t.Errorf("pin %q: %v", id, err)
+		}
+	}
+}
+
+// Marking a note sensitive withdraws it, from older pins too, also when its
+// frontmatter is broken. The word elsewhere, or a false, does not.
+func TestSensitiveNotesStay(t *testing.T) {
+	t.Parallel()
+	inst, provider := pair(t, opsExport)
+	if _, res, err := syncPool(t, inst.Root, false); err != nil || res.Files != 3 {
+		t.Fatalf("sync: %+v %v", res, err)
+	}
+	for name, body := range map[string]string{
+		"a.md":       "---\nid: a\nsensitive: true\n---\nalpha\n",
+		"yes.md":     "---\nid: yes\nsensitive: 'yes'\n---\nzebra one\n",
+		"broken.md":  "---\nid: [\nSensitive: true\n---\nzebra two\n",
+		"no.md":      "---\nid: no\nsensitive: false\n---\nplain one\n",
+		"in-text.md": "---\nid: in-text\n---\nsensitive: true\n",
+	} {
+		testutil.WriteFile(t, provider, "knowledge/ops/"+name, body)
+	}
+	commit(t, provider)
+	if st, err := Status(t.Context(), inst); err != nil || !strings.Contains(st[0].Problem, "removed or moved notes") {
+		t.Errorf("status: %+v %v", st, err)
+	}
+	if _, res, err := syncPool(t, inst.Root, false); err != nil || res.Files != 2 || strings.Contains(copied(t, inst), "alpha") {
+		t.Errorf("the old pin still hands the note out: %+v %v", res, err)
+	}
+	_, res, err := syncPool(t, inst.Root, true)
+	if got := copied(t, inst); err != nil || res.Files != 4 || strings.Contains(got, "zebra") || strings.Contains(got, "alpha") {
+		t.Errorf("update: %+v %v", res, err)
+	}
+}
+
+// The provider's other settings are not the consumer's to read, and one that
+// this engine does not accept does not withdraw an export.
+func TestProviderSettingsStayThere(t *testing.T) {
+	t.Parallel()
+	const odd = "[scripts]\ndefault_runtime = \"zebra\"\n"
+	for name, tc := range map[string]struct {
+		conf string
+		ok   bool
+	}{
+		"no export":     {conf: odd},
+		"not toml":      {conf: "zebra = [\n"},
+		"a wrong type":  {conf: "[export]\npaths = \"zebra\"\n"},
+		"other setting": {conf: odd + opsExport, ok: true},
+	} {
+		inst, _ := pair(t, tc.conf)
+		_, _, err := syncPool(t, inst.Root, false)
+		if (err == nil) != tc.ok || (err != nil && strings.Contains(err.Error(), "zebra")) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestCopyFollowsTheConsumersSearch(t *testing.T) {
+	t.Parallel()
+	inst, provider := pair(t, opsExport)
+	testutil.WriteFile(t, inst.Root, ".strata/config.toml", "[search]\ndense = \"off\"\n[[modules]]\nname = \"pool\"\npath = \""+provider+"\"\n")
+	inst, _, err := syncPool(t, inst.Root, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m, err := Open(inst, "pool"); err != nil || m.Inst.Config.Search.Dense != "off" || m.Inst.Config.Search.DriftCheck {
+		t.Errorf("open: %+v %v", m, err)
 	}
 }

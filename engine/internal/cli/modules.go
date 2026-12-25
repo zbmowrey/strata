@@ -46,8 +46,12 @@ func newModulesSyncCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := a.tidyModules(inst); err != nil {
+			gone, err := a.tidyModules(inst)
+			if err != nil {
 				return err
+			}
+			if len(args) == 0 && gone && len(inst.Config.Modules) == 0 {
+				return nil // the last module was removed
 			}
 			if len(args) == 0 {
 				args = []string{modules.All}
@@ -70,16 +74,17 @@ func newModulesSyncCmd(a *app) *cobra.Command {
 	return cmd
 }
 
-// tidyModules removes what is left of modules that are no longer declared.
-func (a *app) tidyModules(inst *config.Instance) error {
+// tidyModules removes what is left of modules that are no longer declared and
+// reports whether there was any.
+func (a *app) tidyModules(inst *config.Instance) (bool, error) {
 	gone, err := modules.Tidy(inst)
 	if err != nil {
-		return fmt.Errorf("sync: %w", err)
+		return false, fmt.Errorf("sync: %w", err)
 	}
 	if len(gone) == 0 {
-		return nil
+		return false, nil
 	}
-	return a.printf("removed, no longer declared: %s\n", strings.Join(gone, ", "))
+	return true, a.printf("removed, no longer declared: %s\n", strings.Join(gone, ", "))
 }
 
 func (a *app) syncModule(ctx context.Context, inst *config.Instance, name string, update bool) error {
@@ -154,7 +159,7 @@ func newModulesExportsCmd(a *app) *cobra.Command {
 			return a.printf("%s\n", strings.Join(files, "\n"))
 		},
 	}
-	cmd.Flags().StringVar(&ref, "ref", "HEAD", "commit or branch to read")
+	cmd.Flags().StringVar(&ref, "ref", "main", "commit or branch to read (others get what main exports)")
 	return cmd
 }
 
@@ -235,40 +240,61 @@ func (a *app) searchStore(ctx context.Context, inst *config.Instance, name strin
 
 // showModules resolves the ids this instance lacks and a declared module
 // prefixes ("<module>:<id>") in that module's copy. An id of this instance
-// always wins. The documents follow this instance's, marked with their module.
-// A module that cannot be opened costs only its own ids: the error comes back
-// after the rest is resolved.
+// always wins. The documents follow this instance's, marked with their module,
+// and get what those left of the budget. A module that cannot be opened costs
+// only its own ids: the error comes back after the rest is resolved.
 func (a *app) showModules(ctx context.Context, inst *config.Instance, req search.ShowRequest, res *search.ShowResult) (failed error) {
 	missing := res.Missing
 	res.Missing = nil
+	var names []string // in the order asked
+	asked := map[string][]string{}
 	for _, miss := range missing {
 		decl, id, ok := modules.SplitID(inst, miss.ID)
 		if !ok {
 			res.Missing = append(res.Missing, miss)
 			continue
 		}
-		got, label, err := a.showInModule(ctx, inst, decl.Name, id, req)
+		if asked[decl.Name] == nil {
+			names = append(names, decl.Name)
+		}
+		asked[decl.Name] = append(asked[decl.Name], id)
+	}
+	budget := req.Budget
+	for _, name := range names {
+		if budget > 0 {
+			req.Budget = max(budget-search.ShownTokens(res.Docs), 1)
+		}
+		req.IDs = asked[name]
+		got, label, err := a.showInModule(ctx, inst, name, req)
 		if err != nil {
-			res.Missing = append(res.Missing, miss)
+			for _, id := range req.IDs {
+				res.Missing = append(res.Missing, search.Missing{ID: name + ":" + id})
+			}
 			failed = errors.Join(failed, err)
 			continue
 		}
-		for _, d := range got.Docs {
-			d.ID, d.Module = decl.Name+":"+d.ID, label
-			res.Docs = append(res.Docs, d)
-		}
-		for _, m := range got.Missing {
-			m.ID = decl.Name + ":" + m.ID
-			for i, s := range m.Suggestions {
-				m.Suggestions[i] = decl.Name + ":" + s
-			}
-			res.Missing = append(res.Missing, m)
-		}
+		addModuleDocs(res, got, name, label)
 	}
 	return failed
 }
 
-func (a *app) showInModule(ctx context.Context, inst *config.Instance, name, id string, req search.ShowRequest) (*search.ShowResult, string, error) {
+// addModuleDocs appends what a module's copy answered, its ids prefixed.
+func addModuleDocs(res, got *search.ShowResult, name, label string) {
+	for _, d := range got.Docs {
+		d.Truncated = strings.Replace(d.Truncated, "show "+d.ID, "show "+name+":"+d.ID, 1)
+		d.ID, d.Module = name+":"+d.ID, label
+		res.Docs = append(res.Docs, d)
+	}
+	for _, m := range got.Missing {
+		m.ID = name + ":" + m.ID
+		for i, s := range m.Suggestions {
+			m.Suggestions[i] = name + ":" + s
+		}
+		res.Missing = append(res.Missing, m)
+	}
+}
+
+func (a *app) showInModule(ctx context.Context, inst *config.Instance, name string, req search.ShowRequest) (*search.ShowResult, string, error) {
 	m, err := modules.Open(inst, name)
 	if err != nil {
 		return nil, "", fmt.Errorf("show: %w", err)
@@ -278,7 +304,6 @@ func (a *app) showInModule(ctx context.Context, inst *config.Instance, name, id 
 		return nil, "", fmt.Errorf("module %s: %w", name, err)
 	}
 	defer func() { _ = ix.Close() }()
-	req.IDs = []string{id}
 	got, err := search.New(ix).Show(ctx, m.Inst.Root, req)
 	if err != nil {
 		return nil, "", fmt.Errorf("module %s: %w", name, err)

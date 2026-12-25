@@ -38,8 +38,14 @@ inside the cache is deleted, never followed.
 - Only regular `.md` files under the provider's knowledge directory that an export glob matches.
 - Never a path with a component that starts with `_` (`_private`, `_inbox`, `_questions`, `_hubs`,
   `_archive`), whatever the globs say. Never a symlink or a submodule.
+- Never a note whose frontmatter has `sensitive` with any value but `false`. Lint keeps such notes in
+  `_private`; this holds when a commit got past lint. Marking a note withdraws it from older pins too.
 - The copy is an instance with a configuration of its own: telemetry off, no gates, hooks or modules.
-  The provider's configuration is read for its exports and never applied, and modules do not chain.
+  The provider's configuration is read for its exports and knowledge directory only and never applied; an
+  error does not quote it. Modules do not chain. `search.dense` is the consumer's, and drift is not
+  checked, because a note's sources are in the provider.
+- Git reads the objects as committed: replace refs and grafts are ignored, and no program that the
+  provider's git configuration names is run.
 - Nothing is written in the provider: no index, no telemetry, no cache.
 
 **Consent.** A file is copied only when the provider's configuration exports it **twice**: at the tip of
@@ -54,7 +60,7 @@ When the export is withdrawn, or `main` was rewritten without the pinned commit,
 the copy with its index and fails. When the exports, the declared `paths` or the provider's knowledge
 directory change, or a note was removed or edited, the copy is rebuilt from nothing, so no text of a
 withdrawn note stays in the index. Until that sync the copy stays readable. `strata modules exports`, run in the provider, lists what it
-would hand out.
+would hand out (from `main`; `--ref` previews another commit).
 
 A pin gives the text as it was at that commit. Consent goes by path, not by content: text that was
 edited out of a note after the export was granted stays reachable from an older pin while the note's path
@@ -66,7 +72,8 @@ before exporting them.
 
 ## 3. Pins and staleness
 
-A plain `sync` restores the pinned commit; only `sync --update` moves a pin. `strata modules status`
+A plain `sync` restores the pinned commit; only `sync --update` moves a pin. A
+pin is a full commit id: a branch name in the lock is an error. `strata modules status`
 shows how many commits the pin is behind, whether the provider changed its exports or removed a copied
 note, and whether its `main` still has the pin. One module that cannot be synced or opened does not stop the others. Listings and
 `show` print the pinned commit and its date. `search` and `show` never contact the provider.
@@ -76,7 +83,7 @@ note, and whether its `main` still has the pin. One module that cannot be synced
 - `strata search` without `--module` never looks at a module: same results, same cost.
 - `--module pool` searches that module only, with its own index and the full pipeline (03 §4).
 - `--module local,pool` lists this repository's hits, then the module's, each under a header line.
-  `--limit` is split between the stores. Scores of two stores are not comparable, so they are never
+  `--limit` is split between the stores, with at least one hit each. Scores of two stores are not comparable, so they are never
   merged. `all` stands for every declared module.
 - Hits print as `pool:<id>`; `strata show pool:<id>` reads one. An id of this instance always wins.
 - `show` marks a module's note: it informs here, and its decisions and standards bind only work in

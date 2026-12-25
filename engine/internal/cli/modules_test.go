@@ -253,3 +253,40 @@ func TestModuleFailuresStayApart(t *testing.T) {
 		t.Errorf("renamed: %s", out)
 	}
 }
+
+// Several ids of one module are one request: linked notes come once, the budget
+// covers all of them, and a cut note names an id that works here.
+func TestModuleShowSeveral(t *testing.T) {
+	t.Parallel()
+	home, provider := moduleFixture(t, exportOps)
+	long := "See [[restore-zamboni]].\n\n## One\n" + strings.Repeat("ice ", 300) + "\n\n## Two\n" + strings.Repeat("rink ", 300)
+	testutil.WriteFile(t, provider, "knowledge/ops/blade.md", note("blade", "Blade", long))
+	commitAll(t, provider, "two")
+	mustRun(t, "--root", home, "modules", "sync")
+	out := mustRun(t, "--root", home, "show", "pool:blade", "pool:restore-zamboni", "--links", "1")
+	if strings.Count(out, "═══ pool:blade") != 1 || strings.Count(out, "═══ pool:restore-zamboni") != 1 {
+		t.Errorf("each note once:\n%s", out)
+	}
+	out = mustRun(t, "--root", home, "show", "pool:blade", "pool:restore-zamboni", "--budget", "200")
+	if len(out) > 1600 || !strings.Contains(out, "show pool:blade#") {
+		t.Errorf("budget (%d bytes):\n%s", len(out), out)
+	}
+	// This instance's note takes its part of the budget first.
+	out = mustRun(t, "--root", home, "show", "shared-id", "pool:blade", "--budget", "200")
+	if len(out) > 1600 || !strings.Contains(out, "Home version") || !strings.Contains(out, "show pool:blade#") {
+		t.Errorf("shared budget (%d bytes):\n%s", len(out), out)
+	}
+}
+
+func TestRemovingTheLastModule(t *testing.T) {
+	t.Parallel()
+	home, _ := moduleFixture(t, exportOps)
+	mustRun(t, "--root", home, "modules", "sync")
+	testutil.WriteFile(t, home, ".strata/config.toml", "[search]\ndense = \"off\"\n")
+	if out := mustRun(t, "--root", home, "modules", "sync"); out != "removed, no longer declared: pool\n" {
+		t.Errorf("sync: %q", out)
+	}
+	if _, errOut, code := run(t, "--root", home, "modules", "sync"); code != fail.Usage || !strings.Contains(errOut, "declares no modules") {
+		t.Errorf("nothing to do: code=%d %s", code, errOut)
+	}
+}

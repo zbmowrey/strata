@@ -21,6 +21,7 @@ import (
 	"github.com/pelletier/go-toml/v2"
 
 	"github.com/zbmowrey/strata/engine/internal/config"
+	"github.com/zbmowrey/strata/engine/internal/doc"
 	"github.com/zbmowrey/strata/engine/internal/fail"
 	"github.com/zbmowrey/strata/engine/internal/gitenv"
 )
@@ -82,7 +83,7 @@ func Sync(ctx context.Context, inst *config.Instance, m config.Module, update bo
 	if err != nil {
 		return nil, err
 	}
-	changed, err := p.copyTo(ctx, inst, c, m.Name, files, marker{
+	changed, err := copyTo(inst, c, m.Name, files, marker{
 		Path: m.Path, Commit: pin.Commit, Knowledge: then.Paths.Knowledge,
 		Export: now.Export.Paths, PinExport: then.Export.Paths, Paths: m.Paths, Files: paths(files),
 	})
@@ -198,9 +199,11 @@ func providerRoot(inst *config.Instance, p string) string {
 	return inst.Path(p)
 }
 
+// git runs one git command in the provider. Replace refs and grafts are ignored:
+// they would put other text, or other history, in place of what a commit holds.
 func (p provider) git(ctx context.Context, stdin io.Reader, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", p.root}, args...)...) //nolint:gosec // G204: fixed git subcommands; refs follow --end-of-options
-	cmd.Env = append(gitenv.Clean(os.Environ()), "GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1")
+	cmd.Env = append(gitenv.Clean(os.Environ()), "GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1", "GIT_NO_REPLACE_OBJECTS=1", "GIT_GRAFT_FILE="+os.DevNull)
 	cmd.Stdin = stdin
 	out, err := cmd.Output()
 	if err != nil {
@@ -214,8 +217,10 @@ func (p provider) commit(ctx context.Context, ref string) (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
+// date returns the commit's date. Without --no-show-signature the provider's
+// log.showSignature would run its gpg.program and print into the answer.
 func (p provider) date(ctx context.Context, commit string) (string, error) {
-	out, err := p.git(ctx, nil, "show", "-s", "--format=%cs", "--end-of-options", commit)
+	out, err := p.git(ctx, nil, "show", "-s", "--no-show-signature", "--format=%cs", "--end-of-options", commit)
 	return strings.TrimSpace(string(out)), err
 }
 
@@ -234,16 +239,17 @@ func (p provider) contains(ctx context.Context, tip, commit string) bool {
 	return err == nil
 }
 
-// exports loads the provider's committed configuration and checks that it
-// exports something. Absent consent is a refusal, never a default.
+// exports loads what the provider's committed configuration exports. Absent
+// consent is a refusal, never a default. An error never quotes the
+// configuration: its other settings are not the consumer's to read.
 func (p provider) exports(ctx context.Context, commit string) (config.Config, error) {
 	raw, err := p.git(ctx, nil, "cat-file", "blob", commit+":"+config.Dir+"/"+config.File)
 	if err != nil {
 		return config.Config{}, fail.New(fail.Usage, "the provider must be a strata instance", "no committed %s/%s", config.Dir, config.File)
 	}
-	cfg, _, err := config.Parse(raw)
+	cfg, err := config.ParseExport(raw)
 	if err != nil {
-		return config.Config{}, fmt.Errorf("provider configuration: %w", err)
+		return config.Config{}, fail.New(fail.Usage, "run `strata doctor` in that repository", "the provider's %s/%s cannot be read", config.Dir, config.File)
 	}
 	if len(cfg.Export.Paths) == 0 {
 		return config.Config{}, fail.New(fail.Usage, "only that repository can allow it: [export] paths in its committed .strata/config.toml", "the provider exports nothing")
@@ -252,7 +258,10 @@ func (p provider) exports(ctx context.Context, commit string) (config.Config, er
 }
 
 // blob is one exported file at a commit.
-type blob struct{ path, oid string }
+type blob struct {
+	path, oid string
+	body      []byte
+}
 
 func paths(files []blob) []string {
 	out := make([]string, 0, len(files))
@@ -262,8 +271,9 @@ func paths(files []blob) []string {
 	return out
 }
 
-// files lists the regular files of a commit that every one of cfgs exports and
-// only (the consumer's globs; empty = all) keeps, sorted by path.
+// files reads the regular files of a commit that every one of cfgs exports and
+// only (the consumer's globs; empty = all) keeps, sorted by path. Notes marked
+// sensitive are left out.
 func (p provider) files(ctx context.Context, commit string, only []string, cfgs ...config.Config) ([]blob, error) {
 	out, err := p.git(ctx, nil, "ls-tree", "-r", "-z", "--full-tree", "--end-of-options", commit)
 	if err != nil {
@@ -283,7 +293,23 @@ func (p provider) files(ctx context.Context, commit string, only []string, cfgs 
 		files = append(files, blob{path: name, oid: f[2]})
 	}
 	slices.SortFunc(files, func(a, b blob) int { return strings.Compare(a.path, b.path) })
-	return files, nil
+	if err := p.read(ctx, files); err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(files, sensitive), nil
+}
+
+// sensitive reports whether a note's frontmatter marks it sensitive, with any
+// value but false. Such a note belongs in _private, which lint enforces; one
+// that got past lint must not leave either. Frontmatter that cannot be read
+// counts as marked when it has the word.
+func sensitive(f blob) bool {
+	d, err := doc.Parse(f.path, f.body)
+	if err != nil {
+		return bytes.Contains(bytes.ToLower(d.Frontmatter), []byte("sensitive"))
+	}
+	v, marked := d.Meta.Get("sensitive")
+	return marked && v != false
 }
 
 // exported reports whether the provider hands out a path: markdown inside its
@@ -314,14 +340,10 @@ func matches(globs []string, name string) bool {
 // withdrawn or cleaned stays in the index; so too when a note the old marker
 // lists is gone, which an interrupted delete leaves behind. The marker goes first and comes back
 // last: an interrupted sync leaves a copy Open refuses.
-func (p provider) copyTo(ctx context.Context, inst *config.Instance, c *cache, name string, files []blob, mk marker) (int, error) {
-	bodies, err := p.read(ctx, files)
-	if err != nil {
-		return 0, err
-	}
+func copyTo(inst *config.Instance, c *cache, name string, files []blob, mk marker) (int, error) {
 	want := make(map[string][]byte, len(files))
-	for i, f := range files {
-		want[f.path] = bodies[i]
+	for _, f := range files {
+		want[f.path] = f.body
 	}
 	same, changed, extra := c.compare(name, want)
 	gone := func(note string) bool { return !same[note] }
@@ -361,36 +383,35 @@ func (p provider) copyTo(ctx context.Context, inst *config.Instance, c *cache, n
 	return changed, c.write(markerPath, raw)
 }
 
-// read returns the contents of files, in order, from one git process.
-func (p provider) read(ctx context.Context, files []blob) ([][]byte, error) {
+// read fills in the contents of files from one git process.
+func (p provider) read(ctx context.Context, files []blob) error {
 	var in strings.Builder
 	for _, f := range files {
 		in.WriteString(f.oid + "\n")
 	}
 	out, err := p.git(ctx, strings.NewReader(in.String()), "cat-file", "--batch")
 	if err != nil {
-		return nil, err
+		return err
 	}
 	r := bufio.NewReader(bytes.NewReader(out))
-	bodies := make([][]byte, 0, len(files))
-	for _, f := range files {
+	for i, f := range files {
 		head, err := r.ReadString('\n')
 		if err != nil {
-			return nil, fmt.Errorf("read %s: %w", f.path, err)
+			return fmt.Errorf("read %s: %w", f.path, err)
 		}
 		fields := strings.Fields(head) // "<oid> blob <size>"
 		if len(fields) != 3 {
-			return nil, fmt.Errorf("read %s: unexpected git answer %q", f.path, strings.TrimSpace(head))
+			return fmt.Errorf("read %s: unexpected git answer %q", f.path, strings.TrimSpace(head))
 		}
 		size, err := strconv.Atoi(fields[2])
 		if err != nil {
-			return nil, fmt.Errorf("read %s: %w", f.path, err)
+			return fmt.Errorf("read %s: %w", f.path, err)
 		}
 		body := make([]byte, size+1) // the content and a newline
 		if _, err := io.ReadFull(r, body); err != nil {
-			return nil, fmt.Errorf("read %s: %w", f.path, err)
+			return fmt.Errorf("read %s: %w", f.path, err)
 		}
-		bodies = append(bodies, body[:size])
+		files[i].body = body[:size]
 	}
-	return bodies, nil
+	return nil
 }

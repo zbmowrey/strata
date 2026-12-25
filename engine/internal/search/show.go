@@ -313,6 +313,15 @@ func applyMode(d *ShownDoc, mode ShowMode) {
 	}
 }
 
+// ShownTokens estimates what docs take of a budget, as applyBudget counts it.
+func ShownTokens(docs []ShownDoc) int {
+	used := 0
+	for _, d := range docs {
+		used += len(d.Content) + 120
+	}
+	return used / 4
+}
+
 // applyBudget enforces a token budget (≈ bytes/4): linked documents are
 // dropped from the tail first; requested documents are truncated at a
 // section boundary with a marker.
