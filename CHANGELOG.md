@@ -51,6 +51,9 @@ Claude Code plugin are versioned together.
 
 ### Fixed
 
+- **A Rust script builds inside a git hook on a Mac with a newer SDK than Xcode.** Apple's `/usr/bin/git` hands its hooks
+  the SDK of the Command Line Tools, which the linker of an older selected Xcode cannot read (`linking with cc failed`).
+  The build now drops that choice, so `rustc` uses the selected toolchain's SDK. An `SDKROOT` you set yourself stays.
 - **A source that names a heading with spaces can now drift.** A ref such as `docs/a.md#Some heading` was cut at its
   first space, read as `<dir> <rev>:<path>` and given up, so the garden, the search marker and `strata sources stamp`
   skipped it. The heading is now dropped first. A path that itself holds a space is read when a file of that name exists.
