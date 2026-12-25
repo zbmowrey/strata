@@ -187,10 +187,12 @@ func (r *Runner) runGate(ctx context.Context, g *Gate, req Request) GateResult {
 		return res
 	}
 	var fs []finding.Finding
+	var cached bool // some of fs is a replayed result
 	if g.Module != "" {
-		res.Status, fs = r.perModule(ctx, g, req, files)
+		res.Status, cached, fs = r.perModule(ctx, g, req, files)
 	} else {
 		res.Status, fs = r.executeIn(ctx, g, req, files)
+		cached = res.Status == StatusCached
 	}
 	for i := range fs {
 		fs[i].Gate = g.ID
@@ -198,7 +200,7 @@ func (r *Runner) runGate(ctx context.Context, g *Gate, req Request) GateResult {
 			fs[i].Docs = g.Docs
 		}
 	}
-	fs, res.Baselined = r.baseline(g, req.Stage, files, fs)
+	fs, res.Baselined = r.baseline(g, files, fs, r.Ratchet && !cached && g.shrinks(req.Stage))
 	res.Findings = fs
 	for _, f := range fs {
 		if g.blocks(f) {
@@ -385,11 +387,22 @@ func realPath(p string) string {
 	return p
 }
 
-// baseline separates baselined findings and ratchets the baseline down.
-// The edit stage never shrinks a baseline: it runs cheaper variants
-// (edit_cmd, strata-lint without its stop-stage rules) that report a
-// subset of the findings, so a missing finding there is not a fixed one.
-func (r *Runner) baseline(g *Gate, stage string, files []string, fs []finding.Finding) ([]finding.Finding, int) {
+// shrinks reports whether a run of stage may ratchet a baseline down. The
+// edit stage may not: it runs cheaper variants (edit_cmd, strata-lint without
+// its stop-stage rules) that report a subset of the findings, so a missing
+// finding there is not a fixed one. The commit stage may only for a built-in
+// gate, which reads nothing but the repository: an external tool in a degraded
+// environment can miss findings that still exist, and a commit hook is no
+// place to conclude that they were fixed.
+func (g *Gate) shrinks(stage string) bool {
+	return stage != StageEdit && (stage != StageCommit || g.Builtin != "")
+}
+
+// baseline separates baselined findings and, when shrink is set, ratchets the
+// baseline down. The caller clears shrink for a replayed result: the cache key
+// does not cover the tool's environment (a virtualenv, a sandbox), so a cached
+// result can lack findings that a run would report now.
+func (r *Runner) baseline(g *Gate, files []string, fs []finding.Finding, shrink bool) ([]finding.Finding, int) {
 	if g.Baseline == "" {
 		return fs, 0
 	}
@@ -403,7 +416,7 @@ func (r *Runner) baseline(g *Gate, stage string, files []string, fs []finding.Fi
 	// Shrink only on an otherwise clean run. Baselined findings that vanish while new
 	// ones appear usually mean the tool's environment degraded (a missing virtualenv
 	// turns pyright's type errors into import errors), not that the debt was paid.
-	if r.Ratchet && stage != StageEdit && len(fresh) == 0 && b.shrink(stale) {
+	if shrink && len(fresh) == 0 && b.shrink(stale) {
 		if err := b.Save(bpath); err != nil {
 			fresh = append(fresh, finding.Finding{Gate: g.ID, Rule: "baseline", Severity: finding.Warning, File: g.Baseline, Message: err.Error(), FixHint: baselineHint(g)})
 		}
@@ -423,10 +436,12 @@ func coverage(g *Gate, files []string) func(string) bool {
 		}
 	}
 	return func(file string) bool {
-		switch g.Scope {
-		case ScopeRepo:
+		switch {
+		case g.Builtin != "": // checks exactly the files it is given, whatever its scope
+			return slices.Contains(files, file)
+		case g.Scope == ScopeRepo:
 			return true
-		case ScopePackage:
+		case g.Scope == ScopePackage:
 			return set[filepath.ToSlash(filepath.Dir(file))]
 		default:
 			return set[file]
@@ -472,8 +487,9 @@ func (r *Runner) executeIn(ctx context.Context, g *Gate, req Request, files []st
 
 // perModule runs a module-aware gate once per nearest module root (the
 // directory holding g.Module, e.g. go.mod), with that root as workdir.
-// Files outside any module are skipped.
-func (r *Runner) perModule(ctx context.Context, g *Gate, req Request, files []string) (string, []finding.Finding) {
+// Files outside any module are skipped. cached reports whether any module's
+// result came from the cache, which the merged status can hide.
+func (r *Runner) perModule(ctx context.Context, g *Gate, req Request, files []string) (status string, cached bool, all []finding.Finding) {
 	groups := map[string][]string{}
 	for _, f := range files {
 		if dir, ok := r.moduleRoot(path.Dir(f), g.Module); ok {
@@ -485,16 +501,16 @@ func (r *Runner) perModule(ctx context.Context, g *Gate, req Request, files []st
 		dirs = append(dirs, d)
 	}
 	slices.Sort(dirs)
-	status := StatusSkipped
-	var all []finding.Finding
+	status = StatusSkipped
 	for _, d := range dirs {
 		gc := *g
 		gc.Workdir, gc.Module = d, ""
 		st, fs := r.executeIn(ctx, &gc, req, groups[d])
 		status = worseStatus(status, st)
+		cached = cached || st == StatusCached
 		all = append(all, fs...)
 	}
-	return status, all
+	return status, cached, all
 }
 
 // moduleRoot finds the nearest ancestor of dir (repo-relative) containing

@@ -42,11 +42,11 @@ Claude Code plugin are versioned together.
 
 ### Fixed
 
-- **Two indexes of the same notes now rank ties the same way (know lab L-092).** Notes with equal embedding similarity
-  were ordered by rowid, which records when the index saw each file, so a cold rebuild and a long-lived index could
-  swap notes of identical text. They now order by document id, and so do ties at the 400-name limit of the typo stage.
-  With `fuzzy_ranked` the typo query costs about the same. Without it, and for "did you mean" after an empty search,
-  it now reads every trigram match: about 3 ms more at 10,000 shards and up to 40 ms at 100,000.
+- **A commit no longer drops baseline entries for findings that still exist.** `strata check --staged` could
+  replay a cached result, recorded while the gate's tool saw an incomplete environment, and take the findings
+  it lacked as fixed. The commit stage now shrinks only the baselines of built-in gates, and a cached result
+  never shrinks one at any stage. `strata check --all` still removes entries whose findings are gone; add
+  `--no-cache` when the clean result is already cached.
 - **A record code is no longer read as a value in the garden's conflict check.** "Evidence grade: L-096 C" and "Evidence
   grade: L-104 C" were planned as a contradiction. A prefix with at least 10 different numbers across an instance's claims now
   counts as a series of records, whose codes are not compared. Other values and negations in the same statements still are.
@@ -60,6 +60,11 @@ Claude Code plugin are versioned together.
   committed between two statements dropped the edited document from the results without a warning. Every
   request now reads one snapshot of the index (one read transaction), and so does the related-shards hint of
   `strata capture`. A test commits a refresh before every read of a request in turn, so CI catches a loss each time.
+- **Two indexes of the same notes now rank ties the same way (know lab L-092).** Notes with equal embedding similarity
+  were ordered by rowid, which records when the index saw each file, so a cold rebuild and a long-lived index could
+  swap notes of identical text. They now order by document id, and so do ties at the 400-name limit of the typo stage.
+  With `fuzzy_ranked` the typo query costs about the same. Without it, and for "did you mean" after an empty search,
+  it now reads every trigram match: about 3 ms more at 10,000 shards and up to 40 ms at 100,000.
 - **`strata bench perf --update-baseline` refuses a corpus of 50,000 files or more.** It used to overwrite the
   10k baseline with 100k figures, although baselines are compared on the 10k corpus only.
 - **A damaged page in the index's file table is repaired.** Damage there fails the freshness check rather than
