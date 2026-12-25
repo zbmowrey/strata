@@ -159,7 +159,7 @@ func newModulesExportsCmd(a *app) *cobra.Command {
 			return a.printf("%s\n", strings.Join(files, "\n"))
 		},
 	}
-	cmd.Flags().StringVar(&ref, "ref", "main", "commit or branch to read (others get what main exports)")
+	cmd.Flags().StringVar(&ref, "ref", "refs/heads/main", "commit or branch to read (others get what main exports)")
 	return cmd
 }
 
@@ -240,11 +240,11 @@ func (a *app) searchStore(ctx context.Context, inst *config.Instance, name strin
 
 // showModules resolves the ids this instance lacks and a declared module
 // prefixes ("<module>:<id>") in that module's copy. An id of this instance
-// always wins. The documents follow this instance's, marked with their module,
-// and get what those left of the budget. A module that cannot be opened costs
+// always wins. The documents are marked with their module and get what this
+// instance's left of the budget. A module that cannot be opened costs
 // only its own ids: the error comes back after the rest is resolved.
 func (a *app) showModules(ctx context.Context, inst *config.Instance, req search.ShowRequest, res *search.ShowResult) (failed error) {
-	missing := res.Missing
+	missing, given := res.Missing, req.IDs
 	res.Missing = nil
 	var names []string // in the order asked
 	asked := map[string][]string{}
@@ -275,14 +275,33 @@ func (a *app) showModules(ctx context.Context, inst *config.Instance, req search
 		}
 		addModuleDocs(res, got, name, label)
 	}
+	if len(names) > 0 {
+		orderAsGiven(res.Docs, given)
+	}
 	return failed
+}
+
+// orderAsGiven puts the requested documents in the order of ids, whichever store
+// they came from, and the linked ones after them.
+func orderAsGiven(docs []search.ShownDoc, ids []string) {
+	at := make(map[string]int, len(ids))
+	for i, id := range slices.Backward(ids) { // the first of a repeated id counts
+		at[strings.TrimSpace(id)] = i
+	}
+	rank := func(d search.ShownDoc) int {
+		if d.Linked {
+			return len(ids)
+		}
+		return at[d.Requested]
+	}
+	slices.SortStableFunc(docs, func(a, b search.ShownDoc) int { return rank(a) - rank(b) })
 }
 
 // addModuleDocs appends what a module's copy answered, its ids prefixed.
 func addModuleDocs(res, got *search.ShowResult, name, label string) {
 	for _, d := range got.Docs {
 		d.Truncated = strings.Replace(d.Truncated, "show "+d.ID, "show "+name+":"+d.ID, 1)
-		d.ID, d.Module = name+":"+d.ID, label
+		d.ID, d.Requested, d.Module = name+":"+d.ID, name+":"+d.Requested, label
 		res.Docs = append(res.Docs, d)
 	}
 	for _, m := range got.Missing {

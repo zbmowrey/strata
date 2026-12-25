@@ -385,6 +385,13 @@ func (c *Config) validateModules() []error {
 			}
 		}
 	}
+	return append(errs, c.validateExport()...)
+}
+
+// validateExport checks the [export] globs. A provider's are checked by the
+// consumer too: an invalid export hands out nothing.
+func (c *Config) validateExport() []error {
+	var errs []error
 	for _, g := range c.Export.Paths {
 		if !doublestar.ValidatePattern(g) || !strings.HasPrefix(g, c.Paths.Knowledge+"/") {
 			errs = append(errs, fmt.Errorf("export.paths must be globs under %s/, got %q", c.Paths.Knowledge, g))
@@ -515,7 +522,8 @@ func Parse(raw []byte) (Config, []string, error) {
 }
 
 // ParseExport reads only what decides an export: the knowledge directory and
-// the export globs. The other settings, valid here or not, are left alone.
+// the export globs, which must be valid. The other settings, valid here or not,
+// are left alone.
 func ParseExport(raw []byte) (Config, error) {
 	var in struct {
 		Paths struct {
@@ -527,7 +535,8 @@ func ParseExport(raw []byte) (Config, error) {
 	if err := toml.Unmarshal(raw, &in); err != nil {
 		return Config{}, fmt.Errorf("config.toml: %w", err)
 	}
-	return Config{Paths: Paths{Knowledge: in.Paths.Knowledge}, Export: in.Export}, nil
+	cfg := Config{Paths: Paths{Knowledge: in.Paths.Knowledge}, Export: in.Export}
+	return cfg, errors.Join(cfg.validateExport()...)
 }
 
 // Validate checks value ranges and enumerations.

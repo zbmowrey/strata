@@ -78,6 +78,11 @@ func TestExportedPaths(t *testing.T) {
 	t.Parallel()
 	cfg := config.Default()
 	cfg.Export.Paths = []string{"knowledge/**"}
+	private := cfg
+	private.Paths.Knowledge = "knowledge/_private"
+	if exported(private, "knowledge/_private/a.md") {
+		t.Error("a knowledge directory inside _private was exported")
+	}
 	for name, want := range map[string]bool{
 		"knowledge/ops/a.md": true, "knowledge/a.md": true, "knowledge/ops/a.txt": false, "scripts/a.md": false, "knowledge.md": false,
 		"knowledge/_private/a.md": false, "knowledge/ops/_x/a.md": false, "knowledge/_a.md": false, "knowledge/../secrets/a.md": false,
@@ -631,6 +636,7 @@ func TestProviderGitConfigRunsNothing(t *testing.T) {
 	}
 	gitOut(t, provider, "", "config", "log.showSignature", "true")
 	gitOut(t, provider, "", "config", "gpg.program", program)
+	gitOut(t, provider, "", "config", "i18n.logOutputEncoding", "UTF-16")
 	gitOut(t, provider, "", "show", "-s", "main")
 	if err := os.Remove(ran); err != nil {
 		t.Fatalf("the trap does not work, so this test proves nothing: %v", err)
@@ -674,6 +680,23 @@ func TestPinIsAFullCommitID(t *testing.T) {
 	}
 }
 
+// A tag's id, or a ref named like an id, is no pin.
+func TestPinIsNotARef(t *testing.T) {
+	t.Parallel()
+	inst, provider := pair(t, opsExport)
+	named := strings.Repeat("ab", 32)
+	gitOut(t, provider, "", "branch", named)
+	gitOut(t, provider, "", "-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "tag.gpgSign=false", "tag", "-a", "-m", "tag text", "v1")
+	for _, id := range []string{named, gitOut(t, provider, "", "rev-parse", "refs/tags/v1")} {
+		if err := writeLock(inst, map[string]Pin{"pool": {Path: provider, Commit: id}}); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := syncPool(t, inst.Root, false); err == nil || !strings.Contains(err.Error(), "is not in the provider's main") {
+			t.Errorf("pin %s: %v", Short(id), err)
+		}
+	}
+}
+
 // Marking a note sensitive withdraws it, from older pins too, also when its
 // frontmatter is broken. The word elsewhere, or a false, does not.
 func TestSensitiveNotesStay(t *testing.T) {
@@ -686,7 +709,13 @@ func TestSensitiveNotesStay(t *testing.T) {
 		"a.md":       "---\nid: a\nsensitive: true\n---\nalpha\n",
 		"yes.md":     "---\nid: yes\nsensitive: 'yes'\n---\nzebra one\n",
 		"broken.md":  "---\nid: [\nSensitive: true\n---\nzebra two\n",
-		"no.md":      "---\nid: no\nsensitive: false\n---\nplain one\n",
+		"case.md":    "---\nid: case\nSENSITIVE: true\n---\nzebra three\n",
+		"nested.md":  "---\nid: nested\nmeta: {sensitive: true}\n---\nzebra four\n",
+		"key.md":     "---\nid: key\n? sensitive\n: true\n---\nzebra five\n",
+		"open.md":    "---\nid: open\nsensitive: true\nzebra six\n",
+		"blank.md":   "\n ---\nid: blank\nsensitive: true\n---\nzebra seven\n",
+		"cr.md":      "---\rid: cr\rsensitive: true\r---\rzebra eight\r",
+		"no.md":      "---\nid: no\ntitle: Case-sensitive names\nsensitive: false\n---\nplain one\n",
 		"in-text.md": "---\nid: in-text\n---\nsensitive: true\n",
 	} {
 		testutil.WriteFile(t, provider, "knowledge/ops/"+name, body)
@@ -716,6 +745,9 @@ func TestProviderSettingsStayThere(t *testing.T) {
 		"no export":     {conf: odd},
 		"not toml":      {conf: "zebra = [\n"},
 		"a wrong type":  {conf: "[export]\npaths = \"zebra\"\n"},
+		"too wide":      {conf: "[export]\npaths = [\"**\", \"zebra/**\"]\n"},
+		"not a glob":    {conf: "[export]\npaths = [\"knowledge/ops/**\", \"knowledge/[zebra\"]\n"},
+		"elsewhere":     {conf: "[paths]\nknowledge = \"knowledge/_zebra\"\n[export]\npaths = [\"knowledge/ops/**\"]\n"},
 		"other setting": {conf: odd + opsExport, ok: true},
 	} {
 		inst, _ := pair(t, tc.conf)

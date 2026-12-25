@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -218,9 +219,10 @@ func (p provider) commit(ctx context.Context, ref string) (string, error) {
 }
 
 // date returns the commit's date. Without --no-show-signature the provider's
-// log.showSignature would run its gpg.program and print into the answer.
+// log.showSignature would run its gpg.program and print into the answer;
+// i18n.logOutputEncoding would change the answer's bytes.
 func (p provider) date(ctx context.Context, commit string) (string, error) {
-	out, err := p.git(ctx, nil, "show", "-s", "--no-show-signature", "--format=%cs", "--end-of-options", commit)
+	out, err := p.git(ctx, nil, "show", "-s", "--no-show-signature", "--encoding=UTF-8", "--format=%cs", "--end-of-options", commit)
 	return strings.TrimSpace(string(out)), err
 }
 
@@ -233,8 +235,12 @@ func (p provider) behind(ctx context.Context, from, to string) int {
 	return n
 }
 
-// contains reports whether commit is tip or one of its ancestors.
+// contains reports whether commit is the id of tip or of one of its ancestors:
+// not a tag's id, nor a ref whose name looks like an id.
 func (p provider) contains(ctx context.Context, tip, commit string) bool {
+	if id, err := p.commit(ctx, commit); err != nil || id != commit {
+		return false
+	}
 	_, err := p.git(ctx, nil, "merge-base", "--is-ancestor", "--end-of-options", commit, tip)
 	return err == nil
 }
@@ -249,7 +255,7 @@ func (p provider) exports(ctx context.Context, commit string) (config.Config, er
 	}
 	cfg, err := config.ParseExport(raw)
 	if err != nil {
-		return config.Config{}, fail.New(fail.Usage, "run `strata doctor` in that repository", "the provider's %s/%s cannot be read", config.Dir, config.File)
+		return config.Config{}, fail.New(fail.Usage, "run `strata doctor` in that repository", "the provider's %s/%s has no valid [export]", config.Dir, config.File)
 	}
 	if len(cfg.Export.Paths) == 0 {
 		return config.Config{}, fail.New(fail.Usage, "only that repository can allow it: [export] paths in its committed .strata/config.toml", "the provider exports nothing")
@@ -299,17 +305,26 @@ func (p provider) files(ctx context.Context, commit string, only []string, cfgs 
 	return slices.DeleteFunc(files, sensitive), nil
 }
 
+// sensitiveKeyRE finds a key called sensitive in YAML, however it is written,
+// and its value.
+var sensitiveKeyRE = regexp.MustCompile("(?i)(?:^|[\\s{,\"'])sensitive[\"']?\\s*:\\s*([^\\s,}]*)")
+
 // sensitive reports whether a note's frontmatter marks it sensitive, with any
 // value but false. Such a note belongs in _private, which lint enforces; one
-// that got past lint must not leave either. Frontmatter that cannot be read
-// counts as marked when it has the word.
+// that got past lint must not leave either. So it errs towards keeping the note:
+// any letter case and any depth counts, and in a file that starts like
+// frontmatter but is not read as such, the whole text is searched.
 func sensitive(f blob) bool {
-	d, err := doc.Parse(f.path, f.body)
-	if err != nil {
-		return bytes.Contains(bytes.ToLower(d.Frontmatter), []byte("sensitive"))
+	d, _ := doc.Parse(f.path, f.body) // broken frontmatter is searched as text
+	if v, marked := d.Meta.Get("sensitive"); marked && v != false {
+		return true
 	}
-	v, marked := d.Meta.Get("sensitive")
-	return marked && v != false
+	head := d.Frontmatter
+	text := bytes.TrimLeft(bytes.TrimPrefix(f.body, []byte("\xef\xbb\xbf")), " \t\r\n")
+	if head == nil && bytes.HasPrefix(text, []byte("---")) {
+		head = text
+	}
+	return slices.ContainsFunc(sensitiveKeyRE.FindAllSubmatch(head, -1), func(m [][]byte) bool { return !strings.EqualFold(string(m[1]), "false") })
 }
 
 // exported reports whether the provider hands out a path: markdown inside its
@@ -317,11 +332,10 @@ func sensitive(f blob) bool {
 // starts with "_" (_private, _inbox, _questions, _hubs, _archive) never
 // leaves, whatever the globs say; nor does .strata, which the copy has of its own.
 func exported(cfg config.Config, name string) bool {
-	rel, ok := strings.CutPrefix(name, path.Clean(cfg.Paths.Knowledge)+"/")
-	if !ok || path.Ext(name) != ".md" || path.Clean(name) != name || !filepath.IsLocal(filepath.FromSlash(name)) {
+	if !strings.HasPrefix(name, path.Clean(cfg.Paths.Knowledge)+"/") || path.Ext(name) != ".md" || path.Clean(name) != name || !filepath.IsLocal(filepath.FromSlash(name)) {
 		return false
 	}
-	if strings.HasPrefix(rel, "_") || strings.Contains(rel, "/_") {
+	if strings.HasPrefix(name, "_") || strings.Contains(name, "/_") {
 		return false
 	}
 	if top, _, _ := strings.Cut(name, "/"); strings.EqualFold(top, config.Dir) {

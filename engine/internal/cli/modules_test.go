@@ -271,6 +271,18 @@ func TestModuleShowSeveral(t *testing.T) {
 	if len(out) > 1600 || !strings.Contains(out, "show pool:blade#") {
 		t.Errorf("budget (%d bytes):\n%s", len(out), out)
 	}
+	// The order given holds across stores; a note without a date is searchable.
+	testutil.WriteFile(t, provider, "knowledge/ops/undated.md", "---\nid: undated\ntitle: Undated\ntype: howto\nsummary: Undated\n---\nzamboni undated\n")
+	commitAll(t, provider, "three")
+	mustRun(t, "--root", home, "modules", "sync", "--update")
+	if out := mustRun(t, "--root", home, "search", "--module", "pool", "undated"); !strings.Contains(out, "pool:undated") {
+		t.Errorf("undated:\n%s", out)
+	}
+	out = mustRun(t, "--root", home, "show", "pool:undated", "shared-id", "pool:blade", "--links", "1")
+	first, second, third, linked := strings.Index(out, "═══ pool:undated"), strings.Index(out, "═══ shared-id"), strings.Index(out, "═══ pool:blade"), strings.Index(out, "═══ pool:restore-zamboni")
+	if first != 0 || second < first || third < second || linked < third {
+		t.Errorf("order %d %d %d %d:\n%s", first, second, third, linked, out)
+	}
 	// This instance's note takes its part of the budget first.
 	out = mustRun(t, "--root", home, "show", "shared-id", "pool:blade", "--budget", "200")
 	if len(out) > 1600 || !strings.Contains(out, "Home version") || !strings.Contains(out, "show pool:blade#") {

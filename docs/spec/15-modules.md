@@ -38,7 +38,7 @@ inside the cache is deleted, never followed.
 - Only regular `.md` files under the provider's knowledge directory that an export glob matches.
 - Never a path with a component that starts with `_` (`_private`, `_inbox`, `_questions`, `_hubs`,
   `_archive`), whatever the globs say. Never a symlink or a submodule.
-- Never a note whose frontmatter has `sensitive` with any value but `false`. Lint keeps such notes in
+- Never a note whose frontmatter has a `sensitive` key with any value but `false`, in any letter case. Lint keeps such notes in
   `_private`; this holds when a commit got past lint. Marking a note withdraws it from older pins too.
 - The copy is an instance with a configuration of its own: telemetry off, no gates, hooks or modules.
   The provider's configuration is read for its exports and knowledge directory only and never applied; an
@@ -60,7 +60,8 @@ When the export is withdrawn, or `main` was rewritten without the pinned commit,
 the copy with its index and fails. When the exports, the declared `paths` or the provider's knowledge
 directory change, or a note was removed or edited, the copy is rebuilt from nothing, so no text of a
 withdrawn note stays in the index. Until that sync the copy stays readable. `strata modules exports`, run in the provider, lists what it
-would hand out (from `main`; `--ref` previews another commit).
+would hand out (from the branch `main`; `--ref` previews another commit). Exports that are
+not globs under the knowledge directory are invalid, and an invalid one refuses everyone.
 
 A pin gives the text as it was at that commit. Consent goes by path, not by content: text that was
 edited out of a note after the export was granted stays reachable from an older pin while the note's path
