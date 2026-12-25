@@ -33,6 +33,9 @@ Claude Code plugin are versioned together.
 
 ### Changed
 
+- **The protocol evals reach their agent through a port (know R-21).** `strata bench protocol` asks "run this prompt in this
+  folder" of an interface; Claude Code is its first implementation, with the same command line as before. Scenario files,
+  flags and results are unchanged, and there is no setting for another agent yet.
 - **Blocking messages name the way out.** Findings that gave none now carry a hint (a gate tool that failed,
   an `exit` gate, a fix-mode gate run without `--fix`, a Go package that failed to build, a bad baseline or
   unreadable file), and the edit-guard messages say what to do (gardener writes to the private

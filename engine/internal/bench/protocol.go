@@ -38,7 +38,7 @@ type Scenario struct {
 	Fixture      string            `yaml:"fixture"`
 	Prompt       string            `yaml:"prompt"`
 	Setup        []string          `yaml:"setup"`         // shell steps run in the fixture after init
-	AllowedTools []string          `yaml:"allowed_tools"` // replaces DefaultAllowedTools when set
+	AllowedTools []string          `yaml:"allowed_tools"` // replaces DefaultRights when set
 	Assert       []Assertion       `yaml:"assert"`
 	Budget       Budget            `yaml:"budget"`
 	Runs         int               `yaml:"runs"`

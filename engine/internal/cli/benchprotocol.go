@@ -10,6 +10,8 @@ import (
 
 	"github.com/zbmowrey/strata/engine/internal/bench"
 	"github.com/zbmowrey/strata/engine/internal/fail"
+	"github.com/zbmowrey/strata/engine/internal/harness"
+	"github.com/zbmowrey/strata/engine/internal/harness/claudecode"
 	"github.com/zbmowrey/strata/engine/internal/render"
 	"github.com/zbmowrey/strata/engine/internal/version"
 )
@@ -17,7 +19,7 @@ import (
 func init() { benchSubcommands = append(benchSubcommands, newBenchProtocolCmd) }
 
 // protocolClaude is replaced in tests (no live sessions in go test).
-var protocolClaude bench.ClaudeFunc
+var protocolClaude claudecode.ExecFunc
 
 type protocolFlags struct {
 	suite     string
@@ -94,7 +96,7 @@ func (a *app) runProtocol(cmd *cobra.Command, f protocolFlags) error {
 		a.warnf("plugin directory not found; sessions run without the Strata plugin (pass --plugin-dir)")
 	}
 	rep := bench.RunProtocol(cmd.Context(), scenarios, bench.ProtocolOptions{
-		Now: a.now, Claude: protocolClaude, Strata: bin, ClaudeBin: programPath(f.claude), PluginDir: plugin, Model: f.model,
+		Now: a.now, Runner: protocolRunner(f.claude, plugin), Strata: bin, Model: f.model,
 		Version: version.Current(), Runs: f.runs, Parallel: f.parallel,
 	})
 	if _, err := bench.SaveProtocol(inst, rep); err != nil {
@@ -107,6 +109,14 @@ func (a *app) runProtocol(cmd *cobra.Command, f protocolFlags) error {
 		return fail.New(fail.Blocking, "see .strata/bench/protocol.json for the failed assertions", "%d of %s passed", rep.Passed, render.Plural(rep.Total, "scenario"))
 	}
 	return nil
+}
+
+// protocolRunner is the agent the evals run: Claude Code, as program bin.
+func protocolRunner(bin, plugin string) harness.Runner {
+	if protocolClaude != nil {
+		return claudecode.Runner{Exec: protocolClaude, PluginDir: plugin}
+	}
+	return claudecode.Runner{Exec: claudecode.Exec(programPath(bin)), PluginDir: plugin}
 }
 
 // programPath makes a program given by path absolute (sessions run in the

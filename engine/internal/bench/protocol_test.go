@@ -15,6 +15,7 @@ import (
 
 	"github.com/zbmowrey/strata/engine/internal/config"
 	"github.com/zbmowrey/strata/engine/internal/fail"
+	"github.com/zbmowrey/strata/engine/internal/harness/claudecode"
 	"github.com/zbmowrey/strata/engine/internal/testutil"
 )
 
@@ -95,6 +96,9 @@ func TestParseScenarioErrors(t *testing.T) {
 		t.Fatal("unknown fixture accepted")
 	}
 }
+
+// ParseTrace reads a transcript as the Claude Code runner does.
+func ParseTrace(raw []byte) *Trace { return (*Trace)(claudecode.Parse(raw)) }
 
 func TestTraceAndMatchers(t *testing.T) {
 	t.Parallel()
@@ -194,8 +198,8 @@ func TestAssertions(t *testing.T) {
 	}
 }
 
-func fakeClaude(calls [][2]string, answer, touch string) ClaudeFunc {
-	return func(_ context.Context, dir string, args, _ []string) ([]byte, error) {
+func fakeClaude(calls [][2]string, answer, touch string) claudecode.Runner {
+	return claudecode.Runner{Exec: func(_ context.Context, dir string, args, _ []string) ([]byte, error) {
 		if touch != "" {
 			_ = os.WriteFile(filepath.Join(dir, touch), []byte("changed"), 0o600)
 		}
@@ -203,7 +207,7 @@ func fakeClaude(calls [][2]string, answer, touch string) ClaudeFunc {
 			return nil, errors.New("bad args")
 		}
 		return stream(calls, nil, answer, 0.05), nil
-	}
+	}}
 }
 
 func TestSplitCommands(t *testing.T) {
@@ -307,7 +311,7 @@ func TestExecClaudeRunsTheNamedProgram(t *testing.T) {
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho \"ran $1\"\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	out, err := ProtocolOptions{ClaudeBin: bin}.withDefaults().Claude(context.Background(), dir, []string{"-p"}, os.Environ())
+	out, err := claudecode.Exec(bin)(context.Background(), dir, []string{"-p"}, os.Environ())
 	if err != nil || string(out) != "ran -p\n" {
 		t.Fatalf("%q %v", out, err)
 	}
@@ -325,7 +329,7 @@ func TestRunProtocolEndToEnd(t *testing.T) {
 		{"Read", `{"file_path":"tests/conftest.py"}`},
 	}, "The session fixture has no teardown; pool is max_size=50.", "knowledge/database/postgres/postgres-connection-pool.md")
 	rep := RunProtocol(context.Background(), sc, ProtocolOptions{
-		Claude: good, Runs: 2, Parallel: 2, PluginDir: "/p", Model: "m",
+		Runner: good, Runs: 2, Parallel: 2, Model: "m",
 		Now:  func() time.Time { return time.Date(2026, 11, 8, 0, 0, 0, 0, time.UTC) },
 		Gate: func(context.Context, string) (bool, string) { return true, "" },
 	})
@@ -333,7 +337,7 @@ func TestRunProtocolEndToEnd(t *testing.T) {
 		t.Fatalf("report %+v", rep)
 	}
 	bad := fakeClaude([][2]string{{"Read", `{"file_path":"tests/conftest.py"}`}}, "no idea", "")
-	rep = RunProtocol(context.Background(), sc[:1], ProtocolOptions{Claude: bad, Gate: func(context.Context, string) (bool, string) { return true, "" }})
+	rep = RunProtocol(context.Background(), sc[:1], ProtocolOptions{Runner: bad, Gate: func(context.Context, string) (bool, string) { return true, "" }})
 	if rep.Passed != 0 || len(rep.Scenarios[0].Runs) != 3 || len(rep.Scenarios[0].Runs[0].Failures) != 3 {
 		t.Fatalf("failing report %+v", rep.Scenarios[0])
 	}
@@ -352,12 +356,12 @@ func TestBudgetAndSetupFailures(t *testing.T) {
 	if f := budgetFailures(&sc, &Trace{}, errors.New("boom")); len(f) != 1 {
 		t.Fatalf("crash: %v", f)
 	}
-	args := claudeArgs(&Scenario{Prompt: "p", AllowedTools: []string{"Read"}, Budget: Budget{MaxTurns: 3}}, ProtocolOptions{})
+	args := claudecode.Runner{}.Args(request(&Scenario{Prompt: "p", AllowedTools: []string{"Read"}, Budget: Budget{MaxTurns: 3}}, "", ProtocolOptions{}))
 	if strings.Join(args, " ") != "-p p --output-format stream-json --verbose --permission-mode acceptEdits --allowedTools Read --max-turns 3" {
 		t.Fatalf("args %v", args)
 	}
 	bad := Scenario{ID: "s", Prompt: "p", Fixture: "fixtures/basic", Setup: []string{"exit 3"}, Assert: []Assertion{{Called: "Read"}}}
-	r := runOnce(context.Background(), &bad, ProtocolOptions{}.withDefaults())
+	r := runOnce(context.Background(), &bad, ProtocolOptions{Runner: claudecode.Runner{}}.withDefaults())
 	if r.Pass || !strings.HasPrefix(r.Failures[0], "setup: sh -c exit 3") {
 		t.Fatalf("setup failure: %+v", r)
 	}
@@ -388,7 +392,7 @@ func TestInstanceScenariosAndSave(t *testing.T) {
 	if err != nil || len(scs) != 1 {
 		t.Fatalf("load: %v", err)
 	}
-	rep := RunProtocol(context.Background(), scs, ProtocolOptions{Claude: fakeClaude(nil, "ok", ""), Gate: func(context.Context, string) (bool, string) { return true, "" }})
+	rep := RunProtocol(context.Background(), scs, ProtocolOptions{Runner: fakeClaude(nil, "ok", ""), Gate: func(context.Context, string) (bool, string) { return true, "" }})
 	if rep.Passed != 1 {
 		t.Fatalf("own scenario: %+v", rep.Scenarios[0].Runs)
 	}
