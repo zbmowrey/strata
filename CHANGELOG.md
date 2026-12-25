@@ -87,7 +87,8 @@ Claude Code plugin are versioned together.
   `init`, `upgrade`, `doctor --fix` and the gardener no longer add the hooks or the permission allowlist. For an instance
   set up earlier with `--no-hooks`, add that key by hand: `init --no-hooks` warns but does not edit an existing `config.toml`.
 - **The `kb-first` eval sees files read through the shell.** `cat`, `grep`, `rg` and similar before the first search now fail
-  it, also within one shell line (new pattern `ShellRead`).
+  it, also within one shell line (new pattern `ShellRead`). So do reads behind options or a wrapper (`timeout -k 5 10 cat`,
+  `env -u X cat`, `git -c x=y grep`, `xargs cat <<EOF`) and `python -c` code that opens a file.
 - **Six spec statements now match the code:** the hook fallback path, the plugin's hook check, the `strata_search` input, the
   status line's garden states, plugin skills in the index, and when the engine starts `claude`.
 - **A commit no longer drops baseline entries for findings that still exist.** `strata check --staged` could
