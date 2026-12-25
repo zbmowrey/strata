@@ -42,6 +42,11 @@ Claude Code plugin are versioned together.
 
 ### Fixed
 
+- **A commit no longer drops baseline entries for findings that still exist.** `strata check --staged` could
+  replay a cached result, recorded while the gate's tool saw an incomplete environment, and take the findings
+  it lacked as fixed. The commit stage now shrinks only the baselines of built-in gates, and a cached result
+  never shrinks one at any stage. `strata check --all` still removes entries whose findings are gone; add
+  `--no-cache` when the clean result is already cached.
 - **A record code is no longer read as a value in the garden's conflict check.** "Evidence grade: L-096 C" and "Evidence
   grade: L-104 C" were planned as a contradiction. A prefix with at least 10 different numbers across an instance's claims now
   counts as a series of records, whose codes are not compared. Other values and negations in the same statements still are.
