@@ -5,6 +5,9 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/zbmowrey/strata/engine/internal/config"
+	"github.com/zbmowrey/strata/engine/internal/telemetry"
 )
 
 // Telemetry-driven thresholds (docs/spec/07-gardener.md §2, §4).
@@ -24,11 +27,18 @@ type gapStat struct {
 	lastHit    time.Time
 }
 
+// searchedHere reports whether e is a search that looked at this instance's own
+// notes. One that asked only modules says nothing about what is missing here.
+func searchedHere(e telemetry.Record) bool {
+	stores := e.Strs("modules")
+	return e.Name == "search" && (len(stores) == 0 || slices.Contains(stores, config.ModuleLocal))
+}
+
 func (r *run) searchStats() map[string]*gapStat {
 	out := map[string]*gapStat{}
 	for _, e := range r.tel {
 		q := normQuery(e.Str("query"))
-		if e.Name != "search" || q == "" {
+		if !searchedHere(e) || q == "" {
 			continue
 		}
 		s := out[q]
@@ -52,7 +62,7 @@ func (r *run) gaps() error {
 	cutoff := r.today.AddDate(0, 0, -GapWindow)
 	recent := map[string]int{}
 	for _, e := range r.tel {
-		if zero, _ := e.Fields["zero"].(bool); e.Name == "search" && zero && e.Time.After(cutoff) {
+		if zero, _ := e.Fields["zero"].(bool); searchedHere(e) && zero && e.Time.After(cutoff) {
 			if q := normQuery(e.Str("query")); q != "" {
 				recent[q]++
 			}

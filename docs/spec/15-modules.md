@@ -1,0 +1,103 @@
+# 15 — Modules: another repository's notes, read-only (2026-12-24)
+
+**Status: opt-in, off unless declared** (owner, 2026-12-25). The measurements and the designs
+compared are in the `know` repository, `projects/strata-cross-repo/modules/design.md` (ERG-2203).
+
+A **module** is a set of notes that another Strata repository (the *provider*) chooses to export,
+copied into this one (the *consumer*) at a pinned commit. The consumer can search and show them. It
+cannot change them, run their scripts, or be changed by them.
+
+## 1. Two declarations, both tracked by git
+
+The consumer names the module; the provider allows it. Either alone does nothing.
+
+```toml
+# consumer: .strata/config.toml
+[[modules]]
+name = "pool"                    # [a-z0-9][a-z0-9_-]*, not local or all
+path = "~/code/pool"             # a local git repository: absolute, ~/ or relative to this root
+paths = []                       # keep only exported files matching these globs (default: all)
+
+# provider: .strata/config.toml
+[export]
+paths = ["knowledge/models/**"]  # globs under paths.knowledge; empty (the default) refuses everyone
+```
+
+`.strata/modules.lock` in the consumer records each module's path, commit and date. Commit it. A pin
+counts only for the path it was made from: a module pointed at another repository is pinned anew, and
+`sync` deletes the copy and pin of a module that is no longer declared. An entry whose name is not a
+module name is an error, and nothing is deleted.
+
+## 2. What is copied
+
+`strata modules sync` reads the provider's **git objects** (never its working tree) and writes
+`.strata/cache/modules/<name>/`, which is git-ignored and can be deleted at any time. It writes and
+deletes copies nowhere else: a link in place of `.strata`, `cache` or `modules` is refused, and a link
+inside the cache is deleted, never followed.
+
+- Only regular `.md` files under the provider's knowledge directory that an export glob matches.
+- Never a path with a component that starts with `_` (`_private`, `_inbox`, `_questions`, `_hubs`,
+  `_archive`), whatever the globs say. Never a symlink or a submodule.
+- Never a note whose frontmatter has a `sensitive` key, at any depth and in any letter case, with any
+  value but `false`; nor a note without readable frontmatter that has the word anywhere. Lint keeps such notes in
+  `_private`; this holds when a commit got past lint. Marking a note withdraws it from older pins too.
+- The copy is an instance with a configuration of its own: telemetry off, no gates, hooks or modules.
+  The provider's configuration is read for its exports and knowledge directory only and never applied; an
+  error does not quote it. Modules do not chain. `search.dense` is the consumer's, and drift is not
+  checked, because a note's sources are in the provider.
+- Git reads the objects as committed: replace refs and grafts are ignored, and no program that the
+  provider's git configuration names is run.
+- Nothing is written in the provider: no index, no telemetry, no cache.
+
+**Consent.** A file is copied only when the provider's configuration exports it **twice**: at the tip of
+its `main` branch, so that a withdrawal counts for a consumer pinned to an older commit, and at the
+pinned commit, so that no pin reaches text that was cleaned up before the export was granted. The tip
+must also still have the file under the same path: a note deleted there, or moved to `_private` or out
+of the export, is withdrawn. A renamed note is therefore missing from an older pin until `--update`.
+The pin must be in `main`'s history. The branch is fixed: a consumer that could name another ref could pick an
+old commit that still grants what was withdrawn.
+
+When the export is withdrawn, or `main` was rewritten without the pinned commit, the next sync deletes
+the copy with its index and fails. When the exports, the declared `paths` or the provider's knowledge
+directory change, or a note was removed or edited, the copy is rebuilt from nothing, so no text of a
+withdrawn note stays in the index. Until that sync the copy stays readable. `strata modules exports`, run in the provider, lists what it
+would hand out (from the branch `main`; `--ref` previews another commit). Exports that are
+not globs under the knowledge directory are invalid, and an invalid one refuses everyone.
+
+A pin gives the text as it was at that commit. Consent goes by path, not by content: text that was
+edited out of a note after the export was granted stays reachable from an older pin while the note's path
+is still exported, also when another note now has that path. To pull such text back, stop exporting the
+path or rewrite `main`'s history.
+
+Exported text can still name what is not exported (a `[[link]]`, a path, a person). Check the notes
+before exporting them.
+
+## 3. Pins and staleness
+
+A plain `sync` restores the pinned commit; only `sync --update` moves a pin. A
+pin is a full commit id: a branch name in the lock is an error. `strata modules status`
+shows how many commits the pin is behind, whether the provider changed its exports or removed a copied
+note, and whether its `main` still has the pin. One module that cannot be synced or opened does not stop the others. Listings and
+`show` print the pinned commit and its date. `search` and `show` never contact the provider.
+
+## 4. Search and show
+
+- `strata search` without `--module` never looks at a module: same results, same cost.
+- `--module pool` searches that module only, with its own index and the full pipeline (03 §4).
+- `--module local,pool` lists this repository's hits, then the module's, each under a header line.
+  `--limit` is split between the stores, with at least one hit each. Scores of two stores are not comparable, so they are never
+  merged. `all` stands for every declared module.
+- Hits print as `pool:<id>`; `strata show pool:<id>` reads one. An id of this instance always wins.
+- `show` marks a module's note: it informs here, and its decisions and standards bind only work in
+  the provider. Its trust level is printed as the provider set it.
+- The query and the ids shown are recorded in the consumer's telemetry, never in the provider's. The gardener does
+  not count a search of modules alone as a gap in this instance's notes.
+
+**Why it is never in the default listing.** On know's 428 judged questions a grouped listing of 5
+lost 0.074 nDCG@5 to the plain one, and the federation merge ([01](01-architecture.md) §10) lost 0.150.
+
+## 5. Scripts
+
+Modules do not carry scripts. A script needs its own repository's data, tools, lockfile and
+side-effect policy, so `strata run pool:<id>` refuses and prints the command that runs it there:
+`strata --root <path> run <id> -- …`.

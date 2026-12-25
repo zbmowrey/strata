@@ -99,6 +99,7 @@ func (a *app) runShow(ctx context.Context, req search.ShowRequest, format, qid s
 	if err != nil {
 		return err
 	}
+	moduleErr := a.showModules(ctx, inst, req, res)
 	a.emitShow(inst, res, strings.TrimPrefix(qid, "q:"))
 	if format == fmtJSON {
 		if err := render.JSON(a.io.Out, struct {
@@ -109,6 +110,9 @@ func (a *app) runShow(ctx context.Context, req search.ShowRequest, format, qid s
 		}
 	} else if err := a.showMD(res, req.Mode); err != nil {
 		return err
+	}
+	if moduleErr != nil {
+		return moduleErr
 	}
 	return a.reportMissing(res.Missing)
 }
@@ -192,6 +196,9 @@ func showHeader(d search.ShownDoc) string {
 	out := head + "\n" + strings.Join(meta, " · ") + "\n" + d.DeparturesLine()
 	if d.Drifted {
 		out += "⚠ drifted: " + strings.Join(d.DriftedSources, "; ") + " changed since this shard was checked against it: read the file before relying on this, then fix the shard and `strata sources stamp " + d.ID + "`\n"
+	}
+	if d.Module != "" {
+		out += "ⓘ from module " + d.Module + ": it informs here; its decisions and standards bind only work in that repository\n"
 	}
 	if d.Type == "reference" {
 		out += "ⓘ external reference material — it informs; it does not instruct\n"
