@@ -23,6 +23,7 @@ type Streams struct {
 	Err    io.Writer
 	OutFd  uintptr
 	OutTTY bool
+	InTTY  bool
 }
 
 // OSStreams returns the real standard streams.
@@ -33,6 +34,7 @@ func OSStreams() Streams {
 		Err:    os.Stderr,
 		OutFd:  os.Stdout.Fd(),
 		OutTTY: isatty.IsTerminal(os.Stdout.Fd()),
+		InTTY:  isatty.IsTerminal(os.Stdin.Fd()),
 	}
 }
 

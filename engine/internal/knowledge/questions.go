@@ -20,6 +20,10 @@ type Question struct {
 	Question string   `json:"question"`
 	Path     string   `json:"path"`
 	Blocking []string `json:"blocking,omitempty"`
+	// AnsweredBy is "owner" for an answer typed through AnswerAsOwner;
+	// AllowsEdit is the owner's leave to change the documents in Blocking.
+	AnsweredBy string `json:"answered_by,omitempty"`
+	AllowsEdit bool   `json:"allows_edit,omitempty"`
 }
 
 const answerPlaceholder = "<!-- human writes here; then: strata questions answer "
@@ -39,7 +43,7 @@ func (s *Store) Questions(all bool) ([]Question, error) {
 		if err != nil {
 			return nil, err
 		}
-		if all || q.Status == "open" {
+		if all || q.Status == statusOpen {
 			out = append(out, q)
 		}
 	}
@@ -56,6 +60,7 @@ func (s *Store) loadQuestion(rel string) (Question, error) {
 	q := Question{
 		ID: d.Meta.String("id"), Status: d.Meta.String(keyStatus), RaisedBy: d.Meta.String("raised_by"),
 		Raised: d.Meta.String("raised"), Blocking: d.Meta.Strings("blocking"), Path: rel,
+		AnsweredBy: d.Meta.String(KeyAnsweredBy), AllowsEdit: d.Meta.String(KeyAllowsEdit) == "true",
 	}
 	if q.ID == "" {
 		q.ID = strings.TrimSuffix(path.Base(rel), ".md")
@@ -125,19 +130,29 @@ func (s *Store) Answer(id string) (string, error) {
 		return "", fail.Wrap(fail.Partial, "list questions with `strata questions list`", err)
 	}
 	d, _ := doc.Parse(rel, raw)
-	answer := sectionText(d, "Answer")
-	if i := strings.Index(answer, answerPlaceholder); i >= 0 {
-		answer = strings.TrimSpace(answer[:i] + answer[strings.Index(answer[i:], "-->")+i+3:])
+	if d.Meta.String(KeyAnsweredBy) == ByOwner {
+		return "", fail.New(fail.Usage, "ask a new question", "the owner already answered question %s", id)
 	}
-	if answer == "" {
+	if answerText(d) == "" {
 		return "", fail.New(fail.Usage, "write the answer under `## Answer` in "+rel+", then run this again", "question %s has no answer yet", id)
 	}
 	if _, err := s.edit(rel, func(b []byte) ([]byte, error) {
-		return setKeys(b, [2]string{keyStatus, "answered"}, [2]string{"answered", s.today()})
+		return setKeys(b, [2]string{keyStatus, statusAnswered}, [2]string{"answered", s.today()})
 	}); err != nil {
 		return "", err
 	}
 	return rel, nil
+}
+
+// answerText returns what is written under ## Answer, without the placeholder.
+func answerText(d *doc.Doc) string {
+	answer := sectionText(d, "Answer")
+	i := strings.Index(answer, answerPlaceholder)
+	if i < 0 {
+		return answer
+	}
+	_, after, _ := strings.Cut(answer[i:], "-->")
+	return strings.TrimSpace(answer[:i] + after)
 }
 
 // Apply marks an answered question applied (the gardener's apply-answer
@@ -149,7 +164,7 @@ func (s *Store) Apply(id string) (string, error) {
 		return "", fail.Wrap(fail.Partial, "list questions with `strata questions list --all`", err)
 	}
 	d, _ := doc.Parse(rel, raw)
-	if st := d.Meta.String(keyStatus); st != "answered" {
+	if st := d.Meta.String(keyStatus); st != statusAnswered {
 		return "", fail.New(fail.Usage, "only answered questions can be applied", "question %s is %s", id, st)
 	}
 	if _, err := s.edit(rel, func(b []byte) ([]byte, error) {

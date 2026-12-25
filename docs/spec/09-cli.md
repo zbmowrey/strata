@@ -53,7 +53,7 @@ A search hit that other shards break on purpose (`departs_from`, [02](02-knowled
 | `lint` | `strata lint [paths…] [--fix] [--kind K] [--stage edit\|stop\|commit\|ci]` (the write-time rules' severity, default `ci`; [06](06-gates.md) §2.2) |
 | `hubs` | `strata hubs` (regenerate) |
 | `sources stamp` | `strata sources stamp [<id>…] [--all] [--source <ref>]… [--missing-only] [--keep-dates]` records the content hash (`hash: "xxh3:<16 hex>"`) of each cited file in the shards' `kind: file` sources and sets their `at` to today ([02](02-knowledge.md) §2.1); ids or `--all`, not both; `--source <ref>` (with ids) stamps only the source with that exact ref. The file read may lie outside the checkout: a ref may name a path in another directory or repository, and a file that the checkout lacks is read from the main work tree when it is untracked there, or from the remote's default branch as last fetched when it came there after the checked-out branch left it (the file the garden's drift check reads, [07](07-gardener.md) §2); nothing outside the shards is written. Prints the written paths, one `skipped (<reason>) <shard>: <ref>` line per source it could not stamp (`not-file`, `has-hash` and `versioned` are only counted), then `stamped N sources in M shards · U unchanged · K skipped (<reason> n, …)`; `--format json`: `{"v":1,"written":[…],"shards","stamped","unchanged","skipped":{"<reason>":n},"details":[{shard,ref,reason}]}`. Reasons: `not-file`, `unresolvable`, `too-many`, `missing`, `directory`, `unreadable`, `has-hash` (`--missing-only`), `drifted` (`--all`) |
-| `questions` | `strata questions list\|show <id>\|ask "<q>" [--blocking id…]\|answer <id>` |
+| `questions` | `strata questions list\|show <id>\|ask "<q>" [--blocking id…]\|answer <id> [--owner]\|apply <id>` |
 
 ### Scripts
 | Command | Synopsis |
@@ -168,6 +168,7 @@ edit_budget = "2s"
 [hooks]
 pre_edit_context = true
 stop_nudge = "once"          # once | off
+owner_guard = false          # refuse edits to user-stated documents and gates switched off (08 §4.2)
 session_start_garden_auto = true
 wire = true                  # false (init --no-hooks): never write hooks or the allowlist to .claude/settings.json
 

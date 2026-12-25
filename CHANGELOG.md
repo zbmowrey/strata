@@ -8,6 +8,10 @@ Claude Code plugin are versioned together.
 
 ### Added
 
+- **`[hooks] owner_guard` (off by default) holds three rules by a hook.** Agents may not edit a `trust: user-stated`
+  document, switch off a gate in `.strata/gates.toml`, or write a generated file through Bash. The first two are
+  allowed when the owner answered a question that names the file. The owner answers with the new
+  `strata questions answer <id> --owner`, which needs a terminal and refuses to run in an agent's session (D-045).
 - **Modules: read another repository's notes at a pinned commit.** A repository declares
   `[[modules]]`, and the other one allows it with `[export] paths`; `strata modules sync` copies only the
   exported notes, `strata search --module <name>` searches them and `strata show <name>:<id>` reads one.
@@ -29,6 +33,9 @@ Claude Code plugin are versioned together.
 
 ### Changed
 
+- **The protocol evals reach their agent through a port (know R-21).** `strata bench protocol` asks "run this prompt in this
+  folder" of an interface; Claude Code is its first implementation, with the same command line as before. Scenario files,
+  flags and results are unchanged, and there is no setting for another agent yet.
 - **Blocking messages name the way out.** Findings that gave none now carry a hint (a gate tool that failed,
   an `exit` gate, a fix-mode gate run without `--fix`, a Go package that failed to build, a bad baseline or
   unreadable file), and the edit-guard messages say what to do (gardener writes to the private
@@ -57,6 +64,9 @@ Claude Code plugin are versioned together.
 
 ### Fixed
 
+- **A garden run can follow the two-reader rule.** The gardener had no way to start a subagent, so every drifted note was
+  skipped with "needs two readers". It may now start `strata:scout`, the read-only agent, and no other kind in a headless
+  run. The plan's text for `reverify-drift`, and the manual for `reverify-stale` without a verify script, ask for the same check.
 - **Search by meaning no longer switches off after a large merge.** When more than 200 documents lacked a vector, a search added
   none and used words only until someone ran `strata embed index` (3.5 hours on know on 2026-12-25). Now every search adds up
   to 200, for at most 10 seconds, and the next one continues: 315 changed notes were done after three searches on a busy Mac.
@@ -83,7 +93,8 @@ Claude Code plugin are versioned together.
   `init`, `upgrade`, `doctor --fix` and the gardener no longer add the hooks or the permission allowlist. For an instance
   set up earlier with `--no-hooks`, add that key by hand: `init --no-hooks` warns but does not edit an existing `config.toml`.
 - **The `kb-first` eval sees files read through the shell.** `cat`, `grep`, `rg` and similar before the first search now fail
-  it, also within one shell line (new pattern `ShellRead`).
+  it, also within one shell line (new pattern `ShellRead`). So do reads behind options or a wrapper (`timeout -k 5 10 cat`,
+  `env -u X cat`, `git -c x=y grep`, `xargs cat <<EOF`) and `python -c` code that opens a file.
 - **Six spec statements now match the code:** the hook fallback path, the plugin's hook check, the `strata_search` input, the
   status line's garden states, plugin skills in the index, and when the engine starts `claude`.
 - **A commit no longer drops baseline entries for findings that still exist.** `strata check --staged` could

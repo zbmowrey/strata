@@ -1,7 +1,6 @@
 package bench
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,7 +9,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -18,16 +16,18 @@ import (
 	"github.com/zbmowrey/strata/engine/internal/config"
 	"github.com/zbmowrey/strata/engine/internal/fsutil"
 	"github.com/zbmowrey/strata/engine/internal/gitenv"
+	"github.com/zbmowrey/strata/engine/internal/harness"
 	"github.com/zbmowrey/strata/engine/internal/setup"
 )
 
-// DefaultAllowedTools is what eval sessions may use without prompting
+// strataProgram is the engine as a session calls it.
+const strataProgram = "strata"
+
+// DefaultRights is what eval sessions may do without prompting
 // (temp workspaces are untrusted, so settings.json allowlists are ignored).
-var DefaultAllowedTools = []string{
-	"Read", "Write", "Edit", "MultiEdit", "Glob", "Grep", "Agent", "Skill",
-	"Bash(strata:*)", "Bash(git:*)", "Bash(ls:*)", "Bash(cat:*)", "Bash(go:*)", "Bash(uv:*)",
-	"Bash(python3:*)", "Bash(pytest:*)", "Bash(grep:*)", "Bash(find:*)",
-	"mcp__strata__strata_search", "mcp__strata__strata_show",
+var DefaultRights = harness.Rights{
+	Read: true, Edit: true,
+	Run: []string{strataProgram, "git", "ls", "cat", "go", "uv", "python3", "pytest", "grep", "find"},
 }
 
 // DefaultRuns and PassThreshold: a scenario passes with ≥ 2 of 3 runs.
@@ -37,22 +37,17 @@ const (
 	DefaultMaxTurns = 30
 )
 
-// ClaudeFunc runs one headless session in dir and returns its stream-json.
-type ClaudeFunc func(ctx context.Context, dir string, args, env []string) ([]byte, error)
-
 // ProtocolOptions configure a protocol run.
 type ProtocolOptions struct {
-	Now       func() time.Time
-	Claude    ClaudeFunc                                                           // default: exec `claude`
-	Gate      func(ctx context.Context, dir string) (bool, string)                 // default: `strata check --all`
-	Lint      func(ctx context.Context, dir string, paths []string) (bool, string) // default: `strata lint --stage commit <paths>`
-	Strata    string                                                               // strata binary (put on PATH for hooks)
-	ClaudeBin string                                                               // program the default Claude runs; default: `claude` from PATH
-	PluginDir string                                                               // passed as --plugin-dir when set
-	Model     string
-	Version   string
-	Runs      int // overrides each scenario's runs when > 0
-	Parallel  int
+	Now      func() time.Time
+	Runner   harness.Runner                                                       // the agent under test; required
+	Gate     func(ctx context.Context, dir string) (bool, string)                 // default: `strata check --all`
+	Lint     func(ctx context.Context, dir string, paths []string) (bool, string) // default: `strata lint --stage commit <paths>`
+	Strata   string                                                               // strata binary (put on PATH for hooks)
+	Model    string
+	Version  string
+	Runs     int // overrides each scenario's runs when > 0
+	Parallel int
 }
 
 // RunResult is one session's outcome.
@@ -132,9 +127,6 @@ func (o ProtocolOptions) withDefaults() ProtocolOptions {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	if o.Claude == nil {
-		o.Claude = execClaude(o.ClaudeBin)
-	}
 	if o.Gate == nil {
 		bin := o.Strata
 		o.Gate = func(ctx context.Context, dir string) (bool, string) { return strataCheck(ctx, bin, dir) }
@@ -204,8 +196,8 @@ func runOnce(ctx context.Context, sc *Scenario, opt ProtocolOptions) RunResult {
 	}
 	rctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	out, runErr := opt.Claude(rctx, dir, claudeArgs(sc, opt), sessionEnv(opt.Strata))
-	trace := ParseTrace(out)
+	session, runErr := opt.Runner.Run(rctx, request(sc, dir, opt))
+	trace := (*Trace)(session)
 	res.Model, res.CostUSD, res.Turns, res.MS = trace.Model, trace.CostUSD, trace.Turns, time.Since(start).Milliseconds()
 	res.Failures = append(res.Failures, budgetFailures(sc, trace, runErr)...)
 	after, err := takeSnapshot(dir)
@@ -240,32 +232,25 @@ func budgetFailures(sc *Scenario, t *Trace, runErr error) []string {
 	return out
 }
 
-func claudeArgs(sc *Scenario, opt ProtocolOptions) []string {
-	tools := sc.AllowedTools
-	if len(tools) == 0 {
-		tools = DefaultAllowedTools
+// request is the scenario's session, in dir.
+func request(sc *Scenario, dir string, opt ProtocolOptions) harness.Request {
+	req := harness.Request{
+		Dir: dir, Prompt: sc.Prompt, Model: opt.Model, MaxTurns: sc.Budget.MaxTurns,
+		Rights: DefaultRights, Env: sessionEnv(opt.Strata),
 	}
-	turns := sc.Budget.MaxTurns
-	if turns <= 0 {
-		turns = DefaultMaxTurns
+	if len(sc.AllowedTools) > 0 {
+		req.Rights = harness.Rights{Tools: sc.AllowedTools}
 	}
-	args := []string{
-		"-p", sc.Prompt, "--output-format", "stream-json", "--verbose",
-		"--permission-mode", "acceptEdits", "--allowedTools", strings.Join(tools, ","), "--max-turns", strconv.Itoa(turns),
+	if req.MaxTurns <= 0 {
+		req.MaxTurns = DefaultMaxTurns
 	}
-	if opt.PluginDir != "" {
-		args = append(args, "--plugin-dir", opt.PluginDir)
-	}
-	if opt.Model != "" {
-		args = append(args, "--model", opt.Model)
-	}
-	return args
+	return req
 }
 
 // sessionEnv puts the strata binary first on PATH (hooks call `strata`).
 func sessionEnv(strata string) []string {
 	// The fixture is its own repository: drop what a git hook exports
-	// (GIT_DIR, GIT_INDEX_FILE, …) so git, claude and strata act on it.
+	// (GIT_DIR, GIT_INDEX_FILE, …) so git, the agent and strata act on it.
 	env := gitenv.Clean(os.Environ())
 	if strata == "" {
 		return env
@@ -281,7 +266,7 @@ func sessionEnv(strata string) []string {
 }
 
 // prepare copies the fixture, writes scenario files, makes a git repo,
-// runs `strata init` and the setup steps, commits, and snapshots.
+// has the agent's runner set it up, runs the setup steps, commits, and snapshots.
 func prepare(ctx context.Context, sc *Scenario, dir string, opt ProtocolOptions) (snapshot, error) {
 	src, err := sc.fixtureFS()
 	if err != nil {
@@ -298,7 +283,7 @@ func prepare(ctx context.Context, sc *Scenario, dir string, opt ProtocolOptions)
 	if err := run(ctx, dir, env, "git", "init", "--quiet", "-b", "main"); err != nil {
 		return nil, err
 	}
-	if _, err := setup.Init(ctx, dir, setup.Options{Now: opt.Now, Version: opt.Version}); err != nil {
+	if err := opt.Runner.Setup(ctx, dir, setup.Options{Now: opt.Now, Version: opt.Version}); err != nil {
 		return nil, fmt.Errorf("strata init: %w", err)
 	}
 	for _, step := range sc.Setup {
@@ -326,32 +311,9 @@ func run(ctx context.Context, dir string, env []string, name string, args ...str
 	return nil
 }
 
-// execClaude runs headless sessions with bin (default: `claude` from PATH).
-func execClaude(bin string) ClaudeFunc {
-	if bin == "" {
-		bin = "claude"
-	}
-	return func(ctx context.Context, dir string, args, env []string) ([]byte, error) {
-		return runClaude(ctx, bin, dir, args, env)
-	}
-}
-
-func runClaude(ctx context.Context, bin, dir string, args, env []string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, bin, args...) //nolint:gosec // G204: the user's own claude; args built by the runner
-	cmd.Dir, cmd.Env = dir, env
-	cmd.WaitDelay = 10 * time.Second
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	if err != nil {
-		return out, fmt.Errorf("claude: %w: %s", err, firstLines(stderr.String()))
-	}
-	return out, nil
-}
-
 func strataCheck(ctx context.Context, bin, dir string) (bool, string) {
 	if bin == "" {
-		bin = "strata"
+		bin = strataProgram
 	}
 	cmd := exec.CommandContext(ctx, bin, "--root", dir, "check", "--all") //nolint:gosec // G204: our own binary
 	cmd.Env = sessionEnv(bin)
@@ -394,7 +356,7 @@ func SaveProtocol(inst *config.Instance, rep *ProtocolReport) (*ProtocolReport, 
 // every selected file counts as the session's own work.
 func strataLint(ctx context.Context, bin, dir string, paths []string) (bool, string) {
 	if bin == "" {
-		bin = "strata"
+		bin = strataProgram
 	}
 	args := append([]string{"--root", dir, "lint", "--stage", "commit"}, paths...)
 	cmd := exec.CommandContext(ctx, bin, args...) //nolint:gosec // G204: our own binary

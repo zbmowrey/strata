@@ -37,8 +37,10 @@ const (
 // opens a PR, merges or aborts: that is the supervisor's job. archive,
 // supersede, hubs and sources stamp are the commands the garden recipes
 // name; without them a headless pass escalates most of its plan (know L-085).
+// The one subagent it may start is the read-only scout: the two blind
+// readers a drifted note needs before a stamp.
 var gardenerTools = []string{
-	"Read", "Glob", "Grep",
+	"Read", "Glob", "Grep", "Agent(strata:scout)",
 	"Bash(strata new:*)", "Bash(strata questions ask:*)", "Bash(strata questions show:*)",
 	"Bash(strata garden task:*)", "Bash(strata scripts list:*)", "Bash(strata gates explain:*)",
 	"Bash(strata bench retrieval:*)",
