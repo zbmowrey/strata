@@ -7,6 +7,7 @@ import (
 
 	"github.com/zbmowrey/strata/engine/internal/bench"
 	"github.com/zbmowrey/strata/engine/internal/fail"
+	"github.com/zbmowrey/strata/engine/internal/index"
 	"github.com/zbmowrey/strata/engine/internal/render"
 	"github.com/zbmowrey/strata/engine/internal/search"
 )
@@ -29,7 +30,9 @@ func newBenchRetrievalCmd(a *app) *cobra.Command {
 				return err
 			}
 			defer func() { _ = ix.Close() }()
-			p, err := a.openPipeline(cmd.Context(), ix)
+			// All vectors, however long it takes: a half-filled index ranks
+			// differently and would be compared with a full baseline.
+			p, err := a.openPipeline(cmd.Context(), ix, index.VectorLimit{})
 			if err != nil {
 				return err
 			}

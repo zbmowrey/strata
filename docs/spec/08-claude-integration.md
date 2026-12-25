@@ -150,7 +150,7 @@ Register `strata_search` and `strata_show` via `$.tool.register` as typed tools 
 
 | Tool | Input | Engine call | Result |
 |---|---|---|---|
-| `strata_search` | `query` (required), `filters: string[]`, `limit` (1–50, default 10), `also: string[]` (at most 4), `scope` (a scope name, a comma list, or `all`) | `strata search '<query> <filters…>' --limit N [--also <wording>]… [--scope <scope>] --format json` | one line per hit: `id [kind/type]<markers> — summary`, then `(n of total; strata_show <ids> to read)` when there are more |
+| `strata_search` | `query` (required), `filters: string[]`, `limit` (1–50, default 10), `also: string[]` (at most 4), `scope` (a scope name, a comma list, or `all`) | `strata search '<query> <filters…>' --limit N [--also <wording>]… [--scope <scope>] --format json` | one line per hit: `id [kind/type]<markers> — summary`, then `(n of total; strata_show <ids> to read)` when there are more, then one `⚠ strata: <text>` line per warning the engine printed |
 | `strata_show` | `ids: string[]` (required; an id may be `id#section`), `links` (0–2), `mode` (`full`\|`brief`\|`meta`\|`body`), `budget` (tokens) | `strata show <ids…> [--links N] [--budget N] [--brief\|--meta\|--body]` | the engine's markdown |
 
 - `also` is the CLI's repeated `--also` ([09](09-cli.md)): other wordings of the same question, merged round-robin after the query. The tool description tells the model when to use it: when the question's words probably differ from the notes', pass 2–3 rewrites in the notes' likely vocabulary (measured on paraphrased questions: nDCG 0.20 → 0.54), and one focused question needs `limit` 5. Blank wordings are dropped and the list is cut to four before the call (the engine refuses both).

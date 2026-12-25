@@ -211,12 +211,28 @@ const run = (exitCode: number, stdout: string, stderr = '') => ({
 })
 
 test('JSON and exit-code error handling', () => {
-  expect(decode(run(0, '{"v":1,"a":2}\n'))).toEqual({ ok: true, data: { v: 1, a: 2 }, exitCode: 0 })
+  expect(decode(run(0, '{"v":1,"a":2}\n'))).toEqual({
+    ok: true,
+    data: { v: 1, a: 2 },
+    exitCode: 0,
+    warnings: [],
+  })
   expect(decode(run(0, 'path/x.md\n'), { text: true })).toEqual({
     ok: true,
     data: 'path/x.md\n',
     exitCode: 0,
+    warnings: [],
   })
+  // A successful run can carry advisories; other stderr lines are not among them.
+  expect(
+    decode(
+      run(
+        0,
+        '{}',
+        'strata: embedding 200 documents\nstrata: warning: a is off\nstrata: warning: b\n',
+      ),
+    ),
+  ).toEqual({ ok: true, data: {}, exitCode: 0, warnings: ['a is off', 'b'] })
   expect(decode(run(0, 'not json')).ok).toBe(false)
   expect(decode(run(3, '{"v":1}\n'), { accept: [3] }).ok).toBe(true)
   const notInstance = decode(

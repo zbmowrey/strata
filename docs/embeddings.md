@@ -40,11 +40,27 @@ strata embed install          # one-time download, ~134 MB (see below)
 dense = "auto"                # "auto": use dense when the model is installed; "off": never
 ```
 
-Run `strata embed index` once after installing. Searches also embed missing vectors on
-demand, but only up to 200 per search: a knowledge base with more documents still missing
-vectors gets lexical results and a one-line hint to run `strata embed index`, so that a
-search never blocks for minutes. When a search embeds 10 or more, it prints one line. After that, an index refresh embeds
-only new and changed documents. `strata embed index` does the same work explicitly.
+Run `strata embed index` once after installing. After that, only new and changed documents need a
+vector, and searches add those on demand. `strata embed index` does the same work explicitly.
+
+One search adds at most 200 vectors and starts no new one after 10 seconds, so that it never blocks for
+minutes; the next search continues. While some are missing, each search prints a warning on stderr with the count, and the
+plugin's `strata_search` tool shows it under the results. When a search embeds 10 or more, it also prints one line. What the
+results are meanwhile depends on how many documents have a vector:
+
+| Documents with a vector | Results |
+|---|---|
+| three quarters or more | lexical and dense, fused; a document without a vector is found by its words only |
+| fewer | lexical only |
+
+- **Why three quarters:** fusion lifts what has a vector over what has none. On know's 428 judged questions
+  (1,377 documents, ERG-2536) nDCG@10 was 0.518 with lexical search alone, and with fusion 0.392, 0.411, 0.457,
+  0.501, 0.528, 0.543 and 0.566 when 6, 20, 50, 70, 77, 85 and 100% of the documents had a vector.
+- **Why 10 seconds:** on a busy M4 Max a document took 55 to 184 ms, so 200 of them took 11 to 37 s, and the plugin's search
+  tool gives up after 30 s. After a merge that changed 315 of know's documents, search was complete again after three
+  searches: 10.6 s, 10.1 s and 0.9 s (load about 20).
+- **At the same time:** one search embeds, the others answer at once from the vectors that are there.
+- `strata bench retrieval` has no limit: it embeds everything first, so that it never compares a half-filled index.
 
 With no model installed, search stays lexical and prints nothing. A partial or damaged
 install prints one advisory line on stderr. Search never fails. `strata doctor` reports the state and the fix (below).

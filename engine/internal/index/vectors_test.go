@@ -98,6 +98,39 @@ func TestSyncVectors(t *testing.T) {
 	}
 }
 
+// A bounded sync does part of the work; repeating it finishes, also when the
+// time is up before the first document.
+func TestSyncVectorsUpTo(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for name, tc := range map[string]struct {
+		lim  VectorLimit
+		step int
+	}{
+		"count": {VectorLimit{Max: 40}, 40}, // more than one batch
+		"time":  {VectorLimit{Budget: 1}, 1},
+	} {
+		dir := testutil.CopyFixture(t, "instance-basic")
+		ix, _ := mustOpen(t, openInst(t, dir), Options{})
+		emb := &testutil.FakeEmbedder{}
+		_, eligible, err := ix.VectorCounts(ctx, "fake")
+		if err != nil || eligible <= 40 {
+			t.Fatalf("%s: eligible %d %v", name, eligible, err)
+		}
+		for left, pass := eligible, 1; left > 0; pass++ {
+			want := min(tc.step, left)
+			left -= want
+			st, err := ix.SyncVectorsUpTo(ctx, emb, tc.lim, nil)
+			if err != nil || st.Embedded != want || st.Left != left {
+				t.Fatalf("%s: pass %d: %+v want %d left %d: %v", name, pass, st, want, left, err)
+			}
+			if have, _, err := ix.VectorCounts(ctx, "fake"); err != nil || have != eligible-left {
+				t.Fatalf("%s: pass %d stored %d of %d: %v", name, pass, have, eligible, err)
+			}
+		}
+	}
+}
+
 func TestSyncVectorsSkipsWhenLocked(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

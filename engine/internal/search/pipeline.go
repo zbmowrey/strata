@@ -18,6 +18,14 @@ const (
 	DenseOff = "off"
 )
 
+// minCoveragePct is the share of eligible documents, in percent, that must
+// have a vector before the dense list is fused. Fusion lifts whatever has a
+// vector over what has none, so an index with few of them ranks worse than
+// lexical search alone. On know's 428 judged questions (ERG-2536) nDCG@10
+// was 0.518 lexical only and 0.392, 0.411, 0.457, 0.501, 0.528, 0.543 and
+// 0.566 with 6, 20, 50, 70, 77, 85 and 100% of the vectors.
+const minCoveragePct = 75
+
 // DenseModel is an embedder holding resources (the mapped weights).
 type DenseModel interface {
 	embed.Embedder
@@ -55,9 +63,9 @@ type PipelineOptions struct {
 	Warn func(format string, args ...any)
 	// Embedding is told how many documents are about to be embedded; nil is fine.
 	Embedding func(n int)
-	// InlineMax is the most missing vectors embedded inline; more turns dense
-	// off (a first index of a large knowledge base is `strata embed index`).
-	InlineMax int
+	// Inline bounds the missing vectors embedded before the search; the next
+	// search continues where this one stopped. Zero embeds all of them.
+	Inline index.VectorLimit
 	// NoRefresh leaves missing vectors alone.
 	NoRefresh bool
 }
@@ -104,13 +112,17 @@ func (p *Pipeline) Close() {
 	}
 }
 
+// catchUp ends the advisories about missing vectors.
+const catchUp = "Each search adds some; `strata embed index` adds all now"
+
 func denseOff(reason string, args ...any) (DenseModel, PipelineInfo) {
 	return nil, PipelineInfo{Dense: DenseOff, Reason: fmt.Sprintf(reason, args...)}
 }
 
 // denseModel returns the model to fuse with lexical search, or nil (with one
-// advisory) when search.dense is auto but dense search cannot run. It fills
-// missing vectors first unless NoRefresh.
+// advisory) when search.dense is auto but dense search cannot run. It adds
+// missing vectors first, within Inline, unless NoRefresh, and says so when
+// some are still missing afterwards.
 func denseModel(ctx context.Context, inst *config.Instance, ix *index.Index, o PipelineOptions) (DenseModel, PipelineInfo) {
 	if inst.Config.Search.Dense != config.DenseAuto {
 		return denseOff("search.dense = %q", inst.Config.Search.Dense)
@@ -119,19 +131,14 @@ func denseModel(ctx context.Context, inst *config.Instance, ix *index.Index, o P
 		// Not installed: lexical search, silently (the default is "auto").
 		return denseOff("embedding model not installed (%s)", EmbedFix)
 	}
-	if !o.NoRefresh {
-		if have, eligible, err := ix.VectorCounts(ctx, embed.VectorModelID); err == nil && eligible-have > o.InlineMax {
-			o.Warn("dense search skipped: %d documents need vectors; run `strata embed index` once (about 40 ms each); results are lexical only", eligible-have)
-			return denseOff("%d documents need vectors (strata embed index)", eligible-have)
-		}
-	}
 	m, err := o.OpenModel()
 	if err != nil {
 		o.Warn("dense search skipped (search.dense = \"auto\"): %v (fix: %s); results are lexical only", err, EmbedFix)
 		return denseOff("embedding model did not load (%s)", EmbedFix)
 	}
+	var st index.VectorStats
 	if !o.NoRefresh {
-		if _, err := ix.SyncVectors(ctx, m, o.Embedding); err != nil {
+		if st, err = ix.SyncVectorsUpTo(ctx, m, o.Inline, o.Embedding); err != nil {
 			o.Warn("dense vectors not refreshed: %v", err)
 		}
 	}
@@ -140,6 +147,15 @@ func denseModel(ctx context.Context, inst *config.Instance, ix *index.Index, o P
 		_ = m.Close()
 		o.Warn("dense search skipped: the index has no vectors yet (fix: strata embed index); results are lexical only")
 		return denseOff("the index has no vectors (strata embed index)")
+	}
+	missing := eligible - have
+	if 100*have < minCoveragePct*eligible {
+		_ = m.Close()
+		o.Warn("dense search is off until %d%% of the documents have vectors: %d of %d still need one; results are lexical only. %s", minCoveragePct, missing, eligible, catchUp)
+		return denseOff("%d of %d documents need vectors (strata embed index)", missing, eligible)
+	}
+	if missing > 0 && (st.Left > 0 || st.Skipped) {
+		o.Warn("dense search is incomplete: %d of %d documents still need vectors and are found by their words only. %s", missing, eligible, catchUp)
 	}
 	return m, PipelineInfo{Dense: DenseOn, Model: m.ModelID(), Reason: fmt.Sprintf("%d of %d documents have vectors", have, eligible)}
 }

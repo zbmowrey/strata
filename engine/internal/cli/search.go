@@ -281,7 +281,7 @@ func (a *app) searchRunner(ctx context.Context, inst *config.Instance, scope str
 		}
 		return run, done, err
 	}
-	p, err := a.openPipeline(ctx, ix)
+	p, err := a.openPipeline(ctx, ix, denseInline)
 	if err != nil {
 		closeIx()
 		return nil, nil, err

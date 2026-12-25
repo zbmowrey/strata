@@ -81,7 +81,7 @@ A search hit that other shards break on purpose (`departs_from`, [02](02-knowled
 `strata hook <session-start\|pre-edit\|post-edit\|pre-bash\|post-bash\|stop\|pre-compact> [--subagent]` (reads stdin JSON) · `strata perms sync`.
 
 ### Embeddings
-`strata embed install [--from DIR]` (download the pinned model, ~134 MB, sha256-verified, atomic per file, idempotent; the only networked command; `--from` copies a local directory instead) · `embed status` (installed?, path, size, model id, `search.dense`, documents with vectors; `--format json`) · `embed index` (refresh, then embed every shard and inbox item that lacks a vector; search does this on demand) · `embed remove` (delete the model directory). See [embeddings](../embeddings.md).
+`strata embed install [--from DIR]` (download the pinned model, ~134 MB, sha256-verified, atomic per file, idempotent; the only networked command; `--from` copies a local directory instead) · `embed status` (installed?, path, size, model id, `search.dense`, documents with vectors; `--format json`) · `embed index` (refresh, then embed every shard and inbox item that lacks a vector; search does this on demand, a bounded part at a time) · `embed remove` (delete the model directory). See [embeddings](../embeddings.md).
 
 ### Bench, telemetry
 `strata bench retrieval [--update-baseline]` · `strata bench protocol [--scenario id]… [--model …]` · `strata bench perf` (engine repo) · `strata telemetry stats [--since 30d]` · `strata telemetry trail [<session>] [--since 7d]` · `strata telemetry prune [--dry-run]` · `strata telemetry split [--dry-run]`.

@@ -29,8 +29,23 @@ const vectorBatch = 32
 type VectorStats struct {
 	Elapsed  time.Duration
 	Embedded int
+	Left     int  // documents a VectorLimit left for a later pass
 	Dropped  int  // vectors of another model removed
 	Skipped  bool // another process held the writer lock
+}
+
+// VectorLimit bounds one sync, so a search that finds hundreds of changed
+// documents does part of the work and still answers. Zero fields do not
+// limit. A sync that has anything to embed always embeds at least one
+// document, so repeated passes finish however slow the machine is.
+type VectorLimit struct {
+	Max    int           // vectors to add
+	Budget time.Duration // no new document is started after this long
+}
+
+// reached reports whether a pass that has added n vectors must stop.
+func (l VectorLimit) reached(n int, elapsed time.Duration) bool {
+	return n > 0 && ((l.Max > 0 && n >= l.Max) || (l.Budget > 0 && elapsed >= l.Budget))
 }
 
 // VectorCounts reports how many documents eligible for vectors have one
@@ -55,6 +70,12 @@ type vecTodo struct {
 // takes no lock; when another process holds the writer lock it skips.
 // onStart, if set, is told how many documents are about to be embedded.
 func (ix *Index) SyncVectors(ctx context.Context, emb embed.Embedder, onStart func(n int)) (VectorStats, error) {
+	return ix.SyncVectorsUpTo(ctx, emb, VectorLimit{}, onStart)
+}
+
+// SyncVectorsUpTo is SyncVectors within lim. What it leaves is counted in
+// VectorStats.Left and picked up by the next pass.
+func (ix *Index) SyncVectorsUpTo(ctx context.Context, emb embed.Embedder, lim VectorLimit, onStart func(n int)) (VectorStats, error) {
 	start := time.Now()
 	model := emb.ModelID()
 	have, eligible, err := ix.VectorCounts(ctx, model)
@@ -88,16 +109,22 @@ func (ix *Index) SyncVectors(ctx context.Context, emb embed.Embedder, onStart fu
 		return st, err
 	}
 	if onStart != nil && len(todo) > 0 {
-		onStart(len(todo))
+		n := len(todo)
+		if lim.Max > 0 {
+			n = min(n, lim.Max)
+		}
+		onStart(n)
 	}
-	for i := 0; i < len(todo); i += vectorBatch {
-		batch := todo[i:min(i+vectorBatch, len(todo))]
-		k, err := ix.embedBatch(ctx, emb, batch)
+	stop := func(n int) bool { return lim.reached(st.Embedded+n, time.Since(start)) }
+	for len(todo) > 0 && !stop(0) {
+		tried, k, err := ix.embedBatch(ctx, emb, todo[:min(vectorBatch, len(todo))], stop)
 		st.Embedded += k
 		if err != nil {
 			return st, err
 		}
+		todo = todo[tried:]
 	}
+	st.Left = len(todo)
 	st.Elapsed = time.Since(start)
 	return st, nil
 }
@@ -123,39 +150,46 @@ func (ix *Index) missingVectors(ctx context.Context, model string) ([]vecTodo, e
 }
 
 // embedBatch embeds a batch (outside any transaction) and stores it in one.
-func (ix *Index) embedBatch(ctx context.Context, emb embed.Embedder, batch []vecTodo) (int, error) {
+// It ends early once stop, given the vectors made so far, says so, and
+// reports how many documents it tried and how many vectors it stored.
+func (ix *Index) embedBatch(ctx context.Context, emb embed.Embedder, batch []vecTodo, stop func(n int) bool) (tried, stored int, err error) {
 	vecs := make([][]float32, len(batch))
+	made := 0
 	for i, t := range batch {
+		if stop(made) {
+			break
+		}
+		tried++
 		text, err := ix.vectorText(t)
 		if err != nil {
 			continue // vanished or unreadable: the next refresh removes or re-adds it
 		}
 		vecs[i] = emb.Embed(text)
+		made++
 	}
 	tx, err := ix.db.BeginTx(ctx, nil)
 	if err != nil {
-		return 0, fmt.Errorf("store vectors: %w", err)
+		return tried, 0, fmt.Errorf("store vectors: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 	st, err := tx.PrepareContext(ctx, "INSERT OR REPLACE INTO vectors(doc, model, dim, vec) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM docs WHERE rowid = ?)")
 	if err != nil {
-		return 0, fmt.Errorf("store vectors: %w", err)
+		return tried, 0, fmt.Errorf("store vectors: %w", err)
 	}
 	defer func() { _ = st.Close() }()
-	n := 0
 	for i, v := range vecs {
 		if v == nil {
 			continue
 		}
 		if _, err := st.ExecContext(ctx, batch[i].rowid, emb.ModelID(), len(v), EncodeVector(v), batch[i].rowid); err != nil {
-			return 0, fmt.Errorf("store vectors: %w", err)
+			return tried, 0, fmt.Errorf("store vectors: %w", err)
 		}
-		n++
+		stored++
 	}
 	if err := tx.Commit(); err != nil {
-		return 0, fmt.Errorf("store vectors: %w", err)
+		return tried, 0, fmt.Errorf("store vectors: %w", err)
 	}
-	return n, nil
+	return tried, stored, nil
 }
 
 // vectorText re-reads a document's source and returns the text to embed:

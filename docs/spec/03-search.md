@@ -98,6 +98,7 @@ Deterministic, explainable (`--explain` prints the score breakdown per hit).
    - Exact id/alias matches stay first. The rest sort by fused score, then by first appearance (lexical order, then dense order). Printed scores are fused ÷ best fused.
    - Measured with equal weights, against rule G5 on know's 428 judged queries: nDCG@10 0.555 to 0.576. On 190 sealed queries: 0.524 to 0.600 (know ERG-1907).
    - `--explain` prints whether some lexical hit matched every term (`gate=strict`) or none did (`gate=relaxed`), which changes no rank, and, per hit, its lexical rank, dense rank, cosine, rank among the named projects' records (if any) and fused score. `json` adds `"dense": {model, gate, k, lexical_weight, dense_weight, lexical, candidates, embed_ms}`.
+   - Missing vectors are added before the search: at most 200, and none started after 10 s. If some are still missing, a warning on stderr counts them and the next search continues. The dense list is fused only while at least 75% of the eligible documents have a vector; below that search is lexical, because a half-filled dense list ranks worse than none ([embeddings](../embeddings.md)). `strata bench retrieval` adds all vectors, without a limit.
    - If the model is missing or the index has no vectors, search is lexical and prints one advisory line on stderr, never an error. Fleet members are searched lexically.
 
 ### 4a. Search scopes (`[[search.scopes]]`, off unless configured)

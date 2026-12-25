@@ -8,6 +8,7 @@ import (
 
 	"github.com/zbmowrey/strata/engine/internal/embed"
 	"github.com/zbmowrey/strata/engine/internal/fail"
+	"github.com/zbmowrey/strata/engine/internal/index"
 	"github.com/zbmowrey/strata/engine/internal/testutil"
 )
 
@@ -102,14 +103,13 @@ func TestBenchRetrievalPipeline(t *testing.T) { //nolint:paralleltest // replace
 	if !strings.Contains(readFile(t, dir, ".strata/bench/baseline.json"), `"dense": "on"`) {
 		t.Fatal("baseline does not record the pipeline")
 	}
-	// Too many missing vectors: the bench turns dense off as search does, and says so.
-	prev := denseInlineMax
-	denseInlineMax = 10
-	t.Cleanup(func() { denseInlineMax = prev })
+	// The bench embeds every missing vector, past the limit of one search: it
+	// must not compare a half-filled index with the baseline.
+	withInline(t, index.VectorLimit{Max: 10})
 	fresh := denseInstance(t)
 	testutil.WriteFile(t, fresh, ".strata/bench/retrieval.yaml", "- q: \"rollback\"\n  relevant: { rollback-procedure: 3 }\n")
 	out, errOut, code = run(t, "--root", fresh, "bench", "retrieval")
-	if code != 0 || !strings.Contains(out, "pipeline: dense off (42 documents need vectors") || !strings.Contains(errOut, "strata embed index") {
-		t.Fatalf("deferred: %d %q %q", code, out, errOut)
+	if code != 0 || !strings.Contains(out, "42 of 42 documents have vectors") || strings.Contains(errOut, "warning: dense") {
+		t.Fatalf("all vectors: %d %q %q", code, out, errOut)
 	}
 }

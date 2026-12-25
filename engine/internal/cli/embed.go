@@ -223,10 +223,12 @@ var openDenseModel = func() (denseModel, error) {
 	return m, nil
 }
 
-// denseInlineMax is the most missing vectors a search embeds inline; more
-// (a first index of a large knowledge base) is left to `strata embed index`.
+// denseInline bounds the missing vectors one search embeds before it answers;
+// later searches do the rest. The time limit is what counts on a busy
+// machine: a document took 40 ms on an idle M4 Max and 184 ms at load 27, so
+// 200 of them could outlast the 30 s the plugin's search tool waits.
 // A variable so tests can lower it.
-var denseInlineMax = 200
+var denseInline = index.VectorLimit{Max: 200, Budget: 10 * time.Second}
 
 // modelPresent reports whether any model file exists: a complete install, or
 // a damaged one worth warning about. No files at all means not installed.
@@ -258,12 +260,13 @@ func loadModel() (*embed.Model, error) {
 // openPipeline builds the shipped search pipeline over ix: the one
 // constructor `strata search` and `strata bench retrieval` share
 // (search.OpenPipeline), fed with this process's model loader and flags.
-func (a *app) openPipeline(ctx context.Context, ix *index.Index) (*search.Pipeline, error) {
+// inline bounds the missing vectors it embeds first.
+func (a *app) openPipeline(ctx context.Context, ix *index.Index, inline index.VectorLimit) (*search.Pipeline, error) {
 	return search.OpenPipeline(ctx, ix, search.PipelineOptions{
 		OpenModel:    openDenseModel,
 		ModelPresent: modelPresent,
 		Warn:         a.warnf,
-		InlineMax:    denseInlineMax,
+		Inline:       inline,
 		NoRefresh:    a.g.noRefresh,
 		Embedding: func(n int) {
 			if n >= 10 && !a.g.quiet {
