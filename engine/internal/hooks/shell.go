@@ -17,18 +17,6 @@ type shellCommand struct {
 	nest   int
 }
 
-// shellCommands splits a command line into simple commands. It knows
-// quotes, escapes, comments, here-documents, separators, subshells and
-// output redirects; expansions stay as written.
-func shellCommands(line string) []shellCommand {
-	l := lexer{s: []rune(line)}
-	for ; l.i < len(l.s); l.i++ {
-		l.step(l.s[l.i])
-	}
-	l.endCommand()
-	return l.out
-}
-
 // lexer is the state of shellCommands.
 type lexer struct {
 	word     strings.Builder
@@ -37,9 +25,28 @@ type lexer struct {
 	out      []shellCommand
 	heredocs []string // delimiters whose bodies start on the next line
 	i        int
+	depth    int  // open subshells
+	inner    bool // reading $(…), up to its closing parenthesis
+	closed   bool // that parenthesis was read
 	inWord   bool
 	redirect bool // the next word is a redirect's target
 	heredoc  bool // the next word is a here-document's delimiter
+}
+
+// shellCommands splits a command line into simple commands. It knows
+// quotes, escapes, comments, here-documents, separators, subshells and
+// output redirects; expansions stay as written.
+func shellCommands(line string) []shellCommand {
+	l := lexer{s: []rune(line)}
+	l.run()
+	return l.out
+}
+
+func (l *lexer) run() {
+	for ; l.i < len(l.s) && !l.closed; l.i++ {
+		l.step(l.s[l.i])
+	}
+	l.endCommand()
 }
 
 // peek reports whether the next rune is one of set.
@@ -55,10 +62,7 @@ func (l *lexer) add(c rune) {
 func (l *lexer) step(c rune) {
 	switch c {
 	case '\\':
-		l.i++
-		if l.i < len(l.s) && l.s[l.i] != '\n' {
-			l.add(l.s[l.i])
-		}
+		l.escaped()
 	case '\'', '"':
 		l.quoted(c)
 	case ' ', '\t':
@@ -71,14 +75,16 @@ func (l *lexer) step(c rune) {
 		} else {
 			l.endCommand()
 		}
+	case '$':
+		if l.peek("(") {
+			l.substitution()
+		} else {
+			l.add(c)
+		}
 	case '<':
 		l.input()
 	case '#':
-		if l.inWord {
-			l.add(c)
-		} else {
-			l.skipTo("\n")
-		}
+		l.hash()
 	case '(', ')':
 		l.paren(c)
 	case ';', '|':
@@ -91,12 +97,22 @@ func (l *lexer) step(c rune) {
 	}
 }
 
-// skipTo moves to just before the next end, or to the end of the text.
-func (l *lexer) skipTo(end string) {
-	if n := strings.Index(string(l.s[l.i:]), end); n >= 0 {
-		l.i += len([]rune(string(l.s[l.i:])[:n])) - 1
-	} else {
-		l.i = len(l.s)
+// escaped reads a backslash and the rune after it.
+func (l *lexer) escaped() {
+	l.i++
+	if l.i < len(l.s) && l.s[l.i] != '\n' {
+		l.add(l.s[l.i])
+	}
+}
+
+// hash reads # inside a word, or skips the comment it starts.
+func (l *lexer) hash() {
+	if l.inWord {
+		l.add('#')
+		return
+	}
+	for l.i+1 < len(l.s) && l.s[l.i+1] != '\n' {
+		l.i++
 	}
 }
 
@@ -136,23 +152,79 @@ func (l *lexer) skipHeredocs() {
 
 // paren reads a subshell's bounds, and skips arithmetic: ((…)).
 func (l *lexer) paren(c rune) {
-	if c == '(' && l.peek("(") && strings.Contains(string(l.s[l.i:]), "))") {
-		l.skipTo("))")
-		l.i += 2
+	if c == '(' {
+		if end := l.arithmetic(); end > 0 {
+			l.i = end
+			return
+		}
+		l.endCommand()
+		l.depth++
+		l.out = append(l.out, shellCommand{nest: 1})
+		return
+	}
+	if l.inner && l.depth == 0 {
+		l.closed = true
 		return
 	}
 	l.endCommand()
-	nest := 1
-	if c == ')' {
-		nest = -1
+	l.depth--
+	l.out = append(l.out, shellCommand{nest: -1})
+}
+
+// maxArithmetic bounds the look-ahead for the end of ((…)).
+const maxArithmetic = 1000
+
+// arithmetic returns the index of the last parenthesis of the ((…)) that
+// starts here, or 0 when this is a subshell.
+func (l *lexer) arithmetic() int {
+	if !l.peek("(") {
+		return 0
 	}
-	l.out = append(l.out, shellCommand{nest: nest})
+	depth := 0
+	for i := l.i; i < min(len(l.s), l.i+maxArithmetic); i++ {
+		switch l.s[i] {
+		case '(':
+			depth++
+		case ')':
+			depth--
+		}
+		if depth == 1 && i > l.i { // the inner pair closed
+			if i+1 < len(l.s) && l.s[i+1] == ')' {
+				return i + 1
+			}
+			return 0
+		}
+	}
+	return 0
+}
+
+// substitution reads $(…): its commands on their own, its text as part of
+// the word.
+func (l *lexer) substitution() {
+	start := l.i
+	l.i++
+	if end := l.arithmetic(); end > 0 {
+		l.i = end
+	} else {
+		sub := lexer{s: l.s, i: l.i + 1, inner: true}
+		sub.run()
+		l.out = append(l.out, shellCommand{nest: 1})
+		l.out = append(l.out, sub.out...)
+		l.out = append(l.out, shellCommand{nest: -1})
+		l.i = min(sub.i, len(l.s)) - 1
+	}
+	l.word.WriteString(string(l.s[start : l.i+1]))
+	l.inWord = true
 }
 
 // quoted reads up to the closing quote q.
 func (l *lexer) quoted(q rune) {
 	l.inWord = true
 	for l.i++; l.i < len(l.s) && l.s[l.i] != q; l.i++ {
+		if q == '"' && l.s[l.i] == '$' && l.peek("(") {
+			l.substitution()
+			continue
+		}
 		if q == '"' && l.s[l.i] == '\\' && l.i+1 < len(l.s) {
 			l.i++
 		}
@@ -179,7 +251,9 @@ func (l *lexer) endWord() {
 	}
 	switch {
 	case l.heredoc:
-		l.heredocs = append(l.heredocs, l.word.String())
+		if w := l.word.String(); strings.Trim(w, "0123456789") != "" { // 1<<2 is a shift
+			l.heredocs = append(l.heredocs, w)
+		}
 	case l.redirect:
 		l.cur.writes = append(l.cur.writes, l.word.String())
 	default:
@@ -202,38 +276,36 @@ func (l *lexer) endCommand() {
 var wrappers = []string{"sudo", "command", "env", "time", "nohup", "exec", "then", "do", "else", "{", "!"}
 
 // writeTargets returns the absolute paths the commands write, replace or
-// remove, following `cd` from cwd. After a `cd` it cannot read, it tries
-// both cwd and the instance root.
+// remove, following `cd` from cwd.
 func writeTargets(cmds []shellCommand, cwd, root string) []string {
-	var out []string
-	dirs := []string{cwd}
-	var outer [][]string // the directories to return to after each subshell
+	out := make([]string, 0, len(cmds))
+	dir := cwd
+	var outer []string // the directories to return to after each subshell
 	for _, c := range cmds {
 		if c.nest > 0 {
-			outer = append(outer, dirs)
+			outer = append(outer, dir)
 		}
 		if n := len(outer); c.nest < 0 && n > 0 {
-			dirs, outer = outer[n-1], outer[:n-1]
+			dir, outer = outer[n-1], outer[:n-1]
 		}
 		words := c.words
 		for len(words) > 0 && (slices.Contains(wrappers, words[0]) || reAssign.MatchString(words[0])) {
 			words = words[1:]
 		}
 		if len(words) > 1 && words[0] == "cd" {
-			dirs = changeDir(dirs, words[len(words)-1], cwd, root)
+			dir = changeDir(dir, words[len(words)-1], cwd, root)
 		}
-		for _, d := range dirs {
-			out = append(out, targetsFrom(d, root, words, c.writes)...)
-		}
+		out = append(out, targetsFrom(dir, root, words, c.writes)...)
 	}
 	return out
 }
 
 // targetsFrom returns the paths one command writes when run in dir.
 func targetsFrom(dir, root string, words, redirects []string) []string {
-	var out []string
-	for _, t := range append(slices.Clone(redirects), commandWrites(words, dir)...) {
-		out = append(out, expand(dir, t)...)
+	targets := append(slices.Clone(redirects), commandWrites(words, dir)...)
+	out := make([]string, 0, len(targets))
+	for _, t := range targets {
+		out = append(out, expand(dir, fromTop(t, dir, root))...)
 	}
 	if inner := inlineScript(words); inner != "" {
 		out = append(out, writeTargets(shellCommands(inner), dir, root)...)
@@ -241,15 +313,30 @@ func targetsFrom(dir, root string, words, redirects []string) []string {
 	return out
 }
 
-func changeDir(dirs []string, to, cwd, root string) []string {
-	if to == "-" || (strings.Contains(to, "$") && absFrom(cwd, to) == filepath.Join(cwd, to)) {
-		return []string{cwd, root}
+// unknownDir stands for a directory only the shell knows: a relative path
+// from it is outside every instance.
+const unknownDir = "/dev/null"
+
+func changeDir(dir, to, cwd, root string) string {
+	if to == "-" {
+		return cwd
 	}
-	var out []string
-	for _, d := range dirs {
-		out = append(out, absFrom(d, to))
+	to = fromTop(to, dir, root)
+	abs := absFrom(dir, to)
+	if strings.Contains(abs, "$") {
+		return unknownDir
 	}
-	return out
+	return abs
+}
+
+// fromTop resolves a leading $(git rev-parse --show-toplevel) inside the
+// instance.
+func fromTop(word, dir, root string) string {
+	rest, ok := strings.CutPrefix(word, "$(git rev-parse --show-toplevel)")
+	if _, in := within(root, dir); ok && in {
+		return root + rest
+	}
+	return word
 }
 
 // expand resolves a shell word from dir, and a glob to the files it matches.

@@ -144,12 +144,12 @@ func guardOn(raw []byte) bool {
 }
 
 // applyEdit returns the file as the edit tool would leave it; ok is false
-// when an old_string is not in the file as written.
+// when an old_string is not in the file as written, or the input is odd.
 func applyEdit(cur []byte, e EditInput) (next []byte, ok bool) {
 	if e.isWrite() {
-		return []byte(e.Content), true
+		return []byte(e.Content), !e.odd
 	}
-	next, ok = bytes.Clone(cur), true
+	next, ok = bytes.Clone(cur), !e.odd
 	steps := e.Edits
 	if len(steps) == 0 {
 		steps = []EditStep{e.EditStep}
@@ -247,14 +247,11 @@ func absFrom(dir, word string) string {
 	for _, v := range []string{"$PWD/", "${PWD}/"} {
 		word = strings.TrimPrefix(word, v)
 	}
-	for _, v := range []string{"$HOME/", "${HOME}/"} {
-		if rest, ok := strings.CutPrefix(word, v); ok {
-			word = "~/" + rest
-		}
-	}
-	if rest, ok := strings.CutPrefix(word, "~/"); ok {
-		if home, err := os.UserHomeDir(); err == nil {
-			return filepath.Join(home, rest)
+	for _, v := range []string{"~", "$HOME", "${HOME}"} {
+		if rest, ok := strings.CutPrefix(word, v); ok && (rest == "" || rest[0] == '/') {
+			if home, err := os.UserHomeDir(); err == nil {
+				return filepath.Join(home, rest)
+			}
 		}
 	}
 	if filepath.IsAbs(word) {

@@ -41,6 +41,7 @@ type EditInput struct {
 	EditStep
 	Content string     `json:"content"`
 	Edits   []EditStep `json:"edits"`
+	odd     bool       // a field had an unexpected type
 }
 
 // EditStep is one replacement of an Edit or MultiEdit.
@@ -79,15 +80,10 @@ func Decode(r io.Reader) (*Input, error) {
 	return &in, nil
 }
 
-// EditPath returns the absolute path an edit tool targets ("" if none).
+// EditPath returns the absolute path an edit tool targets ("" if none). A
+// field of an unexpected type does not hide it: the rest is still decoded.
 func (in *Input) EditPath() string {
-	var e struct {
-		FilePath     string `json:"file_path"`
-		NotebookPath string `json:"notebook_path"`
-	}
-	if json.Unmarshal(in.ToolInput, &e) != nil {
-		return ""
-	}
+	e := in.Edit()
 	p := e.FilePath
 	if p == "" {
 		p = e.NotebookPath
@@ -101,7 +97,7 @@ func (in *Input) EditPath() string {
 // Edit returns the decoded edit input.
 func (in *Input) Edit() EditInput {
 	var e EditInput
-	_ = json.Unmarshal(in.ToolInput, &e)
+	e.odd = json.Unmarshal(in.ToolInput, &e) != nil
 	return e
 }
 
