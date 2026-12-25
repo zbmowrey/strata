@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strings"
 
 	"github.com/zbmowrey/strata/engine/internal/config"
 	"github.com/zbmowrey/strata/engine/internal/fail"
@@ -73,20 +74,28 @@ func plainDirs(inst *config.Instance, sub ...string) error {
 }
 
 // discard deletes a module's copy with its index. name is one entry of the
-// cache; a link is deleted, not what it points to.
+// cache; a link is deleted, not what it points to. The marker goes first, so
+// that a delete that stops halfway leaves a copy Open refuses; when even that
+// fails, copyTo sees that the marker's notes are gone.
 func (c *cache) discard(name string) error {
 	if name == "." || name == ".." || path.Base(name) != name || filepath.Base(name) != name {
 		return fail.New(fail.Runtime, "", "%q is not a directory of the module cache", name)
 	}
+	_ = c.root.Remove(path.Join(name, config.Dir, markerFile))
 	if err := c.root.RemoveAll(name); err != nil {
 		return fmt.Errorf("remove the copy of module %s: %w", name, err)
 	}
 	return nil
 }
 
+// write replaces a file of a copy. The old one is removed first: writing into it
+// would also change a file outside that shares it by a hard link.
 func (c *cache) write(name string, data []byte) error {
 	if err := c.root.MkdirAll(path.Dir(name), 0o750); err != nil {
 		return fmt.Errorf("create directory: %w", err)
+	}
+	if err := c.root.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("replace %s: %w", path.Base(name), err)
 	}
 	if err := c.root.WriteFile(name, data, 0o600); err != nil {
 		return fmt.Errorf("write %s: %w", path.Base(name), err)
@@ -97,7 +106,7 @@ func (c *cache) write(name string, data []byte) error {
 // compare holds the notes in a module's copy against want (path to content). It
 // returns the paths that match, how many differ, are missing or are not wanted,
 // and whether the copy has text that want does not: a file that differs or is
-// not wanted, or one that cannot be read.
+// not wanted, one that cannot be read, or a link beside its index.
 func (c *cache) compare(name string, want map[string][]byte) (same map[string]bool, changed int, extra bool) {
 	same = make(map[string]bool, len(want))
 	fsys, stray := c.root.FS(), 0
@@ -105,9 +114,10 @@ func (c *cache) compare(name string, want map[string][]byte) (same map[string]bo
 		switch {
 		case err != nil:
 			return err
-		case p == name+"/"+config.Dir:
-			return fs.SkipDir // the copy's configuration and index
 		case d.IsDir():
+			return nil
+		case strings.HasPrefix(p, name+"/"+config.Dir+"/"): // the copy's configuration and index
+			extra = extra || !d.Type().IsRegular()
 			return nil
 		}
 		rel := p[len(name)+1:]

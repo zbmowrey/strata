@@ -1,6 +1,7 @@
 package modules
 
 import (
+	"bytes"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -492,5 +493,110 @@ func TestMovedPinAndTheIndex(t *testing.T) {
 	commit(t, provider)
 	if _, res, err := syncPool(t, inst.Root, true); err != nil || res.Changed != 1 || strings.Contains(copied(t, inst), "alpha") {
 		t.Errorf("a note cleaned: %+v %v", res, err)
+	}
+}
+
+// interrupted is what a sync leaves when it stops halfway through deleting a
+// copy: the note is gone, but the index that still has its text is not.
+func interrupted(t *testing.T) (inst *config.Instance, provider string) {
+	t.Helper()
+	inst, provider = pair(t, opsExport)
+	if _, _, err := syncPool(t, inst.Root, false); err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteFile(t, Dir(inst, "pool"), ".strata/index.db", "alpha")
+	if err := os.Remove(filepath.Join(Dir(inst, "pool"), "knowledge", "ops", "a.md")); err != nil {
+		t.Fatal(err)
+	}
+	return inst, provider
+}
+
+func TestInterruptedSyncLeavesNoTrace(t *testing.T) {
+	t.Parallel()
+	for how, change := range map[string]func(dir string) error{
+		"deleted": func(dir string) error { return os.Remove(filepath.Join(dir, "knowledge", "ops", "a.md")) },
+		"cleaned": func(dir string) error {
+			return os.WriteFile(filepath.Join(dir, "knowledge", "ops", "a.md"), []byte("clean\n"), 0o600)
+		},
+	} {
+		inst, provider := interrupted(t)
+		if err := change(provider); err != nil {
+			t.Fatal(err)
+		}
+		commit(t, provider)
+		if _, res, err := syncPool(t, inst.Root, true); err != nil || strings.Contains(copied(t, inst), "alpha") {
+			t.Errorf("%s: the index still has the old text: %+v %v", how, res, err)
+		}
+	}
+	// A delete that fails halfway leaves a copy that Open refuses.
+	inst, _ := pair(t, opsExport)
+	if _, _, err := syncPool(t, inst.Root, false); err != nil {
+		t.Fatal(err)
+	}
+	ops := filepath.Join(Dir(inst, "pool"), "knowledge", "ops")
+	if err := os.Chmod(ops, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	c, err := openCache(inst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.close()
+	err = c.discard("pool")
+	if _, openErr := Open(inst, "pool"); openErr == nil {
+		t.Errorf("a half-deleted copy still opens (discard: %v)", err)
+	}
+	if err := os.Chmod(ops, 0o700); err != nil && !os.IsNotExist(err) { //nolint:gosec // G302: a directory
+		t.Fatal(err)
+	}
+	if _, res, err := syncPool(t, inst.Root, false); err != nil || res.Files != 3 {
+		t.Errorf("the next sync: %+v %v", res, err)
+	}
+}
+
+// The copy's own .strata holds only plain files that Sync or the index made.
+func TestLinksBesideTheIndex(t *testing.T) {
+	t.Parallel()
+	for name, link := range map[string]func(old, at string) error{
+		config.File: os.Link, "index.db": os.Symlink, markerFile: os.Link,
+	} {
+		inst, _ := pair(t, opsExport)
+		if _, _, err := syncPool(t, inst.Root, false); err != nil {
+			t.Fatal(err)
+		}
+		at := filepath.Join(Dir(inst, "pool"), ".strata", name)
+		body, err := os.ReadFile(at)
+		if err != nil {
+			body = []byte("mine")
+		}
+		body = append(body, '\n')
+		testutil.WriteFile(t, inst.Root, "own.txt", string(body))
+		if err := os.RemoveAll(at); err != nil {
+			t.Fatal(err)
+		}
+		if err := link(filepath.Join(inst.Root, "own.txt"), at); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := syncPool(t, inst.Root, false); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if raw, err := os.ReadFile(filepath.Join(inst.Root, "own.txt")); err != nil || !bytes.Equal(raw, body) {
+			t.Errorf("%s: the sync wrote through the link: %q %v", name, raw, err)
+		}
+		if fi, err := os.Lstat(at); err == nil && !fi.Mode().IsRegular() {
+			t.Errorf("%s: the link is still there", name)
+		}
+	}
+}
+
+// Where names ignore case, .Strata is the copy's own .strata.
+func TestStrataDirectoryIsNeverExported(t *testing.T) {
+	t.Parallel()
+	for _, dir := range []string{".strata", ".Strata", ".STRATA/notes"} {
+		cfg := config.Default()
+		cfg.Paths.Knowledge, cfg.Export.Paths = dir, []string{dir + "/**"}
+		if exported(cfg, dir+"/ops/a.md") {
+			t.Errorf("%s is exported", dir)
+		}
 	}
 }

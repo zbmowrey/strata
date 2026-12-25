@@ -295,7 +295,10 @@ func exported(cfg config.Config, name string) bool {
 	if !ok || path.Ext(name) != ".md" || path.Clean(name) != name || !filepath.IsLocal(filepath.FromSlash(name)) {
 		return false
 	}
-	if strings.HasPrefix(rel, "_") || strings.Contains(rel, "/_") || strings.HasPrefix(name, config.Dir+"/") {
+	if strings.HasPrefix(rel, "_") || strings.Contains(rel, "/_") {
+		return false
+	}
+	if top, _, _ := strings.Cut(name, "/"); strings.EqualFold(top, config.Dir) {
 		return false
 	}
 	return matches(cfg.Export.Paths, name)
@@ -308,7 +311,8 @@ func matches(globs []string, name string) bool {
 // copyTo makes a module's copy hold exactly files. While the rules that choose
 // them stay the same and it only gains notes, the index and vectors are kept.
 // Otherwise it starts from nothing, so that no text of a note that was
-// withdrawn or cleaned stays in the index. The marker goes first and comes back
+// withdrawn or cleaned stays in the index; so too when a note the old marker
+// lists is gone, which an interrupted delete leaves behind. The marker goes first and comes back
 // last: an interrupted sync leaves a copy Open refuses.
 func (p provider) copyTo(ctx context.Context, inst *config.Instance, c *cache, name string, files []blob, mk marker) (int, error) {
 	bodies, err := p.read(ctx, files)
@@ -320,8 +324,9 @@ func (p provider) copyTo(ctx context.Context, inst *config.Instance, c *cache, n
 		want[f.path] = bodies[i]
 	}
 	same, changed, extra := c.compare(name, want)
+	gone := func(note string) bool { return !same[note] }
 	markerPath := path.Join(name, config.Dir, markerFile)
-	if old, have := readMarker(inst, name); !have || !old.sameRules(mk) || extra {
+	if old, have := readMarker(inst, name); !have || !old.sameRules(mk) || extra || slices.ContainsFunc(old.Files, gone) {
 		same = nil
 		if err := c.discard(name); err != nil {
 			return 0, err
