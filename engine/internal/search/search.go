@@ -92,6 +92,7 @@ type Hit struct {
 	Proposed   bool     `json:"proposed,omitempty"`
 	Exact      bool     `json:"exact,omitempty"`
 	Via        string   `json:"via,omitempty"`    // with --also: the wording that found it first
+	Module     string   `json:"module,omitempty"` // the module it comes from (--module)
 	Scopes     []string `json:"scopes,omitempty"` // the search scopes the document belongs to
 	// Drifted: a cited file's content no longer matches a source's recorded
 	// hash; DriftedSources names those sources' refs (drift.go). Not ranked.
@@ -124,6 +125,16 @@ type Result struct {
 	// are inactive scopes that lost a top-3 place and have no hit listed.
 	ActiveScopes  []string       `json:"active_scopes,omitempty"`
 	DemotedScopes []DemotedScope `json:"demoted_scopes,omitempty"`
+	// Groups are the stores a --module search listed, in the order of Hits.
+	Groups []StoreGroup `json:"groups,omitempty"`
+}
+
+// StoreGroup is one store's part of a --module listing.
+type StoreGroup struct {
+	Name  string `json:"name"`
+	Label string `json:"label"` // a module's name, pinned commit and date
+	Hits  int    `json:"hits"`
+	Total int    `json:"total"`
 }
 
 // Searcher runs queries against one index.

@@ -61,6 +61,7 @@ type ShownDoc struct {
 	Truncated  string         `json:"truncated,omitempty"`
 	LinksOut   int            `json:"links_out"`
 	LinksIn    int            `json:"links_in"`
+	Module     string         `json:"module,omitempty"` // the module it comes from, with its pin
 	Linked     bool           `json:"linked,omitempty"`
 	Private    bool           `json:"private,omitempty"`
 	Expired    bool           `json:"expired,omitempty"` // past its expires date
@@ -310,6 +311,15 @@ func applyMode(d *ShownDoc, mode ShowMode) {
 	case ShowFull:
 		d.Meta = nil
 	}
+}
+
+// ShownTokens estimates what docs take of a budget, as applyBudget counts it.
+func ShownTokens(docs []ShownDoc) int {
+	used := 0
+	for _, d := range docs {
+		used += len(d.Content) + 120
+	}
+	return used / 4
 }
 
 // applyBudget enforces a token budget (≈ bytes/4): linked documents are

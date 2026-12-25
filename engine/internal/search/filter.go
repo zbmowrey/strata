@@ -243,7 +243,8 @@ func Expired(expires string, today time.Time) bool {
 }
 
 // StaleSQL is the staleness predicate (docs/spec/02-knowledge.md §7).
-const StaleSQL = "(d.review_after_days > 0 AND julianday(?) > julianday(substr(coalesce(nullif(d.verified_at, ''), d.updated), 1, 10)) + d.review_after_days)"
+// A document without a date is not stale (coalesce: SQL would answer NULL).
+const StaleSQL = "coalesce(d.review_after_days > 0 AND julianday(?) > julianday(substr(coalesce(nullif(d.verified_at, ''), d.updated), 1, 10)) + d.review_after_days, 0)"
 
 func (w *where) stale(f Filter, today time.Time) error {
 	switch f.Value {

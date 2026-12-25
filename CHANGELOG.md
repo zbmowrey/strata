@@ -8,6 +8,12 @@ Claude Code plugin are versioned together.
 
 ### Added
 
+- **Modules: read another repository's notes at a pinned commit.** A repository declares
+  `[[modules]]`, and the other one allows it with `[export] paths`; `strata modules sync` copies only the
+  exported notes, `strata search --module <name>` searches them and `strata show <name>:<id>` reads one.
+  A note the other repository deletes or makes private is withdrawn from older pins too. Nothing is
+  written in the other repository, its scripts are not run, and a search without `--module` is unchanged
+  ([docs/spec/15-modules.md](docs/spec/15-modules.md)).
 - **`strata related --suggest` lists pairs of notes that should probably be linked,** best first, with both titles and
   a score. It mixes shared links and tags with the stored embeddings, the ranking know's R-33 tested: a blind judge
   accepted 26 of 50 pairs, so an agent decides on each one. It only lists and never writes a link.
