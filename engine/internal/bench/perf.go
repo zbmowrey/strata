@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/zbmowrey/strata/engine/internal/config"
+	"github.com/zbmowrey/strata/engine/internal/fail"
 	"github.com/zbmowrey/strata/engine/internal/gitenv"
 	"github.com/zbmowrey/strata/engine/internal/index"
 )
@@ -85,6 +86,7 @@ type PerfOptions struct {
 	Corpus string // generated corpus directory (copied before mutation)
 	Extra  []Op   // operations contributed by later phases (hooks, garden)
 	N      int
+	Record bool // the results are to be saved as the baseline
 }
 
 // Op is one timed operation; Run returns the elapsed time of one sample.
@@ -104,6 +106,11 @@ func RunPerf(ctx context.Context, opt PerfOptions, base *PerfBaseline) ([]PerfRe
 		return nil, err
 	}
 	defer cleanup()
+	if opt.Record {
+		if err := recordable(files); err != nil {
+			return nil, err
+		}
+	}
 	budgets := budgetsFor(files)
 	if files >= LargeCorpus {
 		base = nil // baselines are recorded on the 10k corpus
@@ -130,6 +137,17 @@ func RunPerf(ctx context.Context, opt PerfOptions, base *PerfBaseline) ([]PerfRe
 		out = append(out, r)
 	}
 	return out, nil
+}
+
+// recordable refuses to save a baseline from a large corpus: baselines are
+// compared on the 10k corpus only, so it would replace that one with figures
+// nothing can be compared with.
+func recordable(files int) error {
+	if files < LargeCorpus {
+		return nil
+	}
+	return fail.New(fail.Usage, "drop --update-baseline, or use the default 10k corpus",
+		"no baseline is kept for a corpus of %d files (%d or more)", files, LargeCorpus)
 }
 
 // budgetsFor returns the budgets for a corpus of that many files.

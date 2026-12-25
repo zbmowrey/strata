@@ -33,7 +33,10 @@ Claude Code plugin are versioned together.
 - **A search or `show` running while a shard is re-indexed no longer loses that shard.** Each request runs
   several SQL statements joined by rowid, and re-indexing a file gives its documents new rowids, so a refresh
   committed between two statements dropped the edited document from the results without a warning. Every
-  request now reads one snapshot of the index (one read transaction).
+  request now reads one snapshot of the index (one read transaction), and so does the related-shards hint of
+  `strata capture`. A test commits a refresh before every read of a request in turn, so CI catches a loss each time.
+- **`strata bench perf --update-baseline` refuses a corpus of 50,000 files or more.** It used to overwrite the
+  10k baseline with 100k figures, although baselines are compared on the 10k corpus only.
 - **A damaged page in the index's file table is repaired.** Damage there fails the freshness check rather than
   the query, so the existing repair never ran and every later search used the slower full scan with a
   different ranking. Opening the index now rebuilds it, with the usual "index was corrupt" warning.
