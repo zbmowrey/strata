@@ -242,6 +242,10 @@ type Hooks struct {
 	StopNudge              string `toml:"stop_nudge"`
 	PreEditContext         bool   `toml:"pre_edit_context"`
 	SessionStartGardenAuto bool   `toml:"session_start_garden_auto"`
+	// OwnerGuard refuses changes to user-stated documents, gates that stop
+	// blocking and Bash writes to generated files (docs/spec/08 §4.2). Off
+	// by default.
+	OwnerGuard bool `toml:"owner_guard"`
 	// Wire lets Strata write its hooks and permission allowlist into
 	// .claude/settings.json; `init --no-hooks` stores false.
 	Wire bool `toml:"wire"`

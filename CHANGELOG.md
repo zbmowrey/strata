@@ -8,6 +8,10 @@ Claude Code plugin are versioned together.
 
 ### Added
 
+- **`[hooks] owner_guard` (off by default) holds three rules by a hook.** Agents may not edit a `trust: user-stated`
+  document, switch off a gate in `.strata/gates.toml`, or write a generated file through Bash. The first two are
+  allowed when the owner answered a question that names the file. The owner answers with the new
+  `strata questions answer <id> --owner`, which needs a terminal and refuses to run in an agent's session (D-045).
 - **Modules: read another repository's notes at a pinned commit.** A repository declares
   `[[modules]]`, and the other one allows it with `[export] paths`; `strata modules sync` copies only the
   exported notes, `strata search --module <name>` searches them and `strata show <name>:<id>` reads one.

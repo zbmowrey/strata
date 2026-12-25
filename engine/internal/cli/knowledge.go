@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"math"
@@ -10,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/zbmowrey/strata/engine/internal/config"
+	"github.com/zbmowrey/strata/engine/internal/fail"
 	"github.com/zbmowrey/strata/engine/internal/knowledge"
 	"github.com/zbmowrey/strata/engine/internal/render"
 	"github.com/zbmowrey/strata/engine/internal/search"
@@ -457,20 +459,67 @@ func questionsAskCmd(a *app) *cobra.Command {
 }
 
 func questionsAnswerCmd(a *app) *cobra.Command {
-	return &cobra.Command{
+	var owner bool
+	answer := &cobra.Command{
 		Use: "answer <id>", Short: "Mark a question answered (after writing under ## Answer)", Args: cobra.ExactArgs(1),
+		Long: `Mark a question answered once its ## Answer section has text.
+
+With --owner, the owner types the answer here instead, in their own terminal, and says whether agents
+may change the files the question names under blocking until it is applied. Only such an answer lets an
+edit past [hooks] owner_guard. It is refused without a terminal and inside a coding agent's session.`,
 		RunE: func(_ *cobra.Command, args []string) error {
 			st, err := a.store()
 			if err != nil {
 				return err
 			}
-			rel, err := st.Answer(args[0])
+			var rel string
+			if owner {
+				rel, err = a.answerAsOwner(st, args[0])
+			} else {
+				rel, err = st.Answer(args[0])
+			}
 			if err != nil {
 				return err
 			}
 			return a.printPaths(rel)
 		},
 	}
+	answer.Flags().BoolVar(&owner, "owner", false, "type the answer yourself, at a terminal (the owner only)")
+	return answer
+}
+
+// answerAsOwner shows the question and reads the owner's answer and leave
+// from the terminal.
+func (a *app) answerAsOwner(st *knowledge.Store, id string) (string, error) {
+	const hint = "the owner runs this in a terminal of their own, outside any agent session"
+	if k := knowledge.AgentSession(); k != "" {
+		return "", fail.New(fail.Usage, hint, "an agent cannot answer for the owner (%s is set)", k)
+	}
+	if !a.io.InTTY || !a.io.OutTTY {
+		return "", fail.New(fail.Usage, hint, "--owner needs a terminal")
+	}
+	text, err := st.ShowQuestion(id)
+	if err != nil {
+		return "", err
+	}
+	in := bufio.NewReader(a.io.In)
+	ask := func(prompt string) (string, error) {
+		_, _ = fmt.Fprint(a.io.Err, prompt)
+		l, err := in.ReadString('\n')
+		if err != nil {
+			return "", fail.Wrap(fail.Usage, "answer both prompts; nothing was saved", err)
+		}
+		return strings.TrimSpace(l), nil
+	}
+	answer, err := ask(text + "\nYour answer, on one line: ")
+	if err != nil {
+		return "", err
+	}
+	leave, err := ask("May agents change the files listed under blocking, until this question is applied? Type yes or no: ")
+	if err != nil {
+		return "", err
+	}
+	return st.AnswerAsOwner(id, answer, strings.EqualFold(leave, "yes"))
 }
 
 func questionsApplyCmd(a *app) *cobra.Command {

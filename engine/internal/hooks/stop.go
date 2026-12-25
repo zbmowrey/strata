@@ -166,7 +166,7 @@ func (h *handler) decideOwn(s *State, gr GateResult) outcome {
 			msg := fmt.Sprintf("✗ %s unresolved — see strata check", render.Plural(gr.Blocking, "blocking finding"))
 			return outcome{stdout: systemMessage(msg), stderr: msg + "\n", label: "abandoned"}
 		}
-		return outcome{stdout: blockJSON(gr.Report), label: "blocked"}
+		return outcome{stdout: blockJSON(gr.Report), label: labelBlocked}
 	}
 	s.LastFindings, s.StopBlocks = "", 0
 	if h.wantNudge(s) {
