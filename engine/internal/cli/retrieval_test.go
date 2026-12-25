@@ -73,6 +73,8 @@ func TestRetrievalGolden(t *testing.T) {
 		{"show-proposed", []string{"show", "soft-delete-pattern"}, 0},
 		{"related", []string{"related", "pytest-fixture-teardown", "--limit", "5"}, 0},
 		{"related-depth2-json", []string{"--format", "json", "related", "deploy-flow", "--depth", "2", "--limit", "4"}, 0},
+		{"related-suggest", []string{"related", "--suggest", "--limit", "2"}, 0},
+		{"related-suggest-json", []string{"--format", "json", "related", "--suggest", "--limit", "2"}, 0},
 		{"context", []string{"context", "tests/conftest.py", "app/db.py"}, 0},
 		{"context-json", []string{"--format", "json", "context", "deploy/helm/templates/x.yaml"}, 0},
 		{"map", []string{"map"}, 0},
@@ -128,6 +130,9 @@ func TestRetrievalErrors(t *testing.T) {
 		{"show", "x", "--links", "3"},
 		{"show", "x", "--meta", "--brief"},
 		{"related", "x", "--depth", "3"},
+		{"related"},
+		{"related", "x", "--suggest"},
+		{"related", "--suggest", "--depth", "2"},
 		{"map", "--depth", "4"},
 	} {
 		_, errOut, code := run(t, append([]string{"--root", fixtureRoot}, args...)...)

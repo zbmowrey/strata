@@ -8,6 +8,9 @@ Claude Code plugin are versioned together.
 
 ### Added
 
+- **`strata related --suggest` lists pairs of notes that should probably be linked,** best first, with both titles and
+  a score. It mixes shared links and tags with the stored embeddings, the ranking know's R-33 tested: a blind judge
+  accepted 26 of 50 pairs, so an agent decides on each one. It only lists and never writes a link.
 - **Decisions about other repositories reach the reader (know lab L-077, roadmap R-69/R-70).**
   `strata context` no longer refuses a path outside the instance: it matches it against
   `applies_to` globs that start with `~/` (for example `~/code/k8s/infra/tube/**`). The pre-edit
