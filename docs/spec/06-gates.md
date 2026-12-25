@@ -221,6 +221,7 @@ The built-in `suppressions` gate rejects bare suppressions, suppressions without
   - The files to scan are copied, from the bytes that were hashed, into a private directory under `.strata/cache/gates/` that is removed after the scan, and gitleaks runs there with the repository's config and ignore file.
   - The tree is scanned whole, in place, when there is no record yet or it is due (above), when more than 64 MiB changed, with `--no-cache`, and whenever the result might not split by file: a gate `workdir`, a flag the engine does not know, a `--log-level` that hides warnings, `GITLEAKS_CONFIG`/`GITLEAKS_CONFIG_TOML`, a config that extends another file, or one without the current `strata:derived` block.
   - gitleaks runs under `nice -n 10` with `GOMAXPROCS` at a third of the CPUs (at least 4; a value set by the user wins). Runs in one repository take turns, and one whole-tree scan runs at a time per user. A run that has waited for the gate's `timeout` for another repository's scan, or three times that for runs in its own (about the longest one of them can take), scans anyway: a scan is delayed, never skipped.
+- The `sast` gate gives semgrep `--jobs 2`. Its default, about one job per core, cost 3 to 8 times the CPU on a 14-core machine for the same findings, and rules hit semgrep's own 5 s timeout more often. Scans take no lock: at two jobs, several fit beside each other, and a queue would only delay commits.
 - `strata check --changed|--staged|--all|<paths>` is the manual entry point and is exactly what hooks call.
 
 ## 9. Engine repo gates

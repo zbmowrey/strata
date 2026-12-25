@@ -74,7 +74,8 @@ applies_to = ["engine/**", "plugin/**", "scripts/**"]
 exclude = ["**/testdata/**", "**/node_modules/**"]
 stages = ["stop", "commit", "ci"]
 scope = "file"
-cmd = ["semgrep", "scan", "--quiet", "--metrics=off", "--sarif", "--config", ".semgrep/", "--config", "p/golang", "--config", "p/typescript", "--config", "p/secrets", "{targets}"]
+# Two jobs: semgrep's default, about one per core, cost 3 to 8 times the CPU on 14 cores for the same findings.
+cmd = ["semgrep", "scan", "--quiet", "--metrics=off", "--jobs", "2", "--sarif", "--config", ".semgrep/", "--config", "p/golang", "--config", "p/typescript", "--config", "p/secrets", "{targets}"]
 parser = "semgrep-sarif"
 timeout = "300s"
 
