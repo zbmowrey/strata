@@ -70,7 +70,7 @@ func TestExpand(t *testing.T) {
 		{"~/app/tmp/*.log", nil, []string{"~/app/tmp/one.log"}}, // untracked only: what is on disk
 		{"notes/*.txt", nil, []string{"notes/a.txt", "notes/b.txt"}},
 		{"notes/{a,gone}.txt", nil, []string{"notes/a.txt", "notes/gone.txt"}},
-		{"notes/**", ErrUnresolvable, nil}, // no bound on the walk outside git
+		{"notes/**", nil, []string{"notes/a.txt", "notes/b.txt"}},
 		{"many/*.txt", ErrTooMany, nil},
 		{"many/{1,2,3,4,5,6,7,8,9}{1,2,3,4,5,6,7,8,9}.txt", ErrTooMany, nil},
 		{"~/app/docs/*.nope", ErrUnresolvable, nil},
@@ -108,7 +108,7 @@ func TestExpandInWorktree(t *testing.T) {
 	tree := filepath.Join(home, "trees", "garden")
 	gitOn(t, repo, "2026-10-04", "worktree", "add", "--quiet", "-b", "garden", tree)
 	ctx := context.Background()
-	for _, ref := range []string{"docs/*.md", "~/app/docs/*.md", repo + "/docs/{x,y}.md", "~/app main:docs/*.md", ". main:docs/*.md", "state/*.txt", "local/*.txt", "infra/**/values.yaml"} {
+	for _, ref := range []string{"docs/*.md", "~/app/docs/*.md", repo + "/docs/{x,y}.md", "~/app main:docs/*.md", ". main:docs/*.md", "state/*.txt", "local/*.txt", "state/**/*.txt", "infra/**/values.yaml"} {
 		var hash string
 		for _, root := range []string{repo, tree} {
 			p := NewProber()
@@ -155,6 +155,33 @@ func TestExpandPresentFiles(t *testing.T) {
 		} else if f == "y.md" && len(set.Gone) != 1 {
 			t.Errorf("every file deleted: %+v", set)
 		}
+	}
+}
+
+// TestExpandDirectoriesAndNoCommits: a glob that matches only links to
+// directories is not "missing", and a repository without a commit has no
+// history to read.
+func TestExpandDirectoriesAndNoCommits(t *testing.T) {
+	t.Parallel()
+	home, repo := expandRepo(t)
+	if err := os.MkdirAll(filepath.Join(repo, "skills"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../infra", filepath.Join(repo, "skills", "one")); err != nil {
+		t.Fatal(err)
+	}
+	commitAll(t, repo, "2026-10-02")
+	ctx := context.Background()
+	if set, err := NewProber().Expand(ctx, "~/app/skills/*", home, home); !errors.Is(err, ErrUnresolvable) {
+		t.Errorf("links to directories: %+v %v", set, err)
+	}
+	fresh := filepath.Join(home, "fresh")
+	testutil.WriteFile(t, fresh, "a.txt", "a\n")
+	gitOn(t, fresh, "2026-10-01", "init", "--quiet", "-b", "main")
+	p := NewProber()
+	set, err := p.Expand(ctx, "~/fresh/*.txt", home, home)
+	if ch := p.SetChanged(ctx, set, "2030-01-01"); err != nil || len(set.Members) != 1 || ch.Unresolved || ch.Via != "" {
+		t.Errorf("no commit yet: %+v %v %+v", set, err, ch)
 	}
 }
 

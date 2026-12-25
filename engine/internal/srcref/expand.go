@@ -24,7 +24,7 @@ var (
 	ErrTooMany      = errors.New("the ref names too many files")
 )
 
-// maxOpens bounds how many directories a glob outside git may read.
+// maxOpens bounds how many directories a glob read from disk may open.
 const maxOpens = 2000
 
 // Member is one file of a Set. Name is how it is shown and hashed. It follows
@@ -78,8 +78,7 @@ func IsPattern(ref string) bool {
 // each result is then read as Parse reads a ref. "*" matches within one path
 // segment and "**" across segments. In a git work tree, and at a rev, a glob
 // matches tracked files; files on disk count only when it matches no tracked
-// one, or outside git, and there "**" is refused because the walk has no
-// bound. The error is ErrUnresolvable or ErrTooMany.
+// one, or outside git, and that walk is bounded (maxOpens). The error is ErrUnresolvable or ErrTooMany.
 func (p *Prober) Expand(ctx context.Context, ref, root, home string) (Set, error) {
 	set := Set{root: root, home: home}
 	if !IsPattern(ref) {
@@ -165,18 +164,11 @@ func (p *Prober) glob(ctx context.Context, r Ref, relative bool, set *Set) ([]Re
 	}
 	g.relative = relative
 	set.globs = append(set.globs, g)
-	var refs []Ref
-	hadTracked := false
-	if g.git {
-		names, err := p.tracked(ctx, g)
-		if err != nil {
-			return nil, err
-		}
-		hadTracked = len(names) > 0
-		refs = g.present(names)
+	refs, deleted, err := p.inGit(ctx, g)
+	if err != nil {
+		return nil, err
 	}
 	if len(refs) == 0 && g.rev == "" {
-		var err error
 		if refs, err = p.onDisk(ctx, g); err != nil {
 			return nil, err
 		}
@@ -186,11 +178,32 @@ func (p *Prober) glob(ctx context.Context, r Ref, relative bool, set *Set) ([]Re
 		return nil, ErrTooMany
 	case len(refs) > 0:
 		return refs, nil
-	case hadTracked || g.git && p.everRemoved(ctx, g):
+	case deleted || g.git && p.everRemoved(ctx, g):
 		set.Gone = append(set.Gone, set.name(r, relative))
 		return nil, nil
 	}
 	return nil, ErrUnresolvable
+}
+
+// inGit lists the tracked files g matches; outside git there are none.
+// deleted reports that every one is deleted from the work tree but not
+// committed. A glob that matches only directories (links to them, or
+// submodules) is ErrUnresolvable: nothing is gone, and nothing can be read.
+func (p *Prober) inGit(ctx context.Context, g fileGlob) (refs []Ref, deleted bool, err error) {
+	if !g.git {
+		return nil, false, nil
+	}
+	names, err := p.tracked(ctx, g)
+	if err != nil || len(names) == 0 {
+		return nil, false, err
+	}
+	if refs = g.present(names); len(refs) > 0 {
+		return refs, false, nil
+	}
+	if slices.ContainsFunc(names, func(n string) bool { return !exists(g.ref(n).Path) }) {
+		return nil, true, nil
+	}
+	return nil, false, ErrUnresolvable
 }
 
 // present turns tracked names into refs. In the work tree it leaves out a
@@ -211,22 +224,20 @@ func (g fileGlob) present(names []string) []Ref {
 }
 
 // onDisk lists the files g matches on disk, tracked or not: in its own
-// directory, else in the main work tree of a linked one, whose untracked
-// files Locate reads.
+// directory and, for a linked work tree, the untracked ones of the main work
+// tree, which Locate reads.
 func (p *Prober) onDisk(ctx context.Context, g fileGlob) ([]Ref, error) {
-	if strings.Contains(g.pattern, "**") {
-		return nil, nil
-	}
 	names, err := globDir(ctx, g.dir, g.pattern)
 	if err != nil {
 		return nil, err
 	}
-	if len(names) > 0 || !g.git {
-		return g.present(names), nil
+	refs := g.present(names)
+	if !g.git {
+		return refs, nil
 	}
 	root, ok := p.mainWorkTree(ctx, p.top(ctx, g.dir))
 	if !ok {
-		return nil, nil
+		return refs, nil
 	}
 	prefix, err := p.git(ctx, g.dir, "rev-parse", "--show-prefix")
 	if err != nil {
@@ -234,7 +245,7 @@ func (p *Prober) onDisk(ctx context.Context, g fileGlob) ([]Ref, error) {
 	}
 	dir := filepath.Join(root, filepath.FromSlash(prefix))
 	if _, err := os.Stat(dir); err != nil {
-		return nil, nil //nolint:nilerr // the main work tree lacks the directory: no match there
+		return refs, nil //nolint:nilerr // the main work tree lacks the directory: no match there
 	}
 	if names, err = globDir(ctx, dir, g.pattern); err != nil {
 		return nil, err
@@ -242,7 +253,6 @@ func (p *Prober) onDisk(ctx context.Context, g fileGlob) ([]Ref, error) {
 	if len(names) > MaxSetFiles {
 		return nil, ErrTooMany
 	}
-	var refs []Ref
 	for _, n := range names {
 		if r := g.ref(n); p.Locate(ctx, r) != r {
 			refs = append(refs, r)
@@ -274,6 +284,9 @@ type boundedFS struct {
 }
 
 func (b *boundedFS) Open(name string) (fs.File, error) {
+	if path.Base(name) == ".git" {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
+	}
 	b.opens++
 	switch {
 	case b.err != nil:
@@ -341,7 +354,10 @@ func (p *Prober) tracked(ctx context.Context, g fileGlob) ([]string, error) {
 }
 
 // removedFile is a file a commit deleted (or renamed away) on a day.
-type removedFile struct{ name, date string }
+type removedFile struct {
+	name, date string
+	ref        Ref
+}
 
 func (p *Prober) everRemoved(ctx context.Context, g fileGlob) bool {
 	gone, err := p.removed(ctx, g, "")
@@ -369,7 +385,7 @@ func (p *Prober) removed(ctx context.Context, g fileGlob, since string) ([]remov
 		if d, ok := strings.CutPrefix(f, "\x01"); ok {
 			date = d
 		} else if g.match(f) && date > since {
-			gone = append(gone, removedFile{name: f, date: date})
+			gone = append(gone, removedFile{name: f, date: date, ref: g.ref(f)})
 		}
 	}
 	return gone, nil
@@ -457,19 +473,32 @@ func (p *Prober) SetChanged(ctx context.Context, set Set, at string) SetChange {
 	if len(missing) > 0 {
 		return SetChange{Via: ViaMissing, Files: missing, Unresolved: ch.Unresolved}
 	}
-	for _, g := range set.globs {
-		if !g.git {
-			continue
-		}
-		gone, err := p.removed(ctx, g, at)
-		if err != nil {
-			ch.Unresolved = true
-		}
-		for _, f := range gone {
-			if r := g.ref(f.name); !present[r] {
-				note(set.name(r, g.relative), f.date, ViaGit)
-			}
+	gone, err := p.setRemoved(ctx, set, at)
+	ch.Unresolved = ch.Unresolved || err != nil
+	for _, f := range gone {
+		if !present[f.ref] {
+			note(f.name, f.date, ViaGit)
 		}
 	}
 	return ch
+}
+
+// setRemoved lists the files that commits after the at day removed from the
+// set's globs.
+func (p *Prober) setRemoved(ctx context.Context, set Set, at string) ([]removedFile, error) {
+	var out []removedFile
+	for _, g := range set.globs {
+		if !g.git || g.rev == "" && !p.revOK(ctx, g.dir, "HEAD") {
+			continue // no history: outside git, or no commit yet
+		}
+		gone, err := p.removed(ctx, g, at)
+		if err != nil {
+			return out, err
+		}
+		for _, f := range gone {
+			f.name = set.name(f.ref, g.relative)
+			out = append(out, f)
+		}
+	}
+	return out, nil
 }
