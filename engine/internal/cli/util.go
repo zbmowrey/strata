@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/zbmowrey/strata/engine/internal/fail"
+	"github.com/zbmowrey/strata/engine/internal/search"
 )
 
 func sprintf(format string, args ...any) string { return fmt.Sprintf(format, args...) }
@@ -34,6 +35,26 @@ func relPaths(root string, args []string) ([]string, error) {
 			return nil, fail.New(fail.Usage, "pass paths inside the instance", "path %q is outside the instance root", p)
 		}
 		out = append(out, filepath.ToSlash(rel))
+	}
+	return out, nil
+}
+
+// contextPaths is relPaths for `strata context`: a path inside the instance
+// becomes instance-relative, and a path outside it stays absolute (after ~/
+// expansion) so ~/ applies_to globs can match code in other repositories.
+func contextPaths(root string, args []string) ([]string, error) {
+	out := make([]string, 0, len(args))
+	for _, p := range args {
+		p = search.ExpandHome(p)
+		if rel, err := relPaths(root, []string{p}); err == nil {
+			out = append(out, rel...)
+			continue
+		}
+		abs, err := filepath.Abs(p)
+		if err != nil {
+			return nil, fmt.Errorf("path %q: %w", p, err)
+		}
+		out = append(out, filepath.ToSlash(realPath(abs)))
 	}
 	return out, nil
 }

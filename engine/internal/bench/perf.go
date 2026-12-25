@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/zbmowrey/strata/engine/internal/config"
+	"github.com/zbmowrey/strata/engine/internal/fail"
 	"github.com/zbmowrey/strata/engine/internal/gitenv"
 	"github.com/zbmowrey/strata/engine/internal/index"
 )
@@ -32,6 +33,26 @@ var Budgets = map[string]float64{
 	"hook-post-edit":     25,
 	"hook-session-start": 300,
 	"garden-plan":        5000,
+}
+
+// LargeCorpus is the document count from which a corpus is held to
+// LargeBudgets: between the 10k and the 100k reference corpora.
+const LargeCorpus = 50_000
+
+// LargeBudgets are the p95 budgets at 100k shards (docs/spec/01-architecture.md
+// §7), in ms. They assume search.relax_gate_df = 0.01. Operations without
+// an entry have no budget at that size. The freshness walk is most of every
+// read (know R-16 F-1), so these hold today's cost; they are not the target.
+var LargeBudgets = map[string]float64{
+	"version":            10,
+	"freshness":          220,
+	"search":             280,
+	"show-10":            280,
+	"show-links-1":       280,
+	"refresh-10-changed": 350,
+	"rebuild-100k":       40000,
+	"hook-post-edit":     25,
+	"hook-session-start": 500,
 }
 
 // PerfResult is one measured operation.
@@ -65,6 +86,7 @@ type PerfOptions struct {
 	Corpus string // generated corpus directory (copied before mutation)
 	Extra  []Op   // operations contributed by later phases (hooks, garden)
 	N      int
+	Record bool // the results are to be saved as the baseline
 }
 
 // Op is one timed operation; Run returns the elapsed time of one sample.
@@ -79,11 +101,20 @@ func RunPerf(ctx context.Context, opt PerfOptions, base *PerfBaseline) ([]PerfRe
 	if opt.N <= 0 {
 		opt.N = 20
 	}
-	ops, cleanup, err := standardOps(ctx, opt)
+	ops, files, cleanup, err := standardOps(ctx, opt)
 	if err != nil {
 		return nil, err
 	}
 	defer cleanup()
+	if opt.Record {
+		if err := recordable(files); err != nil {
+			return nil, err
+		}
+	}
+	budgets := budgetsFor(files)
+	if files >= LargeCorpus {
+		base = nil // baselines are recorded on the 10k corpus
+	}
 	ops = append(ops, opt.Extra...)
 	var out []PerfResult
 	for _, op := range ops {
@@ -95,7 +126,7 @@ func RunPerf(ctx context.Context, opt PerfOptions, base *PerfBaseline) ([]PerfRe
 		if err != nil {
 			return nil, fmt.Errorf("perf %s: %w", op.Name, err)
 		}
-		r.Budget = Budgets[op.Name]
+		r.Budget = budgets[op.Name]
 		r.Over = r.Budget > 0 && r.P95 > r.Budget
 		if base != nil && base.Machine == Machine() {
 			if b, ok := base.P95[op.Name]; ok {
@@ -106,6 +137,33 @@ func RunPerf(ctx context.Context, opt PerfOptions, base *PerfBaseline) ([]PerfRe
 		out = append(out, r)
 	}
 	return out, nil
+}
+
+// recordable refuses to save a baseline from a large corpus: baselines are
+// compared on the 10k corpus only, so it would replace that one with figures
+// nothing can be compared with.
+func recordable(files int) error {
+	if files < LargeCorpus {
+		return nil
+	}
+	return fail.New(fail.Usage, "drop --update-baseline, or use the default 10k corpus",
+		"no baseline is kept for a corpus of %d files (%d or more)", files, LargeCorpus)
+}
+
+// budgetsFor returns the budgets for a corpus of that many files.
+func budgetsFor(files int) map[string]float64 {
+	if files >= LargeCorpus {
+		return LargeBudgets
+	}
+	return Budgets
+}
+
+// rebuildOp names the full-rebuild operation by the corpus size it runs on.
+func rebuildOp(files int) string {
+	if files >= LargeCorpus {
+		return "rebuild-100k"
+	}
+	return "rebuild-10k"
 }
 
 func measure(ctx context.Context, op Op, n int) (PerfResult, error) {
@@ -162,38 +220,45 @@ func hookOp(name, bin, dir, event, file string) Op {
 }
 
 // standardOps builds the retrieval and index operations over a private copy
-// of the corpus.
-func standardOps(ctx context.Context, opt PerfOptions) ([]Op, func(), error) {
+// of the corpus, and returns the number of files indexed.
+func standardOps(ctx context.Context, opt PerfOptions) ([]Op, int, func(), error) {
 	dir, err := os.MkdirTemp("", "strata-perf-*")
 	if err != nil {
-		return nil, nil, fmt.Errorf("perf: %w", err)
+		return nil, 0, nil, fmt.Errorf("perf: %w", err)
 	}
 	cleanup := func() { _ = os.RemoveAll(dir) }
 	if err := copyTree(opt.Corpus, dir); err != nil {
 		cleanup()
-		return nil, nil, err
+		return nil, 0, nil, err
 	}
 	inst, err := config.Open(dir, "")
 	if err != nil {
 		cleanup()
-		return nil, nil, err
+		return nil, 0, nil, err
 	}
-	ix, _, err := index.Open(ctx, inst, index.Options{})
+	ix, st, err := index.Open(ctx, inst, index.Options{})
 	if err != nil {
 		cleanup()
-		return nil, nil, err
+		return nil, 0, nil, err
 	}
 	ids, err := sampleIDs(ctx, ix, 10)
 	if err != nil {
 		_ = ix.Close()
 		cleanup()
-		return nil, nil, err
+		return nil, 0, nil, err
 	}
 	files, err := sampleFiles(dir, 10)
 	if err != nil {
 		_ = ix.Close()
 		cleanup()
-		return nil, nil, err
+		return nil, 0, nil, err
+	}
+	rebuild := Op{Name: rebuildOp(st.Files), Run: func(ctx context.Context) (time.Duration, error) {
+		st, err := ix.Rebuild(ctx)
+		return st.Elapsed, err
+	}}
+	if st.Files >= LargeCorpus {
+		rebuild.N = 5 // seconds per sample
 	}
 	ops := []Op{
 		execOp("version", opt.Binary, dir, "version"),
@@ -216,12 +281,9 @@ func standardOps(ctx context.Context, opt PerfOptions) ([]Op, func(), error) {
 		hookOp("hook-post-edit", opt.Binary, dir, "post-edit", files[0]),
 		hookOp("hook-session-start", opt.Binary, dir, "session-start", ""),
 		withN(execOp("garden-plan", opt.Binary, dir, "garden", "--plan"), 5),
-		{Name: "rebuild-10k", Run: func(ctx context.Context) (time.Duration, error) {
-			st, err := ix.Rebuild(ctx)
-			return st.Elapsed, err
-		}},
+		rebuild,
 	}
-	return ops, func() { _ = ix.Close(); cleanup() }, nil
+	return ops, st.Files, func() { _ = ix.Close(); cleanup() }, nil
 }
 
 func sampleIDs(ctx context.Context, ix *index.Index, n int) ([]string, error) {

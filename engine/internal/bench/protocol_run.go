@@ -47,6 +47,7 @@ type ProtocolOptions struct {
 	Gate      func(ctx context.Context, dir string) (bool, string)                 // default: `strata check --all`
 	Lint      func(ctx context.Context, dir string, paths []string) (bool, string) // default: `strata lint --stage commit <paths>`
 	Strata    string                                                               // strata binary (put on PATH for hooks)
+	ClaudeBin string                                                               // program the default Claude runs; default: `claude` from PATH
 	PluginDir string                                                               // passed as --plugin-dir when set
 	Model     string
 	Version   string
@@ -132,7 +133,7 @@ func (o ProtocolOptions) withDefaults() ProtocolOptions {
 		o.Now = time.Now
 	}
 	if o.Claude == nil {
-		o.Claude = execClaude
+		o.Claude = execClaude(o.ClaudeBin)
 	}
 	if o.Gate == nil {
 		bin := o.Strata
@@ -325,8 +326,18 @@ func run(ctx context.Context, dir string, env []string, name string, args ...str
 	return nil
 }
 
-func execClaude(ctx context.Context, dir string, args, env []string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, "claude", args...) //nolint:gosec // G204: fixed program; args built by the runner
+// execClaude runs headless sessions with bin (default: `claude` from PATH).
+func execClaude(bin string) ClaudeFunc {
+	if bin == "" {
+		bin = "claude"
+	}
+	return func(ctx context.Context, dir string, args, env []string) ([]byte, error) {
+		return runClaude(ctx, bin, dir, args, env)
+	}
+}
+
+func runClaude(ctx context.Context, bin, dir string, args, env []string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, bin, args...) //nolint:gosec // G204: the user's own claude; args built by the runner
 	cmd.Dir, cmd.Env = dir, env
 	cmd.WaitDelay = 10 * time.Second
 	var stderr bytes.Buffer

@@ -150,7 +150,54 @@ func (tp toolPattern) matches(c Call) bool {
 	return false
 }
 
-var reShellSplit = regexp.MustCompile(`&&|\|\||[;|\n]`)
+// reShellToken matches one piece of a shell line: an escaped character, a
+// quoted string (an unclosed one runs to the end; a substitution in double
+// quotes may hold quotes of its own), a comment, a word, or a
+// single operator or space.
+var reShellToken = regexp.MustCompile(`(?s)\\.|'[^']*'?|"(?:\\.|\$\((?:[^()]|\([^()]*\))*\)|[^"\\])*"?|#[^\n]*|[^\s;&|()'"\\]+|&&|\|\||.`)
+
+// splitCommands splits a shell line into its simple commands at `&&`, `||`,
+// `;`, `|` and newlines, as the shell does: an operator that is quoted,
+// escaped, in a comment or in a heredoc body does not split. The commands of a
+// substitution in double quotes follow the command that holds it.
+func splitCommands(line string) []string {
+	var out, inner []string
+	var b strings.Builder
+	line = dropHeredocs(line)
+	for _, tok := range reShellToken.FindAllString(line, -1) {
+		switch {
+		case tok == "&&" || tok == "||" || tok == ";" || tok == "|" || tok == "\n":
+			out = append(out, b.String())
+			b.Reset()
+		case tok[0] != '#':
+			b.WriteString(tok)
+			if _, sub, ok := strings.Cut(tok, "$("); ok && tok[0] == '"' {
+				if end := strings.LastIndexByte(sub, ')'); end >= 0 {
+					inner = append(inner, splitCommands(sub[:end])...)
+				}
+			}
+		}
+	}
+	return append(append(out, b.String()), inner...)
+}
+
+var reHeredoc = regexp.MustCompile(`<<-?[ \t]*['"]?([A-Za-z_]\w*)['"]?[^\n]*\n`)
+
+// dropHeredocs removes heredoc bodies with their closing line: they are data,
+// and a quote in one would hide the commands after it. A `<<` with no closing
+// line is kept as it is.
+func dropHeredocs(line string) string {
+	var b strings.Builder
+	for m := reHeredoc.FindStringSubmatchIndex(line); m != nil; m = reHeredoc.FindStringSubmatchIndex(line) {
+		end := regexp.MustCompile(`(?m)^\t*` + line[m[2]:m[3]] + `$\n?`).FindStringIndex(line[m[1]:])
+		b.WriteString(line[:m[1]])
+		line = line[m[1]:]
+		if end != nil {
+			line = line[end[1]:]
+		}
+	}
+	return b.String() + line
+}
 
 // callArgs returns the strings a pattern's argument glob is matched
 // against: each simple command of a Bash line (a path to the strata binary
@@ -160,7 +207,7 @@ func callArgs(c Call) []string {
 	switch c.Name {
 	case "Bash":
 		var out []string
-		for _, seg := range reShellSplit.Split(str("command"), -1) {
+		for _, seg := range splitCommands(str("command")) {
 			seg = strings.TrimSpace(seg)
 			if f := strings.Fields(seg); len(f) > 0 && filepath.Base(f[0]) == "strata" {
 				seg = "strata" + strings.TrimPrefix(seg, f[0])
@@ -204,4 +251,17 @@ func (t *Trace) count(patterns []string) (n, first int) {
 		}
 	}
 	return n, first
+}
+
+// countAnywhere counts the calls that match a pattern that must not occur. For
+// Bash it also looks at the whole command text, heredoc bodies included.
+func (t *Trace) countAnywhere(pattern string) int {
+	p, n := parsePattern(pattern), 0
+	for _, c := range t.Calls {
+		raw, _ := c.Input["command"].(string)
+		if p.matches(c) || (c.Name == "Bash" && nameMatches(p.name, c.Name) && p.arg != nil && p.arg.MatchString(raw)) {
+			n++
+		}
+	}
+	return n
 }
