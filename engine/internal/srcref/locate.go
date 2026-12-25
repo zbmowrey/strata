@@ -69,20 +69,27 @@ func (p *Prober) newOnDefault(ctx context.Context, top, rel string) bool {
 // when git does not track it there. A tracked file is not taken: the worktree's
 // commit does without it.
 func (p *Prober) untrackedInMain(ctx context.Context, top, rel string) (string, bool) {
-	common, err := p.git(ctx, top, "rev-parse", "--path-format=absolute", "--git-common-dir")
-	if err != nil || filepath.Base(common) != ".git" {
+	root, ok := p.mainWorkTree(ctx, top)
+	if !ok {
 		return "", false
 	}
-	root := filepath.Dir(common)
 	file := filepath.Join(root, filepath.FromSlash(rel))
-	if root == top || p.top(ctx, root) != root {
-		return "", false // not a linked worktree, or a bare repository's folder
-	}
 	if _, err := os.Stat(file); err != nil {
 		return "", false
 	}
 	tracked, err := p.git(ctx, root, "--literal-pathspecs", "ls-files", "--", rel)
 	return file, err == nil && strings.TrimSpace(tracked) == ""
+}
+
+// mainWorkTree returns the main work tree of the linked worktree top. ok is
+// false when top is not a linked worktree, or belongs to a bare repository.
+func (p *Prober) mainWorkTree(ctx context.Context, top string) (root string, ok bool) {
+	common, err := p.git(ctx, top, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil || filepath.Base(common) != ".git" {
+		return "", false
+	}
+	root = filepath.Dir(common)
+	return root, root != top && p.top(ctx, root) == root
 }
 
 // existingDir returns the closest directory above file that exists.

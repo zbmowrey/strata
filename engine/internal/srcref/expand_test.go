@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/zbmowrey/strata/engine/internal/testutil"
@@ -89,6 +91,88 @@ func TestExpand(t *testing.T) {
 		if err == nil && !slices.Equal(memberNames(set), tc.want) {
 			t.Errorf("%s = %q, want %q", tc.ref, memberNames(set), tc.want)
 		}
+	}
+}
+
+// TestExpandInWorktree: a linked worktree of the instance (the garden's)
+// names and hashes a set as the main work tree does, untracked files included.
+func TestExpandInWorktree(t *testing.T) {
+	t.Parallel()
+	home, repo := expandRepo(t)
+	testutil.WriteFile(t, repo, "state/old.txt", "old\n")
+	commitAll(t, repo, "2026-10-02")
+	gitOn(t, repo, "2026-10-03", "rm", "--quiet", "--cached", "state/old.txt")
+	testutil.WriteFile(t, repo, ".gitignore", "state/\nlocal/\n")
+	commitAll(t, repo, "2026-10-03")
+	testutil.WriteFile(t, repo, "local/new.txt", "new\n")
+	tree := filepath.Join(home, "trees", "garden")
+	gitOn(t, repo, "2026-10-04", "worktree", "add", "--quiet", "-b", "garden", tree)
+	ctx := context.Background()
+	for _, ref := range []string{"docs/*.md", "~/app/docs/*.md", repo + "/docs/{x,y}.md", "~/app main:docs/*.md", ". main:docs/*.md", "state/*.txt", "local/*.txt", "infra/**/values.yaml"} {
+		var hash string
+		for _, root := range []string{repo, tree} {
+			p := NewProber()
+			set, err := p.Expand(ctx, ref, root, home)
+			if err != nil {
+				t.Errorf("%s in %s: %v", ref, filepath.Base(root), err)
+				continue
+			}
+			c := p.SetContent(ctx, set)
+			if c.Hash == "" || hash != "" && c.Hash != hash {
+				t.Errorf("%s in %s: %+v, want hash %q; members %q", ref, filepath.Base(root), c, hash, memberNames(set))
+			}
+			hash = c.Hash
+			if ch := p.SetChanged(ctx, set, "2030-01-01"); ch.Via != "" || ch.Unresolved {
+				t.Errorf("%s in %s: %+v", ref, filepath.Base(root), ch)
+			}
+		}
+	}
+}
+
+// TestExpandPresentFiles: an uncommitted deletion takes one file out of a
+// glob, and a link to a directory is no member.
+func TestExpandPresentFiles(t *testing.T) {
+	t.Parallel()
+	home, repo := expandRepo(t)
+	if err := os.Symlink("../infra", filepath.Join(repo, "docs", "link.md")); err != nil {
+		t.Fatal(err)
+	}
+	commitAll(t, repo, "2026-10-02")
+	expand := func() Set {
+		t.Helper()
+		set, err := NewProber().Expand(context.Background(), "~/app/docs/*.md", home, home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return set
+	}
+	for _, f := range []string{"x.md", "y.md"} {
+		if err := os.Remove(filepath.Join(repo, "docs", f)); err != nil {
+			t.Fatal(err)
+		}
+		if set := expand(); f == "x.md" && (!slices.Equal(memberNames(set), []string{"~/app/docs/y.md"}) || len(set.Gone) > 0) {
+			t.Errorf("one file deleted: %+v", set)
+		} else if f == "y.md" && len(set.Gone) != 1 {
+			t.Errorf("every file deleted: %+v", set)
+		}
+	}
+}
+
+func TestGlobDirBounds(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	for i := range maxOpens + 1 {
+		if err := os.Mkdir(filepath.Join(dir, strconv.Itoa(i)), 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := globDir(context.Background(), dir, "*/*.md"); !errors.Is(err, ErrTooMany) {
+		t.Errorf("too many directories: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := globDir(ctx, dir, "*/*.md"); !errors.Is(err, ErrUnresolvable) {
+		t.Errorf("cancelled: %v", err)
 	}
 }
 

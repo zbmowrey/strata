@@ -3,6 +3,7 @@ package srcref
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -23,9 +24,13 @@ var (
 	ErrTooMany      = errors.New("the ref names too many files")
 )
 
-// Member is one file of a Set. Name is how it is shown and hashed: relative
-// to the instance root, or with "~/" for home, so that it is the same on
-// every machine and in every work tree of the instance.
+// maxOpens bounds how many directories a glob outside git may read.
+const maxOpens = 2000
+
+// Member is one file of a Set. Name is how it is shown and hashed. It follows
+// the ref's own spelling (relative to the instance root for a relative ref,
+// else with "~/" for home), so that it is the same on every machine and in
+// every work tree of the instance.
 type Member struct {
 	Name string
 	Ref  Ref
@@ -45,7 +50,7 @@ type Set struct {
 // dir lies outside a git work tree.
 type fileGlob struct {
 	dir, repo, rev, pattern string
-	git                     bool
+	git, relative           bool // relative: the ref is a path under the root
 }
 
 // SetChange is how a Set changed since a date. Via is missing when a file or
@@ -90,16 +95,16 @@ func (p *Prober) Expand(ctx context.Context, ref, root, home string) (Set, error
 		if !ok || r.Versioned() || strings.Contains(r.Repo+r.Rev, "*") {
 			return set, ErrUnresolvable
 		}
-		refs := []Ref{r}
+		refs, relative := []Ref{r}, !strings.HasPrefix(alt, "~") && !filepath.IsAbs(alt)
 		if strings.Contains(r.Path, "*") {
-			if refs, err = p.glob(ctx, r, &set); err != nil {
+			if refs, err = p.glob(ctx, r, relative, &set); err != nil {
 				return set, err
 			}
 		}
 		for _, m := range refs {
 			if !seen[m] {
 				seen[m] = true
-				set.Members = append(set.Members, Member{Name: set.name(m), Ref: m})
+				set.Members = append(set.Members, Member{Name: set.name(m, relative), Ref: m})
 			}
 		}
 		if len(set.Members) > MaxSetFiles {
@@ -153,26 +158,27 @@ func expandBraces(s string) ([]string, error) {
 
 // glob lists the files that r, a ref with "*" in its path, matches, and
 // records the glob in set.
-func (p *Prober) glob(ctx context.Context, r Ref, set *Set) ([]Ref, error) {
+func (p *Prober) glob(ctx context.Context, r Ref, relative bool, set *Set) ([]Ref, error) {
 	g, ok := p.fileGlob(ctx, r)
 	if !ok {
 		return nil, ErrUnresolvable
 	}
+	g.relative = relative
 	set.globs = append(set.globs, g)
 	var refs []Ref
+	hadTracked := false
 	if g.git {
 		names, err := p.tracked(ctx, g)
 		if err != nil {
 			return nil, err
 		}
-		for _, n := range names {
-			refs = append(refs, g.ref(n))
-		}
+		hadTracked = len(names) > 0
+		refs = g.present(names)
 	}
-	if len(refs) == 0 && g.rev == "" && !strings.Contains(g.pattern, "**") {
-		names, _ := doublestar.Glob(os.DirFS(g.dir), g.pattern, doublestar.WithFilesOnly())
-		for _, n := range names {
-			refs = append(refs, g.ref(n))
+	if len(refs) == 0 && g.rev == "" {
+		var err error
+		if refs, err = p.onDisk(ctx, g); err != nil {
+			return nil, err
 		}
 	}
 	switch {
@@ -180,11 +186,110 @@ func (p *Prober) glob(ctx context.Context, r Ref, set *Set) ([]Ref, error) {
 		return nil, ErrTooMany
 	case len(refs) > 0:
 		return refs, nil
-	case g.git && len(p.removed(ctx, g, "")) > 0:
-		set.Gone = append(set.Gone, set.name(r))
+	case hadTracked || g.git && p.everRemoved(ctx, g):
+		set.Gone = append(set.Gone, set.name(r, relative))
 		return nil, nil
 	}
 	return nil, ErrUnresolvable
+}
+
+// present turns tracked names into refs. In the work tree it leaves out a
+// file that is deleted but not committed, and a link to a directory or a
+// submodule, which has no content of its own.
+func (g fileGlob) present(names []string) []Ref {
+	var refs []Ref
+	for _, n := range names {
+		r := g.ref(n)
+		if g.rev == "" {
+			if fi, err := os.Stat(r.Path); err != nil || fi.IsDir() {
+				continue
+			}
+		}
+		refs = append(refs, r)
+	}
+	return refs
+}
+
+// onDisk lists the files g matches on disk, tracked or not: in its own
+// directory, else in the main work tree of a linked one, whose untracked
+// files Locate reads.
+func (p *Prober) onDisk(ctx context.Context, g fileGlob) ([]Ref, error) {
+	if strings.Contains(g.pattern, "**") {
+		return nil, nil
+	}
+	names, err := globDir(ctx, g.dir, g.pattern)
+	if err != nil {
+		return nil, err
+	}
+	if len(names) > 0 || !g.git {
+		return g.present(names), nil
+	}
+	root, ok := p.mainWorkTree(ctx, p.top(ctx, g.dir))
+	if !ok {
+		return nil, nil
+	}
+	prefix, err := p.git(ctx, g.dir, "rev-parse", "--show-prefix")
+	if err != nil {
+		return nil, ErrUnresolvable
+	}
+	dir := filepath.Join(root, filepath.FromSlash(prefix))
+	if _, err := os.Stat(dir); err != nil {
+		return nil, nil //nolint:nilerr // the main work tree lacks the directory: no match there
+	}
+	if names, err = globDir(ctx, dir, g.pattern); err != nil {
+		return nil, err
+	}
+	if len(names) > MaxSetFiles {
+		return nil, ErrTooMany
+	}
+	var refs []Ref
+	for _, n := range names {
+		if r := g.ref(n); p.Locate(ctx, r) != r {
+			refs = append(refs, r)
+		}
+	}
+	return refs, nil
+}
+
+// globDir lists the files under dir that match pattern. It stops with
+// ErrTooMany after maxOpens directories, and when ctx ends.
+func globDir(ctx context.Context, dir, pattern string) ([]string, error) {
+	fsys := &boundedFS{ctx: ctx, dir: dir}
+	names, err := doublestar.Glob(fsys, pattern, doublestar.WithFilesOnly())
+	switch {
+	case fsys.err != nil:
+		return nil, fsys.err
+	case err != nil:
+		return nil, ErrUnresolvable
+	}
+	return names, nil
+}
+
+// boundedFS is os.DirFS(dir) with a limit on reads; err is why it stopped.
+type boundedFS struct {
+	ctx   context.Context //nolint:containedctx // lives for one glob call; fs.FS has no ctx parameter
+	err   error
+	dir   string
+	opens int
+}
+
+func (b *boundedFS) Open(name string) (fs.File, error) {
+	b.opens++
+	switch {
+	case b.err != nil:
+	case b.ctx.Err() != nil:
+		b.err = ErrUnresolvable
+	case b.opens > maxOpens:
+		b.err = ErrTooMany
+	}
+	if b.err != nil {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: b.err}
+	}
+	return os.DirFS(b.dir).Open(name) //nolint:wrapcheck // fs.FS contract: the caller expects a *fs.PathError
+}
+
+func (b *boundedFS) Stat(name string) (fs.FileInfo, error) {
+	return fs.Stat(os.DirFS(b.dir), name) //nolint:wrapcheck // fs.StatFS contract, as Open
 }
 
 func (p *Prober) fileGlob(ctx context.Context, r Ref) (fileGlob, bool) {
@@ -238,9 +343,14 @@ func (p *Prober) tracked(ctx context.Context, g fileGlob) ([]string, error) {
 // removedFile is a file a commit deleted (or renamed away) on a day.
 type removedFile struct{ name, date string }
 
+func (p *Prober) everRemoved(ctx context.Context, g fileGlob) bool {
+	gone, err := p.removed(ctx, g, "")
+	return err == nil && len(gone) > 0
+}
+
 // removed lists files matching g that commits after the since day deleted
 // (since "": ever), newest first.
-func (p *Prober) removed(ctx context.Context, g fileGlob, since string) []removedFile {
+func (p *Prober) removed(ctx context.Context, g fileGlob, since string) ([]removedFile, error) {
 	args := []string{"log", "--diff-filter=D", "--no-renames", "--relative", "--name-only", "-z", "--format=%x01%cs"}
 	if since != "" {
 		args = append(args, "--since="+since+"T00:00:00")
@@ -251,7 +361,7 @@ func (p *Prober) removed(ctx context.Context, g fileGlob, since string) []remove
 	}
 	out, err := p.gitRaw(ctx, g.dir, append(args, rev, "--", ":(glob)"+g.pattern)...)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var gone []removedFile
 	date := ""
@@ -262,22 +372,24 @@ func (p *Prober) removed(ctx context.Context, g fileGlob, since string) []remove
 			gone = append(gone, removedFile{name: f, date: date})
 		}
 	}
-	return gone
+	return gone, nil
 }
 
-// name is r as Member.Name.
-func (s *Set) name(r Ref) string {
+// name is r as Member.Name; relative says how its ref is spelled.
+func (s *Set) name(r Ref, relative bool) string {
 	if r.Rev != "" {
-		r.Repo = s.short(r.Repo)
+		r.Repo = s.short(r.Repo, relative)
 	} else {
-		r.Path = s.short(r.Path)
+		r.Path = s.short(r.Path, relative)
 	}
 	return r.String()
 }
 
-func (s *Set) short(p string) string {
-	if rel, err := filepath.Rel(s.root, p); err == nil && filepath.IsLocal(rel) {
-		return filepath.ToSlash(rel)
+func (s *Set) short(p string, relative bool) string {
+	if relative {
+		if rel, err := filepath.Rel(s.root, p); err == nil {
+			return filepath.ToSlash(rel)
+		}
 	}
 	if s.home != "" {
 		if rel, err := filepath.Rel(s.home, p); err == nil && filepath.IsLocal(rel) {
@@ -349,9 +461,13 @@ func (p *Prober) SetChanged(ctx context.Context, set Set, at string) SetChange {
 		if !g.git {
 			continue
 		}
-		for _, f := range p.removed(ctx, g, at) {
+		gone, err := p.removed(ctx, g, at)
+		if err != nil {
+			ch.Unresolved = true
+		}
+		for _, f := range gone {
 			if r := g.ref(f.name); !present[r] {
-				note(set.name(r), f.date, ViaGit)
+				note(set.name(r, g.relative), f.date, ViaGit)
 			}
 		}
 	}
