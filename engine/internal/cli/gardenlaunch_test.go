@@ -14,6 +14,7 @@ import (
 
 	"github.com/zbmowrey/strata/engine/internal/config"
 	"github.com/zbmowrey/strata/engine/internal/garden"
+	"github.com/zbmowrey/strata/engine/internal/perms"
 	"github.com/zbmowrey/strata/engine/internal/testutil"
 )
 
@@ -206,10 +207,60 @@ func TestClaudeArgs(t *testing.T) {
 			t.Errorf("allowlist must not contain %q", never)
 		}
 	}
+	// Exactly one subagent, and nothing else beyond the instance's own list.
+	own, err := perms.Allowlist(inst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	extra := slices.DeleteFunc(slices.Clone(allow), func(s string) bool { return slices.Contains(own, s) })
+	want := []string{
+		"Read", "Glob", "Grep", "Agent(strata:scout)",
+		"Bash(strata new:*)", "Bash(strata questions ask:*)", "Bash(strata questions show:*)",
+		"Bash(strata garden task:*)", "Bash(strata scripts list:*)", "Bash(strata gates explain:*)",
+		"Bash(strata bench retrieval:*)",
+		"Bash(strata archive:*)", "Bash(strata supersede:*)", "Bash(strata hubs:*)", "Bash(strata sources stamp:*)",
+		"Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)",
+		"Bash(git add:*)", "Bash(git commit:*)", "Bash(git mv:*)", "Bash(git rm:*)",
+	}
+	if !slices.Equal(extra, want) {
+		t.Errorf("gardener rights changed:\n got %q\nwant %q", extra, want)
+	}
 	cfg := inst.Config.Garden
 	cfg.Agent = ""
 	if args, _ = claudeArgs(inst, cfg, "x"); slices.Contains(args, "--agent") {
 		t.Error("--agent passed with no agent configured")
+	}
+}
+
+// agentTools reads the tools line of one of the plugin's agents.
+func agentTools(t *testing.T, name string) []string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin", "agents", name+".md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line := range strings.Lines(string(b)) {
+		if v, ok := strings.CutPrefix(line, "tools:"); ok {
+			return strings.Split(strings.TrimSpace(v), ", ")
+		}
+	}
+	t.Fatalf("%s.md has no tools line", name)
+	return nil
+}
+
+// The gardener's agent file and the headless allowlist name the same single
+// subagent, and that one can neither edit nor start others.
+func TestGardenerStartsOnlyTheReadOnlyScout(t *testing.T) {
+	t.Parallel()
+	isAgent := func(s string) bool { return strings.HasPrefix(s, "Agent") || strings.HasPrefix(s, "Task") }
+	for name, tools := range map[string][]string{"gardener.md": agentTools(t, "gardener"), "gardenerTools": gardenerTools} {
+		got := slices.DeleteFunc(slices.Clone(tools), func(s string) bool { return !isAgent(s) })
+		if !slices.Equal(got, []string{"Agent(strata:scout)"}) {
+			t.Errorf("%s may start %q, want only the scout", name, got)
+		}
+	}
+	if got := agentTools(t, "scout"); !slices.Equal(got, []string{"Read", "Grep", "Glob", "Bash"}) {
+		t.Errorf("scout tools = %q, want the read-only four", got)
 	}
 }
 

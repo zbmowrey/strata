@@ -534,7 +534,7 @@
       "type": "reverify-drift",
       "class": "validation",
       "risk": "medium",
-      "suggested_action": "the cited file changed after this shard was written: re-check the claims it backs; correct them or bump the source's at",
+      "suggested_action": "the cited file changed after this shard was written: have two readers, blind to each other, check every claim in the shard; bump the source's at only if both find all of them true, else correct the shard and leave the at",
       "targets": [
         "k8s-old-ingress"
       ]
