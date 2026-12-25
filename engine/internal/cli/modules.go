@@ -301,7 +301,10 @@ func orderAsGiven(docs []search.ShownDoc, ids []string) {
 func addModuleDocs(res, got *search.ShowResult, name, label string) {
 	for _, d := range got.Docs {
 		d.Truncated = strings.Replace(d.Truncated, "show "+d.ID, "show "+name+":"+d.ID, 1)
-		d.ID, d.Requested, d.Module = name+":"+d.ID, name+":"+d.Requested, label
+		d.ID, d.Module = name+":"+d.ID, label
+		if d.Requested != "" { // empty on a linked document
+			d.Requested = name + ":" + d.Requested
+		}
 		res.Docs = append(res.Docs, d)
 	}
 	for _, m := range got.Missing {

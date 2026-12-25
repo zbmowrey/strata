@@ -770,3 +770,40 @@ func TestCopyFollowsTheConsumersSearch(t *testing.T) {
 		t.Errorf("open: %+v %v", m, err)
 	}
 }
+
+func TestSensitive(t *testing.T) {
+	t.Parallel()
+	const fm = "---\nid: x\n"
+	for text, want := range map[string]bool{
+		// Marked, however it is written.
+		fm + "sensitive: true\n---\n":                       true,
+		fm + "Sensitive: false until 2020, now true\n---\n": true,
+		fm + "sensitive:\n---\n":                            true,
+		fm + "meta: [sensitive: true]\n---\n":               true,
+		fm + "meta:\n  - deep: {SENSITIVE: 1}\n---\n":       true,
+		fm + "\"S\\x65nsitive\": true\n---\n":               true,
+		fm + "? sensitive\n: true\n---\n":                   true,
+		fm + "&k sensitive: true\n---\n":                    true,
+		fm + "!!str sensitive: true\n---\n":                 true,
+		"---\r\nid: x\r\nsensitive: true\r\n---\r\n":        true,
+		"\xef\xbb\xbf---\nid: x\nsensitive: true\n---\n":    true,
+		// Unreadable or missing frontmatter: the word is enough.
+		fm + "title: a: b\nsensitive = true\n---\n":      true,
+		fm + "sensitive true\n---\n":                     true,
+		fm + "sensitive: true\n":                         true,
+		"---\rid: x\rsensitive: true\r---\r":             true,
+		"<!-- c -->\n---\nid: x\nsensitive: true\n---\n": true,
+		"---\n---\n---\nsensitive: true\n---\n":          true,
+		"\xc2\xa0---\nid: x\nsensitive: true\n---\n":     true,
+		// Not marked.
+		fm + "sensitive: false\n---\n":                                   false,
+		fm + "title: \"Case sensitive: file names\"\n---\n":              false,
+		fm + "summary: 'Which data is sensitive: names'\n---\ntext\n":    false,
+		fm + "tags: [case-sensitive, sensitive]\n---\nsensitive: true\n": false,
+		"plain text\n": false,
+	} {
+		if got := sensitive(blob{path: "knowledge/a.md", body: []byte(text)}); got != want {
+			t.Errorf("sensitive(%q) = %v", text, got)
+		}
+	}
+}

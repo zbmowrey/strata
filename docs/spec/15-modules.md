@@ -38,7 +38,8 @@ inside the cache is deleted, never followed.
 - Only regular `.md` files under the provider's knowledge directory that an export glob matches.
 - Never a path with a component that starts with `_` (`_private`, `_inbox`, `_questions`, `_hubs`,
   `_archive`), whatever the globs say. Never a symlink or a submodule.
-- Never a note whose frontmatter has a `sensitive` key with any value but `false`, in any letter case. Lint keeps such notes in
+- Never a note whose frontmatter has a `sensitive` key, at any depth and in any letter case, with any
+  value but `false`; nor a note without readable frontmatter that has the word anywhere. Lint keeps such notes in
   `_private`; this holds when a commit got past lint. Marking a note withdraws it from older pins too.
 - The copy is an instance with a configuration of its own: telemetry off, no gates, hooks or modules.
   The provider's configuration is read for its exports and knowledge directory only and never applied; an

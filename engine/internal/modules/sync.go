@@ -13,12 +13,12 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/bmatcuk/doublestar/v4"
+	"github.com/goccy/go-yaml"
 	"github.com/pelletier/go-toml/v2"
 
 	"github.com/zbmowrey/strata/engine/internal/config"
@@ -305,26 +305,32 @@ func (p provider) files(ctx context.Context, commit string, only []string, cfgs 
 	return slices.DeleteFunc(files, sensitive), nil
 }
 
-// sensitiveKeyRE finds a key called sensitive in YAML, however it is written,
-// and its value.
-var sensitiveKeyRE = regexp.MustCompile("(?i)(?:^|[\\s{,\"'])sensitive[\"']?\\s*:\\s*([^\\s,}]*)")
-
-// sensitive reports whether a note's frontmatter marks it sensitive, with any
-// value but false. Such a note belongs in _private, which lint enforces; one
-// that got past lint must not leave either. So it errs towards keeping the note:
-// any letter case and any depth counts, and in a file that starts like
-// frontmatter but is not read as such, the whole text is searched.
+// sensitive reports whether a note's frontmatter has a sensitive key, at any
+// depth and in any letter case, with any value but false. Such a note belongs in
+// _private, which lint enforces; one that got past lint must not leave either.
+// When the frontmatter is missing or cannot be read, the word anywhere in the
+// file counts: better to hold a note back than to guess.
 func sensitive(f blob) bool {
-	d, _ := doc.Parse(f.path, f.body) // broken frontmatter is searched as text
-	if v, marked := d.Meta.Get("sensitive"); marked && v != false {
-		return true
+	var meta map[string]any
+	d, err := doc.Parse(f.path, f.body)
+	if err != nil || yaml.Unmarshal(d.Frontmatter, &meta) != nil || len(meta) == 0 {
+		return bytes.Contains(bytes.ToLower(f.body), []byte("sensitive"))
 	}
-	head := d.Frontmatter
-	text := bytes.TrimLeft(bytes.TrimPrefix(f.body, []byte("\xef\xbb\xbf")), " \t\r\n")
-	if head == nil && bytes.HasPrefix(text, []byte("---")) {
-		head = text
+	return marksSensitive(meta)
+}
+
+func marksSensitive(v any) bool {
+	switch v := v.(type) {
+	case map[string]any:
+		for key, val := range v {
+			if (strings.EqualFold(strings.TrimSpace(key), "sensitive") && val != false) || marksSensitive(val) {
+				return true
+			}
+		}
+	case []any:
+		return slices.ContainsFunc(v, marksSensitive)
 	}
-	return slices.ContainsFunc(sensitiveKeyRE.FindAllSubmatch(head, -1), func(m [][]byte) bool { return !strings.EqualFold(string(m[1]), "false") })
+	return false
 }
 
 // exported reports whether the provider hands out a path: markdown inside its

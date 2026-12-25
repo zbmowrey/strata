@@ -283,6 +283,9 @@ func TestModuleShowSeveral(t *testing.T) {
 	if first != 0 || second < first || third < second || linked < third {
 		t.Errorf("order %d %d %d %d:\n%s", first, second, third, linked, out)
 	}
+	if out := mustRun(t, "--root", home, "--format", "json", "show", "pool:blade", "--links", "1"); strings.Contains(out, "\"requested\":\"pool:\"") || strings.Count(out, "\"requested\"") != 1 {
+		t.Errorf("a linked note was not requested:\n%s", out)
+	}
 	// This instance's note takes its part of the budget first.
 	out = mustRun(t, "--root", home, "show", "shared-id", "pool:blade", "--budget", "200")
 	if len(out) > 1600 || !strings.Contains(out, "Home version") || !strings.Contains(out, "show pool:blade#") {
