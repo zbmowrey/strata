@@ -55,7 +55,7 @@ func newBenchPerfCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			rs, err := bench.RunPerf(cmd.Context(), bench.PerfOptions{Binary: bin, Corpus: corpus, N: n, Extra: perfExtras(bin)}, base)
+			rs, err := bench.RunPerf(cmd.Context(), bench.PerfOptions{Binary: bin, Corpus: corpus, N: n, Extra: perfExtras(bin), Record: update}, base)
 			if err != nil {
 				return err
 			}

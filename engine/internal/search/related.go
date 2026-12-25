@@ -36,7 +36,7 @@ func init() {
 // query over its distinctive words and kept only when they share at least
 // two of those words with it (the relevance floor). `strata capture` prints
 // them so the session can file the capture into one (deliberate command
-// output, D-006).
+// output, D-006). The query and the word count read one snapshot of the index.
 func (s *Searcher) Related(ctx context.Context, text string, limit int, today time.Time) ([]Hit, error) {
 	var alts []Term
 	var words []string
@@ -58,11 +58,16 @@ func (s *Searcher) Related(ctx context.Context, text string, limit int, today ti
 		pool = min(MaxLimit, limit*relatedPool)
 	}
 	q := Query{Groups: []Group{{Alts: alts}}, Filters: []Filter{{Key: fKind, Value: "shard"}}}
-	res, err := s.Search(ctx, Request{Query: q, Raw: strings.Join(words, " OR "), Limit: pool, Scope: Scope{Today: today}})
+	snap, done, err := s.snapshot(ctx)
 	if err != nil {
 		return nil, err
 	}
-	shared, err := s.sharedWords(ctx, res.Hits, words)
+	defer done()
+	res, err := snap.search(ctx, Request{Query: q, Raw: strings.Join(words, " OR "), Limit: pool, Scope: Scope{Today: today}})
+	if err != nil {
+		return nil, err
+	}
+	shared, err := snap.sharedWords(ctx, res.Hits, words)
 	if err != nil {
 		return nil, err
 	}
