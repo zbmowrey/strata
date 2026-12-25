@@ -23,7 +23,7 @@ applies_to = ["**/*.go", "**/*.py", "**/*.ts", "**/*.js", "**/*.sh", "**/*.rs"]
 exclude = ["**/testdata/**", "**/node_modules/**"]
 stages = ["stop", "commit", "ci"]
 scope = "file"
-# Two jobs: semgrep's default, one per core, cost about eight times the CPU on 14 cores for the same findings.
+# Two jobs: semgrep's default, about one per core, cost 3 to 8 times the CPU on 14 cores for the same findings.
 cmd = ["semgrep", "scan", "--quiet", "--metrics=off", "--jobs", "2", "--sarif", "--config", "p/default", "--config", ".strata/semgrep/", "{targets}"]
 config_files = [".strata/semgrep/"]
 parser = "semgrep-sarif"

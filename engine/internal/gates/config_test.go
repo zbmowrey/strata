@@ -75,8 +75,11 @@ func TestEngineGates(t *testing.T) {
 	if argv[0] != "golangci-lint" || !slices.Contains(argv, "./internal/gates") || slices.Contains(argv, "{targets}") {
 		t.Errorf("argv %v", argv)
 	}
-	sast, _ := cfg.Get("sast")
-	if i := slices.Index(sast.Cmd, "--jobs"); i < 0 || sast.Cmd[i+1] != "2" {
+	sast, ok := cfg.Get("sast")
+	if !ok {
+		t.Fatal("no gate sast")
+	}
+	if !strings.Contains(strings.Join(sast.Cmd, " "), " --jobs 2 ") {
 		t.Errorf("sast must bound semgrep's jobs, else it takes every core: %v", sast.Cmd)
 	}
 	if g.Workdir != "engine" || !g.IsBlocking() {

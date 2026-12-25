@@ -69,7 +69,7 @@ func TestRenderGatesParses(t *testing.T) {
 	if !ok {
 		t.Fatal("missing gate sast")
 	}
-	if i := slices.Index(sast.Cmd, "--jobs"); i < 0 || sast.Cmd[i+1] != "2" {
+	if !strings.Contains(strings.Join(sast.Cmd, " "), " --jobs 2 ") {
 		t.Errorf("sast must bound semgrep's jobs, else it takes every core: %v", sast.Cmd)
 	}
 	if !strings.Contains(string(raw), "profiles: go, python") {
