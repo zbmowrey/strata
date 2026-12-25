@@ -2,13 +2,16 @@ package cli
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/zbmowrey/strata/engine/internal/embed"
 	"github.com/zbmowrey/strata/engine/internal/fail"
+	"github.com/zbmowrey/strata/engine/internal/index"
 	"github.com/zbmowrey/strata/engine/internal/testutil"
 )
 
@@ -133,21 +136,120 @@ func TestSearchDenseFused(t *testing.T) { //nolint:paralleltest // replaces the 
 	}
 }
 
-func TestSearchDenseDefersLargeFirstIndex(t *testing.T) { //nolint:paralleltest // replaces package-level loader and limit
+// withInline sets how many vectors one search may add.
+func withInline(t *testing.T, lim index.VectorLimit) {
+	t.Helper()
+	prev := denseInline
+	denseInline = lim
+	t.Cleanup(func() { denseInline = prev })
+}
+
+// A first index fills over several searches. Until three quarters of the
+// documents have vectors the results are lexical only; every search that
+// leaves some missing says so.
+func TestSearchDenseFillsInSteps(t *testing.T) { //nolint:paralleltest // replaces package-level loader and limit
 	withFakeModel(t)
-	prev := denseInlineMax
-	denseInlineMax = 10 // the fixture has 42 documents without vectors
-	t.Cleanup(func() { denseInlineMax = prev })
+	withInline(t, index.VectorLimit{Max: 10}) // the fixture has 42 documents without vectors
 	dir := denseInstance(t)
-	out, errOut, code := run(t, "--root", dir, "--format", "json", "search", "rollback")
-	if code != 0 || !strings.Contains(errOut, "42 documents need vectors") || !strings.Contains(errOut, "strata embed index") {
-		t.Fatalf("code=%d stderr=%q", code, errOut)
+	for i, want := range []struct {
+		warning string
+		dense   bool
+	}{
+		{"32 of 42 still need one; results are lexical only", false},
+		{"22 of 42 still need one", false},
+		{"12 of 42 still need one", false},
+		{"dense search is incomplete: 2 of 42 documents", true},
+		{"", true},
+		{"", true},
+	} {
+		out, errOut, code := run(t, "--root", dir, "--format", "json", "search", "rollback")
+		if code != 0 || strings.Contains(out, `"dense"`) != want.dense {
+			t.Fatalf("search %d: code=%d dense want %v: %q %q", i+1, code, want.dense, out, errOut)
+		}
+		if want.warning == "" {
+			if strings.Contains(errOut, "warning:") {
+				t.Fatalf("search %d warned: %q", i+1, errOut)
+			}
+			continue
+		}
+		if !strings.Contains(errOut, want.warning) || !strings.Contains(errOut, "strata embed index") {
+			t.Fatalf("search %d: %q", i+1, errOut)
+		}
 	}
-	if strings.Contains(out, `"dense"`) {
-		t.Fatalf("dense ran despite the deferred index: %q", out)
+}
+
+// changedNotes returns an instance with every vector stored and then n notes
+// changed, as after the merge of a large branch.
+func changedNotes(t *testing.T, n int) string {
+	t.Helper()
+	dir := denseInstance(t)
+	note := func(i int, body string) {
+		testutil.WriteFile(t, dir, fmt.Sprintf("knowledge/testing/bulk/bulk-note-%04d.md", i),
+			fmt.Sprintf("---\nid: bulk-note-%04d\ntitle: \"Bulk note %d\"\nsummary: \"Bulk note %d.\"\ntype: fact\nstatus: active\ntrust: observed\ncreated: 2026-11-01\nupdated: 2026-11-01\n---\n%s\n", i, i, i, body))
 	}
-	out, _, code = run(t, "--root", dir, "embed", "index")
-	if code != 0 || !strings.Contains(out, "42 of 42 have vectors") {
-		t.Fatalf("embed index: %q", out)
+	for i := range 1300 {
+		note(i, "Before the merge.")
+	}
+	if _, errOut, code := run(t, "--root", dir, "embed", "index"); code != 0 {
+		t.Fatalf("embed index: %q", errOut)
+	}
+	for i := range n {
+		note(i, "Changed by the merge.")
+	}
+	return dir
+}
+
+func vectorsLine(t *testing.T, dir string) string {
+	t.Helper()
+	out, _, _ := run(t, "--root", dir, "embed", "status")
+	_, line, _ := strings.Cut(out, "vectors    ")
+	return line
+}
+
+// The case of 2026-12-25 (know ERG-2526): 315 changed notes switched search
+// by meaning off until someone ran `strata embed index`.
+func TestSearchHealsAfterLargeMerge(t *testing.T) { //nolint:paralleltest // replaces the package-level model loader
+	withFakeModel(t)
+	withInline(t, index.VectorLimit{Max: denseInline.Max}) // no time limit: the count must not depend on the machine
+	dir := changedNotes(t, 315)
+	search := func() (out, errOut string) {
+		out, errOut, code := run(t, "--root", dir, "--format", "json", "search", "undo previous")
+		if code != 0 || !strings.Contains(out, `"dense"`) {
+			t.Fatalf("search: %d %q %q", code, out, errOut)
+		}
+		return out, errOut
+	}
+	if _, errOut := search(); !strings.Contains(errOut, "incomplete: 115 of 1342 documents") {
+		t.Fatalf("first search: %q", errOut)
+	}
+	for i := range 2 {
+		if _, errOut := search(); strings.Contains(errOut, "warning:") {
+			t.Fatalf("search %d after the first warned: %q", i+1, errOut)
+		}
+		if line := vectorsLine(t, dir); !strings.HasPrefix(line, "1342 of 1342") {
+			t.Fatalf("not healed: %q", line)
+		}
+	}
+}
+
+// Searches at the same time share the work: one embeds, the others answer
+// from what is there and say what is missing.
+func TestSearchesHealTogether(t *testing.T) { //nolint:paralleltest // replaces the package-level model loader
+	withFakeModel(t)
+	withInline(t, index.VectorLimit{Max: denseInline.Max})
+	dir := changedNotes(t, 315)
+	for range 3 {
+		var wg sync.WaitGroup
+		for range 2 {
+			wg.Go(func() {
+				if out, errOut, code := run(t, "--root", dir, "--format", "json", "search", "undo previous"); code != 0 || !strings.Contains(out, "rollback-procedure") {
+					t.Errorf("search: %d %q %q", code, out, errOut)
+				}
+			})
+		}
+		wg.Wait()
+	}
+	if line := vectorsLine(t, dir); !strings.HasPrefix(line, "1342 of 1342") {
+		t.Fatalf("not healed: %q", line)
 	}
 }

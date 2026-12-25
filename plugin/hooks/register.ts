@@ -328,7 +328,12 @@ export const register: Register = on => {
   on('tool.call', { tool: 'mcp__strata__strata_search' }, async ($, e) => {
     const input = e as unknown as SearchInput
     const res = await call<unknown>($, searchArgv(input), { accept: [EXIT.partial] })
-    return { result: res.ok ? renderSearch(res.data) : describe(res) }
+    if (!res.ok) {
+      return { result: describe(res) }
+    }
+    // A warning says what the results lack (e.g. no search by meaning yet).
+    const warnings = res.warnings.map(w => `⚠ strata: ${w}`)
+    return { result: [renderSearch(res.data), ...warnings].join('\n') }
   }).catch(() => ({
     result: 'strata_search failed inside the plugin; use `strata search` via Bash.',
   }))

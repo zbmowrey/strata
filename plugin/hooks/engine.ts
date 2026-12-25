@@ -25,7 +25,13 @@ export const EXIT = {
   locked: 6,
 } as const
 
-export type EngineOk<T> = { ok: true; data: T; exitCode: number }
+export type EngineOk<T> = {
+  ok: true
+  data: T
+  exitCode: number
+  /** The engine's `strata: warning: …` lines (stderr), without the prefix. */
+  warnings: string[]
+}
 export type EngineFail = {
   ok: false
   /** The exit code, or null when the engine could not be started. */
@@ -46,6 +52,13 @@ export type CallOptions = {
 }
 
 const ERROR_LINE = /^strata: (.*?)(?: \(hint: (.*)\))?$/m
+
+const WARNING_LINE = /^strata: warning: (.+)$/gm
+
+/** The advisories a run printed; a successful answer can carry some. */
+export function warningsOf(stderr: string): string[] {
+  return Array.from(stderr.matchAll(WARNING_LINE), m => (m[1] ?? '').trim())
+}
 
 /** Builds the argv for an engine call: `strata <args…> [--format json]`. */
 export function argv(args: readonly string[], text = false): string[] {
@@ -85,12 +98,13 @@ function missing(err: unknown): EngineFail {
 export function decode<T>(ran: ProcessRunResult, options: CallOptions = {}): EngineResult<T> {
   const usable = ran.exitCode === EXIT.ok || (options.accept ?? []).includes(ran.exitCode)
   if (usable) {
+    const warnings = warningsOf(ran.stderr)
     if (options.text === true) {
-      return { ok: true, data: ran.stdout as T, exitCode: ran.exitCode }
+      return { ok: true, data: ran.stdout as T, exitCode: ran.exitCode, warnings }
     }
     const data = firstJSON(ran.stdout)
     if (data !== undefined) {
-      return { ok: true, data: data as T, exitCode: ran.exitCode }
+      return { ok: true, data: data as T, exitCode: ran.exitCode, warnings }
     }
     return fail(ran.exitCode, 'the engine answered without JSON', '')
   }

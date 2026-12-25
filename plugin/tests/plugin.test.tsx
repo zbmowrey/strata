@@ -295,6 +295,22 @@ test('model tools: strata_search and strata_show', async ($, on) => {
   expect(calls).toContainEqual(['strata', 'show', 'pytest-fixture-teardown#fix', '--budget', '800'])
 })
 
+test('strata_search passes the engine warnings on', async ($, on) => {
+  engine(on, {
+    search: {
+      exitCode: 0,
+      stdout: '{"v":1,"total":0,"results":[]}',
+      stderr: 'strata: warning: dense search is incomplete: 115 of 1342 documents\n',
+    },
+  })
+  on('tool.call', () => ({ result: 'core' }))
+  await $.session.start(start)
+  const found = await $.tool.call({ tool: 'mcp__strata__strata_search', query: 'helm' })
+  expect(found.result).toBe(
+    'No results.\n⚠ strata: dense search is incomplete: 115 of 1342 documents',
+  )
+})
+
 test('/garden: tidy, plan-only, and the gardener hand-off', async ($, on) => {
   const startJSON = JSON.stringify({
     v: 1,

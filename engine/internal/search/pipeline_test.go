@@ -29,7 +29,6 @@ func TestOpenPipelineDenseDecisions(t *testing.T) {
 			OpenModel:    func() (DenseModel, error) { return fake, nil },
 			ModelPresent: func() bool { return true },
 			Warn:         func(f string, _ ...any) { warned = append(warned, f) },
-			InlineMax:    200,
 		}
 	}
 	open := func(o PipelineOptions) *Pipeline {
@@ -54,14 +53,17 @@ func TestOpenPipelineDenseDecisions(t *testing.T) {
 	}
 	expectOff("no model", PipelineOptions{}, "not installed", 0)
 	o := opts()
-	o.InlineMax = 1
-	expectOff("large first index", o, "documents need vectors", 1)
-	o = opts()
 	o.OpenModel = func() (DenseModel, error) { return nil, errors.New("damaged") }
 	expectOff("load failure", o, "did not load", 1)
 	o = opts()
 	o.NoRefresh = true
 	expectOff("no vectors", o, "no vectors", 1)
+	o = opts()
+	o.Inline.Max = 1
+	expectOff("few vectors", o, "documents need vectors", 1)
+	o = opts()
+	o.NoRefresh = true
+	expectOff("few vectors, no refresh", o, "documents need vectors", 1)
 
 	started := 0
 	o = opts()

@@ -51,6 +51,14 @@ Claude Code plugin are versioned together.
 
 ### Fixed
 
+- **Search by meaning no longer switches off after a large merge.** When more than 200 documents lacked a vector, a search added
+  none and used words only until someone ran `strata embed index` (3.5 hours on know on 2026-12-25). Now every search adds up
+  to 200, for at most 10 seconds, and the next one continues: 315 changed notes were done after three searches on a busy Mac.
+  The 10 seconds also bound smaller gaps, which could take 23 s or more in one search. While vectors are missing each search
+  says how many, and results stay lexical until three quarters of the documents have one, since fewer rank worse than none.
+  `strata bench retrieval` embeds everything first, whatever the number.
+- **The plugin's `strata_search` tool shows the engine's warnings.** It dropped them whenever the search succeeded, so
+  nobody saw that search by meaning was off.
 - **A Rust script builds inside a git hook on a Mac with a newer SDK than Xcode.** Apple's `/usr/bin/git` hands its hooks
   the SDK of the Command Line Tools, which the linker of an older selected Xcode cannot read (`linking with cc failed`).
   The build now drops that choice, so `rustc` uses the selected toolchain's SDK. An `SDKROOT` you set yourself stays.
