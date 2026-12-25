@@ -108,15 +108,9 @@ func holds(vals []value, v value) bool {
 	return slices.ContainsFunc(vals, func(w value) bool { return sameAmount(v, w) })
 }
 
-// ratio reports whether v compares with a baseline ("0.98 times Markdown's").
-// Reworded, two ratios rarely name the same baseline. A whole number of times
-// is a count ("retried 3 times").
-func (v value) ratio() bool { return v.unit == "time" && strings.Contains(v.num, ".") }
-
-// unitValuesDiffer is valuesDiffer over the values that state a unit, ratios
-// left out.
+// unitValuesDiffer is valuesDiffer over the values that state a unit.
 func unitValuesDiffer(a, b []value) bool {
-	bare := func(v value) bool { return v.unit == "" || v.ratio() }
+	bare := func(v value) bool { return v.unit == "" }
 	return valuesDiffer(slices.DeleteFunc(slices.Clone(a), bare), slices.DeleteFunc(slices.Clone(b), bare))
 }
 

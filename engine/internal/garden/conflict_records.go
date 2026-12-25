@@ -3,11 +3,10 @@ package garden
 import (
 	"regexp"
 	"slices"
+	"strings"
 )
 
-// code is a numbered name such as L-096: its prefix and its number.
-type code struct{ prefix, num string }
-
+// codeRE is a numbered name such as L-096: an upper-case prefix and a number.
 var codeRE = regexp.MustCompile(`\b([A-Z]{1,6})-(\d+)\b`)
 
 // minSeries is how many numbers a prefix must carry across an instance's claims
@@ -16,49 +15,31 @@ var codeRE = regexp.MustCompile(`\b([A-Z]{1,6})-(\d+)\b`)
 // the SHA variants.
 const minSeries = 10
 
-func codesIn(text string) []code {
-	found := codeRE.FindAllStringSubmatch(text, -1)
-	out := make([]code, 0, len(found))
-	for _, m := range found {
-		out = append(out, code{prefix: m[1], num: m[2]})
-	}
-	return out
-}
-
-// countCodes adds the statements' codes to numbers (prefix → its numbers).
-func countCodes(numbers map[string]map[string]bool, ss []statement) {
-	for _, s := range ss {
-		for _, c := range s.codes {
-			if numbers[c.prefix] == nil {
-				numbers[c.prefix] = map[string]bool{}
+// dropCodes removes the record codes from the values of an instance's
+// statements. Such a code names a record and measures nothing: "Evidence grade:
+// L-096 C" and "Evidence grade: L-104 C" do not disagree. Every other value
+// and the polarity stay, so two statements that cite different records
+// ("60 seconds (ERG-12)", "90 seconds (ERG-34)") still clash.
+func dropCodes(stmts [][]statement) {
+	numbers := map[string]map[string]bool{} // lower-case prefix → its numbers
+	for _, ss := range stmts {
+		for _, s := range ss {
+			for _, m := range codeRE.FindAllStringSubmatch(s.text, -1) {
+				p := strings.ToLower(m[1])
+				if numbers[p] == nil {
+					numbers[p] = map[string]bool{}
+				}
+				numbers[p][m[2]] = true
 			}
-			numbers[c.prefix][c.num] = true
 		}
 	}
-}
-
-// seriesOf returns the prefixes that number a series of records.
-func seriesOf(numbers map[string]map[string]bool) map[string]bool {
-	out := map[string]bool{}
-	for prefix, nums := range numbers {
-		if len(nums) >= minSeries {
-			out[prefix] = true
+	isCode := func(v value) bool {
+		p, num, ok := strings.Cut(v.num, "-")
+		return ok && len(numbers[p]) >= minSeries && numbers[p][num]
+	}
+	for _, ss := range stmts {
+		for i := range ss {
+			ss[i].vals = slices.DeleteFunc(ss[i].vals, isCode)
 		}
 	}
-	return out
-}
-
-// otherRecord reports whether two statements are about different records of one
-// series, so that both can be true ("L-096 is graded C", "L-104 is graded B"):
-// each names a record the other does not.
-func (m matcher) otherRecord(s, t statement) bool {
-	for _, c := range s.codes {
-		if !m.series[c.prefix] || slices.Contains(t.codes, c) {
-			continue
-		}
-		if slices.ContainsFunc(t.codes, func(d code) bool { return d.prefix == c.prefix && !slices.Contains(s.codes, d) }) {
-			return true
-		}
-	}
-	return false
 }

@@ -240,6 +240,7 @@ func (st *stamper) source(ctx context.Context, m map[string]any) (*stampEdit, st
 	if ref.Versioned() {
 		return nil, SkipVersioned
 	}
+	ref = st.prober.Locate(ctx, ref) // the file the garden's drift check reads
 	c := st.prober.Content(ctx, ref)
 	if reason := contentSkip(c); reason != "" {
 		return nil, reason

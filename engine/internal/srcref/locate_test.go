@@ -2,6 +2,7 @@ package srcref
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -50,10 +51,33 @@ func TestLocate(t *testing.T) {
 	gitOn(t, up, day, "add", "-A")
 	gitOn(t, up, day, "commit", "--quiet", "-m", "v2")
 	gitOn(t, clone, day, "fetch", "--quiet")
+	gone(clone, "old.md") // still deleted by the branch, which now lacks a commit of origin/main
+	if err := os.Remove(filepath.Join(clone, "keep.md")); err != nil {
+		t.Fatal(err)
+	}
+	gone(clone, "keep.md") // removed from the checkout, not committed
+	gitOn(t, clone, day, "checkout", "--quiet", "keep.md")
+	if err := os.Symlink("old.md", filepath.Join(clone, "link.md")); err != nil {
+		t.Fatal(err)
+	}
+	gone(clone, "link.md") // a dangling link
 	p = NewProber()
 	if c := p.Content(ctx, p.Locate(ctx, Ref{Path: filepath.Join(clone, "app", "new.md")})); c.Hash != HashBytes([]byte("new\n")) {
 		t.Errorf("on the default branch only: %+v", c)
 	}
+	// A path is taken literally, not as a glob that a tracked file matches.
+	testutil.WriteFile(t, clone, "app/i/page.tsx", "i\n")
+	gitOn(t, clone, day, "add", "app/i/page.tsx")
+	testutil.WriteFile(t, clone, "app/[id]/page.tsx", "id\n")
+	if c := p.Content(ctx, p.Locate(ctx, Ref{Path: filepath.Join(linked, "app", "[id]", "page.tsx")})); c.Hash != HashBytes([]byte("id\n")) {
+		t.Errorf("path with brackets: %+v", c)
+	}
+	// A bare repository's folder is not a work tree.
+	bare := filepath.Join(base, "bare")
+	gitOn(t, base, day, "clone", "--quiet", "--bare", up, filepath.Join(bare, ".git"))
+	gitOn(t, filepath.Join(bare, ".git"), day, "worktree", "add", "--quiet", "-b", "wt", filepath.Join(bare, "wt"))
+	testutil.WriteFile(t, bare, "stray.md", "stray\n")
+	gone(filepath.Join(bare, "wt"), "stray.md")
 	// A tracked file of the main work tree that the worktree's commit dropped is gone.
 	gitOn(t, linked, day, "rm", "--quiet", "keep.md")
 	gitOn(t, linked, day, "commit", "--quiet", "-m", "drop keep")

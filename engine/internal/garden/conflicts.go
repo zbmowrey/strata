@@ -31,18 +31,15 @@ const restatedOverlap = 0.4
 // The agent confirms before acting (risk high).
 func (r *run) conflicts() error {
 	m := matcherOf(&r.inst.Config.Garden)
-	numbers := map[string]map[string]bool{}
 	var claims []*index.Record
 	var stmts [][]statement
 	for _, rec := range r.data.shards {
 		if rec.Status == "active" && (rec.Type == "fact" || rec.Type == "standard" || rec.Type == "gotcha") {
 			claims = append(claims, rec)
-			ss := statements(rec, m.minShared)
-			stmts = append(stmts, ss)
-			countCodes(numbers, ss)
+			stmts = append(stmts, statements(rec, m.minShared))
 		}
 	}
-	m.series = seriesOf(numbers)
+	dropCodes(stmts)
 	for i, a := range claims {
 		for j := i + 1; j < len(claims); j++ {
 			b := claims[j]
@@ -96,8 +93,6 @@ type matcher struct {
 	minShared int // conflict_min_shared_words
 	maxDiff   int // conflict_max_word_diff
 	maxExtra  int // conflict_max_extra_words
-
-	series map[string]bool // prefixes of the instance's numbered records (seriesOf)
 }
 
 func matcherOf(g *config.Garden) matcher {
@@ -150,7 +145,7 @@ func oneSwapped(a, b []string) bool {
 func (m matcher) clash(as, bs []statement) (a, b statement, kind string, ok bool) {
 	for _, s := range as {
 		for _, t := range bs {
-			if !m.sameClaim(s, t) || m.otherRecord(s, t) {
+			if !m.sameClaim(s, t) {
 				continue
 			}
 			switch {
@@ -163,7 +158,7 @@ func (m matcher) clash(as, bs []statement) (a, b statement, kind string, ok bool
 	}
 	for _, s := range as {
 		for _, t := range bs {
-			if restated(s, t) && !m.otherRecord(s, t) {
+			if restated(s, t) {
 				return s, t, differsValue, true
 			}
 		}
@@ -200,7 +195,6 @@ type statement struct {
 	vals  []value
 	neg   bool // an odd number of negation words and negative antonyms
 	every bool // a value follows "every": it is an interval
-	codes []code
 
 	skipped int // words left out of words that still count towards a statement's length
 }
@@ -258,7 +252,6 @@ func parseStatement(text string) statement {
 		s.order = append(s.order, w)
 		return " "
 	})
-	s.codes = codesIn(text)
 	toks := tokens(text)
 	for i := 0; i < len(toks); i++ {
 		tok := toks[i]

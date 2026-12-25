@@ -23,7 +23,9 @@ func planned(t *testing.T, bodies ...string) int {
 	return len(r.plan.Tasks)
 }
 
-func TestConflictsOtherRecord(t *testing.T) {
+// TestConflictsRecordCodes: a code of a numbered series is not a value, and
+// statements that cite different records still clash on what they claim.
+func TestConflictsRecordCodes(t *testing.T) {
 	t.Parallel()
 	series := make([]string, 0, minSeries)
 	for i := range minSeries {
@@ -36,31 +38,15 @@ func TestConflictsOtherRecord(t *testing.T) {
 	if n := planned(t, series[:minSeries-1]...); n == 0 {
 		t.Error("a prefix with few numbers was taken for a series of records")
 	}
-	if n := planned(t, append([]string{"Nightly database backups are encrypted with AES-128", "Nightly database backups are encrypted with AES-256"}, series...)...); n != 1 {
-		t.Errorf("AES-128 against AES-256: %d conflicts, want 1", n)
-	}
 	for name, pair := range map[string][2]string{
-		"value":    {"Lab L-001 kept its replay cache warm for 5 days", "Lab L-001 kept its replay cache warm for 9 days"},
-		"polarity": {"The replay result of lab L-001 holds under load", "The replay result of lab L-001 does not hold under load"},
-		"one side": {"The replay result of lab L-001 holds under load", "The replay result of the lab does not hold under load"},
+		"small family":   {"Nightly database backups are encrypted with AES-128", "Nightly database backups are encrypted with AES-256"},
+		"cited value":    {"The API request timeout is 60 seconds (L-001)", "The API request timeout is 90 seconds (L-002)"},
+		"cited polarity": {"Webhook retries are enabled by default (L-001)", "Webhook retries are disabled by default (L-002)"},
+		"since":          {"Since L-001 the nightly backup keeps 7 days of dumps", "Since L-002 the nightly backup keeps 30 days of dumps"},
+		"one record":     {"Lab L-001 kept its replay cache warm for 5 days", "Lab L-001 kept its replay cache warm for 9 days"},
 	} {
 		if n := planned(t, append([]string{pair[0], pair[1]}, series...)...); n != 1 {
-			t.Errorf("%s: %d conflicts about one record, want 1", name, n)
-		}
-	}
-}
-
-func TestRestatedRatios(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		a, b string
-		want bool
-	}{
-		{"A correct answer cost 1.46 times the tokens from HTML", "Tokens per correct answer were 0.98 times Markdown's", false},
-		{"Failed webhook delivery is retried 3 times", "Webhook delivery gives up when retried 5 times", true},
-	} {
-		if got := restated(parseStatement(tc.a), parseStatement(tc.b)); got != tc.want {
-			t.Errorf("restated(%q, %q) = %v, want %v", tc.a, tc.b, got, tc.want)
+			t.Errorf("%s: %d conflicts, want 1", name, n)
 		}
 	}
 }

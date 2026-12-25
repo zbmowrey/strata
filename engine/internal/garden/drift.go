@@ -161,6 +161,9 @@ func driftEvidence(srcs []driftSource, probes map[srcref.Ref]driftProbe, bodySam
 		if !resolved {
 			unresolved = append(unresolved, s.ref)
 		}
+		if e != nil && p.file != s.file {
+			e["read"] = p.file.String()
+		}
 		if e != nil && (e["via"] == viaMissing || bodySame == nil || !bodySame(s)) {
 			drifted = append(drifted, e)
 		}
