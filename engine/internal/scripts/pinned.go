@@ -75,7 +75,7 @@ func recordPath(root, id string) string { return BinPath(root, id) + ".install.j
 
 func readRecord(root, id string) (InstallRecord, error) {
 	var r InstallRecord
-	b, err := os.ReadFile(recordPath(root, id)) //nolint:gosec // G304: engine-owned cache file
+	b, err := os.ReadFile(recordPath(root, id))
 	if err != nil {
 		return r, err //nolint:wrapcheck // callers test os.IsNotExist
 	}
@@ -332,14 +332,14 @@ func retainCurrent(inst *config.Instance, s *Script, target string) (string, err
 	dir := retainedPath(inst.Root, s.ID)
 	dst := filepath.Join(dir, h)
 	if old, err := os.ReadFile(dst); err != nil || digest(old) != h { //nolint:gosec // G304: engine-owned
-		if err := fsutil.WriteAtomic(dst, cur, 0o755); err != nil { //nolint:gosec // G306: an executable
+		if err := fsutil.WriteAtomic(dst, cur, 0o755); err != nil {
 			return "", fmt.Errorf("retain prior binary: %w", err)
 		}
 		if back, err := os.ReadFile(dst); err != nil || digest(back) != h { //nolint:gosec // G304: engine-owned
 			return "", fail.New(fail.Runtime, "disk problem? nothing was replaced", "retained copy of %s failed verification", short(h))
 		}
 	}
-	if rec, err := os.ReadFile(recordPath(inst.Root, s.ID)); err == nil { //nolint:gosec // G304: engine-owned
+	if rec, err := os.ReadFile(recordPath(inst.Root, s.ID)); err == nil {
 		_ = fsutil.WriteAtomic(dst+".json", rec, 0o600)
 	}
 	_ = os.Chtimes(dst, time.Now(), time.Now()) // newest = most recently displaced
@@ -377,14 +377,14 @@ func pruneRetained(dir, keep string) {
 func commitBinary(inst *config.Instance, s *Script, b []byte, rec InstallRecord) error {
 	bin := BinPath(inst.Root, s.ID)
 	want := digest(b)
-	if err := fsutil.WriteAtomic(bin, b, 0o755); err != nil { //nolint:gosec // G306: an executable
+	if err := fsutil.WriteAtomic(bin, b, 0o755); err != nil {
 		return fmt.Errorf("install %s: %w", s.ID, err)
 	}
 	got, err := os.ReadFile(bin) //nolint:gosec // G304: engine-owned
 	if err != nil || !bytes.Equal(got, b) {
 		if rec.PreviousSHA256 != "" {
 			if old, e := os.ReadFile(filepath.Join(retainedPath(inst.Root, s.ID), rec.PreviousSHA256)); e == nil {
-				_ = fsutil.WriteAtomic(bin, old, 0o755) //nolint:gosec // G306: an executable
+				_ = fsutil.WriteAtomic(bin, old, 0o755)
 			}
 		}
 		return fail.New(fail.Runtime, "prior binary was restored", "installed %s does not read back as %s", s.ID, short(want))

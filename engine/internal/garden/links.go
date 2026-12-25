@@ -66,7 +66,7 @@ const linkGates = "gates"
 func (r *run) gateIDs() (map[string]bool, error) {
 	cfg, err := gates.Load(r.inst)
 	if err != nil {
-		return nil, err //nolint:wrapcheck // gates errors are descriptive
+		return nil, err
 	}
 	ids := make(map[string]bool, len(cfg.Gates))
 	for _, g := range cfg.Gates {

@@ -147,7 +147,7 @@ func TestPyAuditUsesResolvedPins(t *testing.T) {
 	}
 	bin := t.TempDir()
 	stub := func(name, body string) {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body), 0o700); err != nil { //nolint:gosec // G306: an executable test double
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -158,7 +158,7 @@ func TestPyAuditUsesResolvedPins(t *testing.T) {
 		for _, f := range files {
 			testutil.WriteFile(t, dir, f, "")
 		}
-		cmd := exec.CommandContext(t.Context(), g.Cmd[0], g.Cmd[1:]...) //nolint:gosec // G204: the template's own command
+		cmd := exec.CommandContext(t.Context(), g.Cmd[0], g.Cmd[1:]...)
 		cmd.Dir, cmd.Env = dir, append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 		out, err := cmd.Output()
 		return string(out), err
@@ -199,7 +199,7 @@ func TestPyTestRunsEachScriptAlone(t *testing.T) {
 	bin := t.TempDir()
 	// The stub logs its arguments and exits with the code in rc-<script>, or rc-rest.
 	stub := "#!/bin/sh\nshift 3\necho \"$@\"\ncase \"$1\" in -o) f=${2##*/}; f=rc-${f%?} ;; *) f=rc-rest ;; esac\n[ ! -f \"$f\" ] || exit \"$(cat \"$f\")\"\n"
-	if err := os.WriteFile(filepath.Join(bin, "uv"), []byte(stub), 0o700); err != nil { //nolint:gosec // G306: an executable test double
+	if err := os.WriteFile(filepath.Join(bin, "uv"), []byte(stub), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	scripts := map[string]string{
@@ -227,7 +227,7 @@ func TestPyTestRunsEachScriptAlone(t *testing.T) {
 				testutil.WriteFile(t, dir, f, content)
 			}
 		}
-		cmd := exec.CommandContext(t.Context(), g.Cmd[0], g.Cmd[1:]...) //nolint:gosec // G204: the template's own command
+		cmd := exec.CommandContext(t.Context(), g.Cmd[0], g.Cmd[1:]...)
 		cmd.Dir, cmd.Env = dir, append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 		out, err := cmd.Output()
 		if (err != nil) != c.fails || string(out) != c.out {

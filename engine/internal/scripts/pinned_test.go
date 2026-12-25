@@ -46,7 +46,7 @@ func candidate(t *testing.T, bin []byte, mut func(m map[string]any)) (string, st
 	t.Helper()
 	dir := t.TempDir()
 	sum := digest(bin)
-	if err := os.WriteFile(filepath.Join(dir, "crew"), bin, 0o755); err != nil { //nolint:gosec // G306: executable test fixture
+	if err := os.WriteFile(filepath.Join(dir, "crew"), bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	m := map[string]any{
@@ -135,7 +135,7 @@ func TestPinnedStaleRunsInstalledAndWarns(t *testing.T) {
 		t.Fatal("stale source replaced the binary")
 	}
 	// ...a binary swapped behind strata's back warns too, and still never rebuilds.
-	if err := os.WriteFile(BinPath(inst.Root, s.ID), fakeBin("EVIL!"), 0o755); err != nil { //nolint:gosec // G306: executable test fixture
+	if err := os.WriteFile(BinPath(inst.Root, s.ID), fakeBin("EVIL!"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if _, errs, _ = runPinned(t, inst); !strings.Contains(errs, "differs from its install record") {
@@ -161,7 +161,7 @@ func TestInstallRefusesBadCandidates(t *testing.T) {
 		"no manifest":      func() (string, string) { return t.TempDir(), goodSum },
 		"tampered binary": func() (string, string) {
 			d, sum := candidate(t, other, nil)
-			_ = os.WriteFile(filepath.Join(d, "crew"), fakeBin("C"), 0o755) //nolint:gosec // G306: executable test fixture
+			_ = os.WriteFile(filepath.Join(d, "crew"), fakeBin("C"), 0o755)
 			return d, sum
 		},
 		"dirty tree": func() (string, string) {
@@ -184,7 +184,7 @@ func TestInstallRefusesBadCandidates(t *testing.T) {
 		"symlink binary": func() (string, string) {
 			d, sum := candidate(t, other, nil)
 			target := filepath.Join(t.TempDir(), "real")
-			_ = os.WriteFile(target, other, 0o755) //nolint:gosec // G306: executable test fixture
+			_ = os.WriteFile(target, other, 0o755)
 			_ = os.Remove(filepath.Join(d, "crew"))
 			_ = os.Symlink(target, filepath.Join(d, "crew"))
 			return d, sum
@@ -255,7 +255,7 @@ func TestInstallExactHashRetainsPriorAndRollsBack(t *testing.T) {
 			t.Fatalf("rollback %q must be refused", bad)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(retainedPath(inst.Root, s.ID), sA), fakeBin("rot"), 0o755); err != nil { //nolint:gosec // G306: executable test fixture
+	if err := os.WriteFile(filepath.Join(retainedPath(inst.Root, s.ID), sA), fakeBin("rot"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Rollback(inst, s, sA); fail.CodeOf(err) != fail.Runtime || installed(t, inst) != sB {

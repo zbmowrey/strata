@@ -199,7 +199,7 @@ func only(a, b []string, set map[string]bool) bool {
 
 // role names what a statement's value measures, when its words say so: an
 // interval, a run time or a lifetime.
-func (s statement) role() string {
+func (s *statement) role() string {
 	if s.every {
 		return roleInterval
 	}

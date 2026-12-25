@@ -323,7 +323,7 @@ func TestGitignoreCheckIgnore(t *testing.T) {
 	}
 	gi := read(t, s, ".gitignore")
 	testutil.Golden(t, "testdata/gitignore.golden", []byte(gi))
-	if out, err := exec.Command("git", "-C", root, "init", "-q").CombinedOutput(); err != nil { //nolint:gosec,noctx // G204: test runs git in its temp dir
+	if out, err := exec.Command("git", "-C", root, "init", "-q").CombinedOutput(); err != nil { //nolint:noctx // G204: test runs git in its temp dir
 		t.Fatalf("git init: %v %s", err, out)
 	}
 	for rel, ignored := range map[string]bool{
@@ -340,7 +340,7 @@ func TestGitignoreCheckIgnore(t *testing.T) {
 		"knowledge/a/b/x.md":                      false,
 	} {
 		testutil.WriteFile(t, root, rel, "x")
-		err := exec.Command("git", "-C", root, "check-ignore", "-q", rel).Run() //nolint:gosec,noctx // G204: test runs git in its temp dir
+		err := exec.Command("git", "-C", root, "check-ignore", "-q", rel).Run() //nolint:noctx // G204: test runs git in its temp dir
 		if got := err == nil; got != ignored {
 			t.Errorf("%s: ignored=%v want %v", rel, got, ignored)
 		}

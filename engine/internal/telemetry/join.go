@@ -160,7 +160,7 @@ func Join(inst *config.Instance, session string, ids []string, explicit, how str
 		if done {
 			break
 		}
-		raw, err := os.ReadFile(filepath.Join(inst.Root, filepath.FromSlash(Dir), day.Format(dayLayout)+".jsonl")) //nolint:gosec // G304: engine-owned telemetry file
+		raw, err := os.ReadFile(filepath.Join(inst.Root, filepath.FromSlash(Dir), day.Format(dayLayout)+".jsonl"))
 		if err != nil {
 			continue
 		}

@@ -238,7 +238,7 @@ func resetInterrupted(ctx context.Context, inst, wt *config.Instance, p *Progres
 		for _, id := range poison {
 			q := fmt.Sprintf("Garden task %s was interrupted %d times in run %s. Should it be done by hand, changed, or dropped?", id, poisonTries, p.Run)
 			if _, err := store.Ask(q, nil, []string{"Do it by hand.", "Change the task, then rerun the garden.", "Drop it."}, "gardener"); err != nil {
-				return err //nolint:wrapcheck // knowledge errors are descriptive
+				return err
 			}
 		}
 		if _, err := git(ctx, wt.Root, "add", "-A"); err != nil {

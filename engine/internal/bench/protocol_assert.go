@@ -201,7 +201,7 @@ func (rs *runState) fileCreated(fm *FileMatch) string {
 }
 
 func (rs *runState) frontmatterMatches(rel string, want map[string]string) bool {
-	raw, err := os.ReadFile(filepath.Join(rs.dir, filepath.FromSlash(rel))) //nolint:gosec // G304: our own temp fixture
+	raw, err := os.ReadFile(filepath.Join(rs.dir, filepath.FromSlash(rel)))
 	if err != nil {
 		return false
 	}
