@@ -17,7 +17,7 @@ func pinCand(t *testing.T, bin []byte, mutate func(m map[string]any)) (string, s
 	t.Helper()
 	dir, h := t.TempDir(), sha256.Sum256(bin)
 	sum := hex.EncodeToString(h[:])
-	if err := os.WriteFile(filepath.Join(dir, "crew"), bin, 0o755); err != nil { //nolint:gosec // G306: executable test fixture
+	if err := os.WriteFile(filepath.Join(dir, "crew"), bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	m := map[string]any{
@@ -94,7 +94,7 @@ func TestScriptsPinnedLifecycle(t *testing.T) {
 			t.Fatalf("%s: code %d", name, code)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(cd, "crew"), []byte("#!/bin/sh\necho evil\n"), 0o755); err != nil { //nolint:gosec // G306: executable test fixture
+	if err := os.WriteFile(filepath.Join(cd, "crew"), []byte("#!/bin/sh\necho evil\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if _, errs, code := run(t, "--root", dir, "scripts", "install", "normalize-csv", "--candidate", cd, "--sha256", sum); code != fail.Usage || !strings.Contains(errs, "tampered") || fileSum(t, bin) != "" {

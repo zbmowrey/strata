@@ -122,12 +122,8 @@ func (r *run) regenerateSome(hubs, scriptsChanged, projectsChanged bool) error {
 			return err
 		}
 		r.fix("catalogs", "", cats)
-		changed, err := perms.Sync(r.inst, false)
-		if err != nil {
+		if err := r.syncAllowlist(); err != nil {
 			return err
-		}
-		if changed {
-			r.fix("allowlist", "", []string{perms.SettingsFile})
 		}
 	}
 	if projectsChanged {
@@ -139,6 +135,22 @@ func (r *run) regenerateSome(hubs, scriptsChanged, projectsChanged bool) error {
 		if changed {
 			r.fix("gitignore", "projects block", []string{".gitignore"})
 		}
+	}
+	return nil
+}
+
+// syncAllowlist refreshes the permission allowlist, unless the instance opted
+// out of .claude/settings.json wiring (`strata init --no-hooks`).
+func (r *run) syncAllowlist() error {
+	if !r.inst.Config.Hooks.Wire {
+		return nil
+	}
+	changed, err := perms.Sync(r.inst, false)
+	if err != nil {
+		return err
+	}
+	if changed {
+		r.fix("allowlist", "", []string{perms.SettingsFile})
 	}
 	return nil
 }

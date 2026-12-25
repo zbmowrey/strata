@@ -49,7 +49,7 @@ Rules:
 
 ## 5. Engine hygiene
 
-- No network access in the engine except: invoking `gh`/`tea` (forge), `git` (push), and `claude` (protocol evals), and `strata embed install`, which the user runs explicitly. That command downloads four pinned files of one model revision from huggingface.co, verifies each against a sha256 compiled into the binary, and renames it into place only on a match (`--from DIR` installs offline). Search and indexing never touch the network. No telemetry upload, no update pings.
+- No network access in the engine except: invoking `gh`/`tea` (forge), `git` (push), `claude` (protocol evals and headless garden runs), and `strata embed install`, which the user runs explicitly. That command downloads four pinned files of one model revision from huggingface.co, verifies each against a sha256 compiled into the binary, and renames it into place only on a match (`--from DIR` installs offline). Search and indexing never touch the network. No telemetry upload, no update pings.
 - All file writes atomic; path joins validated to stay inside the instance root (symlink-resolved); no following symlinks out of the root during corpus walks.
 - Hook stdin parsing is strict and size-limited (reject > 10 MB); unknown fields ignored.
 - Releases: reproducible builds (`-trimpath`), checksums, and (when available) build provenance attestation on GitHub releases.

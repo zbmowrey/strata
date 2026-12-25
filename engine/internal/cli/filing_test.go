@@ -16,7 +16,7 @@ func golden(t *testing.T, name, got string) {
 
 // TestCaptureOutput: the item path stays the first line (and the json
 // "path"); the related shards and the filing reminder follow (docs/spec/14 §3).
-func TestCaptureOutput(t *testing.T) { //nolint:paralleltest // sets STRATA_NOW
+func TestCaptureOutput(t *testing.T) {
 	t.Setenv(NowEnv, "2026-11-07T12:00:00Z")
 	dir := testutil.CopyFixture(t, "instance-basic")
 	out, _, code := run(t, "--root", dir, "capture", "pytest fixtures leak database connections unless torn down", "--type", "gotcha")
@@ -59,7 +59,7 @@ func TestNewShardDuplicateCLI(t *testing.T) {
 
 // TestFileCommand drives every outcome through the CLI: line and json
 // output, the own-work requirement of --into, and usage errors.
-func TestFileCommand(t *testing.T) { //nolint:paralleltest // sets STRATA_SESSION and STRATA_NOW
+func TestFileCommand(t *testing.T) {
 	t.Setenv(NowEnv, "2026-11-07T12:00:00Z")
 	t.Setenv("STRATA_SESSION", "fs")
 	dir := testutil.CopyFixture(t, "instance-basic")

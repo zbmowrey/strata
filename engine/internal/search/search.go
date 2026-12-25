@@ -147,6 +147,9 @@ type Searcher struct {
 	// gateMinDF overrides relaxGateMinDF when > 0 (tests on small fixtures).
 	gateMinDF int
 	tx        *sql.Tx // the read transaction of this request (snapshot)
+	// beforeRead, when set, runs before each read of the index (tests: commit
+	// a refresh at a chosen point of a request).
+	beforeRead func()
 }
 
 // New returns a Searcher over ix.
@@ -158,6 +161,9 @@ func New(ix *index.Index) *Searcher {
 // db returns the request's snapshot, else the index connection (looked up per
 // call: a rebuild replaces it).
 func (s *Searcher) db() graph.Querier {
+	if s.beforeRead != nil {
+		s.beforeRead()
+	}
 	if s.tx != nil {
 		return s.tx
 	}
@@ -301,8 +307,7 @@ func (s *Searcher) collect(ctx context.Context, req Request, w *where) (map[int6
 // strict and relaxed stages found fewer than the limit, or a word has no
 // index hit. With FuzzyRanked it runs only for a missing word: the
 // short-result case then fills from bm25-ordered lexical hits instead of
-// near-name matches read in rowid order, so results no longer depend on how
-// the index was built (know R-16 S-4).
+// near-name matches cut by document id (know R-16 S-4).
 func (s *Searcher) wantFuzzy(ctx context.Context, req Request, n int) bool {
 	if s.cfg.FuzzyRanked {
 		return s.anyTokenMissing(ctx, req.Query)

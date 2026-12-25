@@ -61,7 +61,7 @@ func upgrade(t *testing.T, inst *config.Instance) *Result {
 // top-level [allowlist] next to [[allowlists]]).
 func gitleaksLoads(t *testing.T, file string) {
 	t.Helper()
-	raw, err := os.ReadFile(file) //nolint:gosec // G304: test file
+	raw, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func gitleaksLoads(t *testing.T, file string) {
 		t.Log("gitleaks not on PATH: checked structure only")
 		return
 	}
-	cmd := exec.CommandContext(context.Background(), bin, "dir", t.TempDir(), "--config", file, "--no-banner", "--exit-code", "0") //nolint:gosec // G204: the pinned scanner on a test config
+	cmd := exec.CommandContext(context.Background(), bin, "dir", t.TempDir(), "--config", file, "--no-banner", "--exit-code", "0")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("gitleaks refused the config: %v\n%s\n%s", err, out, raw)
 	}

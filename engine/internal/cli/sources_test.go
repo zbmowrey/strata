@@ -12,7 +12,7 @@ import (
 // TestSourcesStampAndDriftMarkers drives the loop through the CLI: stamp,
 // change the cited file, see the marker in search (line and json) and
 // show, re-stamp, marker gone.
-func TestSourcesStampAndDriftMarkers(t *testing.T) { //nolint:paralleltest // sets STRATA_NOW
+func TestSourcesStampAndDriftMarkers(t *testing.T) {
 	t.Setenv(NowEnv, "2026-11-07T12:00:00Z")
 	dir := testutil.CopyFixture(t, "instance-basic")
 	testutil.WriteFile(t, dir, "notes/a.yaml", "replicas: 2\n")

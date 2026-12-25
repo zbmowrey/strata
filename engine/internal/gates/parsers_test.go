@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/zbmowrey/strata/engine/internal/render"
@@ -81,7 +82,7 @@ func TestParserEdges(t *testing.T) {
 	}
 	long := bytes.Repeat([]byte("line\n"), 30)
 	fs, _ = ParseOutput(ParserExitcode, Output{Exit: 3, Stdout: long}, nil)
-	if len(fs) != 1 || !bytes.Contains([]byte(fs[0].Message), []byte("10 more lines")) {
+	if len(fs) != 1 || !strings.Contains(fs[0].Message, "10 more lines") {
 		t.Fatalf("exitcode %v", fs)
 	}
 	g := &Gate{LinesRegex: `^(?P<file>\S+\.go)$`, Desc: "not formatted"}

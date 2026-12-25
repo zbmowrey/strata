@@ -169,7 +169,6 @@ func TestRunRetrievalUsesShippedPipeline(t *testing.T) {
 	hybrid := run(search.PipelineOptions{
 		OpenModel:    func() (search.DenseModel, error) { return fake, nil },
 		ModelPresent: func() bool { return true },
-		InlineMax:    200,
 	})
 	if hybrid.Pipeline.Dense != search.DenseOn || hybrid.Pipeline.Model != "fake" {
 		t.Fatalf("pipeline: %+v", hybrid.Pipeline)

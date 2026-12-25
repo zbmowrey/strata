@@ -165,8 +165,11 @@ func TestDenseRespectsFilters(t *testing.T) {
 	t.Parallel()
 	s := denseFixture(t)
 	for q, ok := range map[string]func(Hit) bool{
-		"undo previous kind:script":             func(h Hit) bool { return h.Kind == "script" },
-		"undo previous tag:database":            func(h Hit) bool { return h.ID == "migration-rollback" || strings.Contains(h.Path, "database") },
+		"undo previous kind:script": func(h Hit) bool { return h.Kind == "script" },
+		"undo previous tag:database": func(h Hit) bool {
+			// pytest-fixture-teardown carries the tag too, outside knowledge/**/database.
+			return h.ID == "migration-rollback" || h.ID == "pytest-fixture-teardown" || strings.Contains(h.Path, "database")
+		},
 		"undo previous path:knowledge/infra/**": func(h Hit) bool { return strings.HasPrefix(h.Path, "knowledge/infra/") },
 		"undo previous kind:inbox":              func(h Hit) bool { return h.Kind == "inbox" },
 		"undo previous -tag:deploy":             func(h Hit) bool { return h.ID != "rollback-procedure" && h.ID != "deploy-flow" },

@@ -158,7 +158,7 @@ func titleCase(s string) string { return hubs.TitleCase(s) }
 
 // writeHub regenerates one hub, preserving frontmatter and intro.
 func (s *Store) writeHub(rel, domain string, entries []hubs.Entry) (bool, string, error) {
-	raw, err := os.ReadFile(s.abs(rel)) //nolint:gosec // G304: hub path inside the instance
+	raw, err := os.ReadFile(s.abs(rel))
 	if err != nil && !os.IsNotExist(err) {
 		return false, "", fmt.Errorf("hub %s: %w", rel, err)
 	}
@@ -174,7 +174,7 @@ func (s *Store) writeHub(rel, domain string, entries []hubs.Entry) (bool, string
 // emptied domains don't leave "0 shards" hubs behind (R-18). It reports
 // whether it removed the file.
 func (s *Store) removeStubHub(rel, domain string) (bool, error) {
-	raw, err := os.ReadFile(s.abs(rel)) //nolint:gosec // G304: hub path inside the instance
+	raw, err := os.ReadFile(s.abs(rel))
 	if err != nil {
 		return false, fmt.Errorf("hub %s: %w", rel, err)
 	}
@@ -191,7 +191,7 @@ func (s *Store) removeStubHub(rel, domain string) (bool, error) {
 
 // writeIfChanged writes a generated file unless it already has that content.
 func (s *Store) writeIfChanged(rel string, out []byte) (bool, error) {
-	if old, err := os.ReadFile(s.abs(rel)); err == nil && bytes.Equal(old, out) { //nolint:gosec // G304: hub path inside the instance
+	if old, err := os.ReadFile(s.abs(rel)); err == nil && bytes.Equal(old, out) {
 		return false, nil
 	}
 	return true, s.writeFile(rel, out)

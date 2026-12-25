@@ -202,7 +202,7 @@ var cleanMagic = newDigest("clean files", 2)
 func (c *cleanFiles) encode() []byte {
 	out := make([]byte, 32, 32+32*len(c.contents))
 	copy(out, cleanMagic[:])
-	binary.LittleEndian.PutUint64(out[16:], uint64(c.whole.UnixNano())) //nolint:gosec // G115: read back as int64
+	binary.LittleEndian.PutUint64(out[16:], uint64(c.whole.UnixNano()))
 	paired := make(map[digest]bool, len(c.byStat))
 	for s, d := range c.byStat {
 		out = append(append(out, s[:]...), d[:]...)

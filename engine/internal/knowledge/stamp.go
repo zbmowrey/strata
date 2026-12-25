@@ -2,6 +2,7 @@ package knowledge
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -28,7 +29,8 @@ type StampInput struct {
 // Reasons a source is not stamped.
 const (
 	SkipNotFile      = "not-file"     // url, session, commit…: no file to hash
-	SkipUnresolvable = "unresolvable" // glob, brace list, placeholder, free text
+	SkipUnresolvable = "unresolvable" // placeholder, free text, a glob that matches nothing
+	SkipTooMany      = "too-many"     // a glob or brace list of more than srcref.MaxSetFiles files
 	SkipMissing      = "missing"      // the cited file does not exist
 	SkipDirectory    = "directory"    // a directory has no content hash
 	SkipUnreadable   = "unreadable"   // read or git failure, unknown rev
@@ -233,19 +235,15 @@ func (st *stamper) source(ctx context.Context, m map[string]any) (*stampEdit, st
 	if st.in.MissingOnly && have != "" {
 		return nil, SkipHasHash
 	}
-	ref, ok := srcref.Parse(doc.Scalar(m["ref"]), st.root, st.home)
-	if !ok {
-		return nil, SkipUnresolvable
+	at := dateOnly(doc.Scalar(m["at"]))
+	c, changed, reason := st.read(ctx, doc.Scalar(m["ref"]), have, at)
+	if reason == "" {
+		reason = contentSkip(c)
 	}
-	if ref.Versioned() {
-		return nil, SkipVersioned
-	}
-	c := st.prober.Content(ctx, ref)
-	if reason := contentSkip(c); reason != "" {
+	if reason != "" {
 		return nil, reason
 	}
-	at := dateOnly(doc.Scalar(m["at"]))
-	if st.in.All && st.drifted(ctx, ref, have, at, c) {
+	if st.in.All && changed() {
 		return nil, SkipDrifted
 	}
 	e := &stampEdit{hash: c.Hash}
@@ -256,6 +254,44 @@ func (st *stamper) source(ctx context.Context, m map[string]any) (*stampEdit, st
 		return nil, ""
 	}
 	return e, ""
+}
+
+// read returns the content a source's ref names now, as one hash for a glob
+// or brace list, and a check for whether it already changed since the source
+// was recorded; or the reason the ref cannot be read.
+func (st *stamper) read(ctx context.Context, raw, have, at string) (c srcref.Content, changed func() bool, reason string) {
+	if srcref.IsPattern(raw) {
+		set, err := st.prober.Expand(ctx, raw, st.root, st.home)
+		switch {
+		case errors.Is(err, srcref.ErrTooMany):
+			return c, nil, SkipTooMany
+		case err != nil:
+			return c, nil, SkipUnresolvable
+		}
+		c = st.prober.SetContent(ctx, set)
+		return c, func() bool { return st.setDrifted(ctx, set, have, at, c) }, ""
+	}
+	ref, ok := srcref.Parse(raw, st.root, st.home)
+	switch {
+	case !ok:
+		return c, nil, SkipUnresolvable
+	case ref.Versioned():
+		return c, nil, SkipVersioned
+	}
+	ref = st.prober.Locate(ctx, ref) // the file the garden's drift check reads
+	c = st.prober.Content(ctx, ref)
+	return c, func() bool { return st.drifted(ctx, ref, have, at, c) }, ""
+}
+
+// setDrifted is drifted for a glob or brace list.
+func (st *stamper) setDrifted(ctx context.Context, set srcref.Set, have, at string, c srcref.Content) bool {
+	if have != "" {
+		return !c.Matches(have)
+	}
+	if _, err := time.Parse(time.DateOnly, at); err != nil {
+		return false
+	}
+	return st.prober.SetChanged(ctx, set, at).Via != ""
 }
 
 // contentSkip is why a cited file has no hash to record ("" = it has one).

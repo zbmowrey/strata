@@ -401,16 +401,16 @@ func openPR(ctx context.Context, inst *config.Instance, s *Session, opt FinishOp
 		}
 		res.CompareURL, err = forge.CompareURL(remote, s.Base, s.Branch)
 		res.Message = "forge CLI not found; open the PR from the compare URL"
-		return err //nolint:wrapcheck // CompareURL errors are descriptive
+		return err
 	}
 	if err != nil {
-		return err //nolint:wrapcheck // forge errors are descriptive
+		return err
 	}
 	// A retried finish reuses the PR an earlier attempt already opened.
 	pr, found := existingPR(ctx, f, s.Branch)
 	if !found {
 		if pr, err = f.CreateDraft(ctx, s.Branch, s.Base, title, opt.Body); err != nil {
-			return err //nolint:wrapcheck // forge errors are descriptive
+			return err
 		}
 	}
 	res.PR = &pr
@@ -418,7 +418,7 @@ func openPR(ctx context.Context, inst *config.Instance, s *Session, opt FinishOp
 		return nil
 	}
 	if err := f.MarkReady(ctx, strconv.Itoa(pr.Number)); err != nil {
-		return err //nolint:wrapcheck // forge errors are descriptive
+		return err
 	}
 	res.Ready = true
 	return nil

@@ -50,7 +50,7 @@ func (ix *Index) ShardVectors(ctx context.Context, model string) ([]ShardVector,
 // stands, without refreshing or creating it: no index file means no vectors.
 func StoredShardVectors(ctx context.Context, inst *config.Instance, model string) ([]ShardVector, error) {
 	if _, err := os.Stat(inst.Path(DBFile)); err != nil {
-		return nil, nil //nolint:nilerr // no index yet: nothing stored
+		return nil, nil
 	}
 	ix, _, err := Open(ctx, inst, Options{NoRefresh: true})
 	if err != nil {

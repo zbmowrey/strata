@@ -6,29 +6,45 @@ run:
 linters:
   default: none
   enable:
+    - asasalint
+    - bidichk
     - bodyclose
     - contextcheck
+    - copyloopvar
     - dupl
+    - durationcheck
     - errcheck
+    - errname
     - errorlint
     - exhaustive
+    - fatcontext
     - forcetypeassert
     - funlen
     - gocognit
     - goconst
     - gocritic
     - gocyclo
+    - gomoddirectives
     - gosec
     - govet
+    - iface
     - ineffassign
+    - intrange
+    - makezero
+    - mirror
     - misspell
+    - nakedret
     - nestif
     - nilerr
     - nilnil
     - noctx
+    - nolintlint
     - paralleltest
     - perfsprint
     - prealloc
+    - predeclared
+    - reassign
+    - recvcheck
     - revive
     - sqlclosecheck
     - staticcheck
@@ -36,8 +52,16 @@ linters:
     - thelper
     - unparam
     - unused
+    - usestdlibvars
+    - usetesting
+    - wastedassign
     - wrapcheck
   settings:
+    # A suppression names its linter, says why, and fails once it no longer suppresses anything.
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+      allow-unused: false
     gocyclo:
       min-complexity: 15
     gocognit:

@@ -14,7 +14,7 @@ func flock(f *os.File, wait bool) error {
 	if !wait {
 		how |= syscall.LOCK_NB
 	}
-	if err := syscall.Flock(int(f.Fd()), how); err != nil { //nolint:gosec // G115: fds fit in int
+	if err := syscall.Flock(int(f.Fd()), how); err != nil {
 		if errors.Is(err, syscall.EWOULDBLOCK) {
 			return ErrLocked
 		}
@@ -24,7 +24,7 @@ func flock(f *os.File, wait bool) error {
 }
 
 func funlock(f *os.File) error {
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_UN); err != nil { //nolint:gosec // G115: fds fit in int
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_UN); err != nil {
 		return fmt.Errorf("unlock %s: %w", f.Name(), err)
 	}
 	return nil

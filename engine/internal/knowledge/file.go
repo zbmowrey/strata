@@ -117,7 +117,7 @@ func (s *Store) readInbox(rel string) (*inboxItem, error) {
 	if !strings.HasPrefix(rel, dir) || path.Ext(rel) != ".md" {
 		return nil, fail.New(fail.Usage, "pass the path `strata capture` printed, e.g. "+dir+"20261107-120000-x.md", "%s is not an inbox item", rel)
 	}
-	raw, err := os.ReadFile(s.abs(rel)) //nolint:gosec // G304: an instance-relative inbox path
+	raw, err := os.ReadFile(s.abs(rel))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, fail.New(fail.Partial, "list the inbox with `strata search kind:inbox`", "inbox item %s does not exist", rel)
 	}

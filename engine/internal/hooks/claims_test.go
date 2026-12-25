@@ -22,7 +22,7 @@ func gitFixture(t *testing.T) string {
 	root := fixture(t)
 	testutil.WriteFile(t, root, ".gitignore", ".strata/session/\n.strata/telemetry/\n.strata/cache/\n.strata/index.db*\n.strata/*.lock\n")
 	for _, args := range [][]string{{"init", "-q"}, {"add", "-A"}, {"commit", "-q", "-m", "init"}} {
-		cmd := exec.Command("git", args...) //nolint:gosec,noctx // G204: test git setup
+		cmd := exec.Command("git", args...) //nolint:noctx // the git setup of a test needs no context
 		cmd.Dir = root
 		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com", "GIT_CONFIG_GLOBAL=/dev/null")
 		if out, err := cmd.CombinedOutput(); err != nil {

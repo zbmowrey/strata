@@ -138,7 +138,7 @@ func Slugify(text string, maxLen int) string {
 
 // readFile reads an instance-relative file.
 func (s *Store) readFile(rel string) ([]byte, error) {
-	b, err := os.ReadFile(s.abs(rel)) //nolint:gosec // G304: paths come from the corpus walk inside the root
+	b, err := os.ReadFile(s.abs(rel))
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", rel, err)
 	}

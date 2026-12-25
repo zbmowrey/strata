@@ -8,12 +8,24 @@ Claude Code plugin are versioned together.
 
 ### Added
 
-- **Modules (prototype): read another repository's notes at a pinned commit.** A repository declares
+- **Modules: read another repository's notes at a pinned commit.** A repository declares
   `[[modules]]`, and the other one allows it with `[export] paths`; `strata modules sync` copies only the
   exported notes, `strata search --module <name>` searches them and `strata show <name>:<id>` reads one.
   A note the other repository deletes or makes private is withdrawn from older pins too. Nothing is
   written in the other repository, its scripts are not run, and a search without `--module` is unchanged
   ([docs/spec/15-modules.md](docs/spec/15-modules.md)).
+- **`strata related --suggest` lists pairs of notes that should probably be linked,** best first, with both titles and
+  a score. It mixes shared links and tags with the stored embeddings, the ranking know's R-33 tested: a blind judge
+  accepted 26 of 50 pairs, so an agent decides on each one. It only lists and never writes a link.
+- **Decisions about other repositories reach the reader (know lab L-077, roadmap R-69/R-70).**
+  `strata context` no longer refuses a path outside the instance: it matches it against
+  `applies_to` globs that start with `~/` (for example `~/code/k8s/infra/tube/**`). The pre-edit
+  advisory does the same when Claude edits a file in another repository. In know's lab, a code
+  reviewer given the decision notes for the changed paths raised objections to recorded decisions
+  in 2 of 60 reviews instead of 30, with no planted bug missed.
+- **Lint warning `decision/applies-to`.** A `type: decision` shard without `applies_to` is
+  warned about (non-blocking): `strata context` cannot surface it. `applies_to: []` records that
+  it governs no path.
 
 ### Changed
 
@@ -30,6 +42,12 @@ Claude Code plugin are versioned together.
   meanwhile and every file it was given is still there. Whole scans run one at a time, at low priority and on a
   third of the CPUs; runs queued in one repository wait for the first and reuse its result. No configuration
   change is needed.
+- **The sast gate runs semgrep with two jobs.** Semgrep starts about one job per core by default, and the extra jobs
+  mostly cost CPU. On a 14-core Mac, scans of 273 to 844 files in four repositories took 23 to 119 CPU seconds, and 7 to 15
+  with `--jobs 2`, no slower and with the same findings. Semgrep's own 5-second rule timeout, which skips a rule
+  on a file without a warning, was hit less often, though it still happens on slow files when the machine is
+  overloaded. New instances get the flag from the template. In an existing one, add `"--jobs", "2"` to the `sast`
+  gate's `cmd` in `.strata/gates.toml` by hand.
 - **A remote-only `destructive` script no longer has to invent `writes`:** lint accepts `side_effect: destructive` with an empty `writes` list when `network` hosts are declared (`script/writes` still fires when both are empty). `strata run` still refuses it without `--yes`.
 - **Lexical and embedding results now count equally in search.** The embedding list used to get weight 5 when no
   document matched every query word, so one long page that lists everything, such as a generated hub, could change the
@@ -39,10 +57,60 @@ Claude Code plugin are versioned together.
 
 ### Fixed
 
+- **Search by meaning no longer switches off after a large merge.** When more than 200 documents lacked a vector, a search added
+  none and used words only until someone ran `strata embed index` (3.5 hours on know on 2026-12-25). Now every search adds up
+  to 200, for at most 10 seconds, and the next one continues: 315 changed notes were done after three searches on a busy Mac.
+  The 10 seconds also bound smaller gaps, which could take 23 s or more in one search. While vectors are missing each search
+  says how many, and results stay lexical until three quarters of the documents have one, since fewer rank worse than none.
+  `strata bench retrieval` embeds everything first, whatever the number.
+- **The plugin's `strata_search` tool shows the engine's warnings.** It dropped them whenever the search succeeded, so
+  nobody saw that search by meaning was off.
+- **A Rust script builds inside a git hook on a Mac with a newer SDK than Xcode.** Apple's `/usr/bin/git` hands its hooks
+  the SDK of the Command Line Tools, which the linker of an older selected Xcode cannot read (`linking with cc failed`).
+  The build now drops that choice, so `rustc` uses the selected toolchain's SDK. An `SDKROOT` you set yourself stays.
+- **A source that names a heading with spaces can now drift.** A ref such as `docs/a.md#Some heading` was cut at its
+  first space, read as `<dir> <rev>:<path>` and given up, so the garden, the search marker and `strata sources stamp`
+  skipped it. The heading is now dropped first. A path that itself holds a space is read when a file of that name exists.
+  On a copy of know, 81 more sources (45 notes) become checkable; 16 of them cite a deleted file, and the plan gains 10 flagged
+  notes (124 to 134).
+- **A source that cites files with a glob or a brace list can now drift.** The garden skipped refs such as
+  `infra/*/values.yaml` or `infra/{tube,shelf}/tls.yaml`, so a note that rests on them was never planned for
+  re-verification through them. It now checks the files they name as one set (at most 64), by date or by hash, and the
+  evidence names the files that changed. `strata sources stamp` records one hash for the set. A ref that still cannot be
+  resolved is listed as `unresolved`, as before. On a copy of know, 22 of its 34 such refs (20 notes) become
+  checkable and the plan gains 6 flagged notes (176 to 182). The search marker does not check these refs.
+- **`strata init --no-hooks` is remembered.** A new `config.toml` stores the choice as `[hooks] wire = false`, and
+  `init`, `upgrade`, `doctor --fix` and the gardener no longer add the hooks or the permission allowlist. For an instance
+  set up earlier with `--no-hooks`, add that key by hand: `init --no-hooks` warns but does not edit an existing `config.toml`.
+- **The `kb-first` eval sees files read through the shell.** `cat`, `grep`, `rg` and similar before the first search now fail
+  it, also within one shell line (new pattern `ShellRead`).
+- **Six spec statements now match the code:** the hook fallback path, the plugin's hook check, the `strata_search` input, the
+  status line's garden states, plugin skills in the index, and when the engine starts `claude`.
+- **A commit no longer drops baseline entries for findings that still exist.** `strata check --staged` could
+  replay a cached result, recorded while the gate's tool saw an incomplete environment, and take the findings
+  it lacked as fixed. The commit stage now shrinks only the baselines of built-in gates, and a cached result
+  never shrinks one at any stage. `strata check --all` still removes entries whose findings are gone; add
+  `--no-cache` when the clean result is already cached.
+- **A record code is no longer read as a value in the garden's conflict check.** "Evidence grade: L-096 C" and "Evidence
+  grade: L-104 C" were planned as a contradiction. A prefix with at least 10 different numbers across an instance's claims now
+  counts as a series of records, whose codes are not compared. Other values and negations in the same statements still are.
+  On know the plan falls from 34 conflicts to 5; no configuration key changed.
+- **The garden no longer reports a cited file as gone when only the checkout lacks it.** It now looks for an untracked file in
+  the main work tree, which a garden worktree never has, and for a file that came to the remote's default branch after the
+  checked-out branch left it. The task's evidence names the file it read (`read`), and `strata sources stamp` reads the same
+  one. A file that the branch or the checkout deleted is still reported.
 - **A search or `show` running while a shard is re-indexed no longer loses that shard.** Each request runs
   several SQL statements joined by rowid, and re-indexing a file gives its documents new rowids, so a refresh
   committed between two statements dropped the edited document from the results without a warning. Every
-  request now reads one snapshot of the index (one read transaction).
+  request now reads one snapshot of the index (one read transaction), and so does the related-shards hint of
+  `strata capture`. A test commits a refresh before every read of a request in turn, so CI catches a loss each time.
+- **Two indexes of the same notes now rank ties the same way (know lab L-092).** Notes with equal embedding similarity
+  were ordered by rowid, which records when the index saw each file, so a cold rebuild and a long-lived index could
+  swap notes of identical text. They now order by document id, and so do ties at the 400-name limit of the typo stage.
+  With `fuzzy_ranked` the typo query costs about the same. Without it, and for "did you mean" after an empty search,
+  it now reads every trigram match: about 3 ms more at 10,000 shards and up to 40 ms at 100,000.
+- **`strata bench perf --update-baseline` refuses a corpus of 50,000 files or more.** It used to overwrite the
+  10k baseline with 100k figures, although baselines are compared on the 10k corpus only.
 - **A damaged page in the index's file table is repaired.** Damage there fails the freshness check rather than
   the query, so the existing repair never ran and every later search used the slower full scan with a
   different ranking. Opening the index now rebuilds it, with the usual "index was corrupt" warning.

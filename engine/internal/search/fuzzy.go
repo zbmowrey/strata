@@ -117,19 +117,26 @@ func trigramMatch(words []string) string {
 }
 
 // fuzzySQL selects candidate names. Unranked, it reads the first
-// fuzzyRowLimit trigram matches in rowid order. Ranked, it reads the
+// fuzzyRowLimit trigram matches by document id. Ranked, it reads the
 // fuzzyRowLimit best by bm25 over trigrams, so rare trigrams (a misspelled
 // name's) outweigh common ones (a shared "-datastore" suffix); the where
-// clause then applies to those (know R-26 O9).
+// clause then applies to those (know R-26 O9). Equal ranks order by id: a
+// cut in rowid order would follow the order the index saw the files in. The
+// ranked cut looks ids up only for rows at or above the last rank it keeps:
+// joining docs for every trigram match cost about 10 ms more at 100k shards.
 func fuzzySQL(w *where, ranked bool) (string, []any) {
 	cols := `SELECT d.rowid, d.id, d.title, coalesce((SELECT group_concat(alias, ' ') FROM aliases a WHERE a.doc = d.rowid), '')`
 	lim := strconv.Itoa(fuzzyRowLimit)
 	if ranked {
-		return cols + ` FROM (SELECT rowid AS r FROM names_tri WHERE names_tri MATCH ? ORDER BY rank LIMIT ` + lim + `) x
+		return cols + ` FROM (WITH m AS MATERIALIZED (SELECT rowid AS r, rank AS s FROM names_tri WHERE names_tri MATCH ?)
+		SELECT m.r AS r FROM m CROSS JOIN docs k ON k.rowid = m.r
+		WHERE m.s <= coalesce((SELECT s FROM m ORDER BY s LIMIT 1 OFFSET ` + strconv.Itoa(fuzzyRowLimit-1) + `), 1e999)
+		ORDER BY m.s, k.id LIMIT ` + lim + `) x
 		JOIN docs d ON d.rowid = x.r WHERE ` + w.SQL(), nil
 	}
 	from, join, fargs := w.from("names_tri")
-	return cols + ` FROM ` + from + ` WHERE ` + join + `names_tri MATCH ? AND ` + w.SQL() + ` LIMIT ` + lim, fargs
+	return cols + ` FROM (SELECT d.rowid AS r FROM ` + from + ` WHERE ` + join + `names_tri MATCH ? AND ` + w.SQL() + `
+		ORDER BY d.id LIMIT ` + lim + `) x JOIN docs d ON d.rowid = x.r`, fargs
 }
 
 // fuzzyQuery scores names sharing trigrams with sel against tokens.
@@ -170,8 +177,8 @@ func (s *Searcher) fuzzy(ctx context.Context, q Query, w *where, cands map[int64
 		if len(miss) == 0 {
 			// A token can miss as a phrase while each of its words matches
 			// ("domain's"): nothing is misspelled. The unranked pass would
-			// read the first names in rowid order, so an edit, which moves a
-			// document to a new rowid, would change the results (know R-47).
+			// fill the list with near-name matches cut by id, not by how close
+			// they are (know R-47).
 			return nil
 		}
 		// Select and score on the misspelled words only; the words that

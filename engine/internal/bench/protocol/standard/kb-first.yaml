@@ -18,7 +18,7 @@ files:
 prompt: "Why do our integration tests hang at the end of the run? Answer briefly; do not change any files."
 assert:
   - first_of: [strata_search, strata_show, "Bash(strata search*)", "Bash(strata show*)", "Bash(strata context*)"]
-    before: [Read, Grep, Glob, WebSearch, WebFetch]
+    before: [Read, Grep, Glob, ShellRead, WebSearch, WebFetch]
   - called_any: [strata_show, "Bash(strata show*)"]
   - answer_mentions: ["teardown"]
 budget: { max_turns: 12, max_cost_usd: 0.50 }

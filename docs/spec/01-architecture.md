@@ -164,20 +164,20 @@ Measured on the synthetic corpus from `engine/tools/corpusgen` (10,000 shards av
 | `hook session-start` total | 300 ms |
 | `garden --plan` (deterministic analyses) | 5 s |
 
-**At 100k shards** (`corpusgen --n 100000 --seed 1`, with `search.relax_gate_df = 0.01`), `strata bench perf --corpus DIR` applies a second set of budgets, chosen by corpus size (50,000 files and up). There is no stored baseline at this size, and CI does not run it.
+**At 100k shards** (`corpusgen --n 100000 --seed 1`, with `search.relax_gate_df = 0.01`), `strata bench perf --corpus DIR` applies a second set of budgets, chosen by corpus size (50,000 files and up). There is no stored baseline at this size (`--update-baseline` refuses it), and CI does not run it.
 
-| Operation | Budget (p95) | Measured p95 |
+| Operation | Budget (p95) | Measured p95, two runs |
 |---|---|---|
-| Freshness check, no changes | 220 ms | 201 ms |
-| `search` (incl. freshness) | 280 ms | 253 ms; 177 ms in the quietest window |
-| `show` 10 ids | 280 ms | 241 ms |
-| `show --links 1` | 280 ms | 244 ms |
-| Incremental refresh, 10 changed files | 350 ms | 279 ms |
-| Full rebuild | 40 s | 36.7 s (5 samples) |
-| `hook post-edit` | 25 ms | 24 ms |
-| `hook session-start` | 500 ms | 399 ms |
+| Freshness check, no changes | 220 ms | 91 and 144 ms |
+| `search` (incl. freshness) | 280 ms | 184 and 199 ms |
+| `show` 10 ids | 280 ms | 146 and 151 ms |
+| `show --links 1` | 280 ms | 107 and 125 ms |
+| Incremental refresh, 10 changed files | 350 ms | 202 and 215 ms |
+| Full rebuild | 40 s | 16.7 and 19.4 s (5 samples each) |
+| `hook post-edit` | 25 ms | 15 and 15 ms |
+| `hook session-start` | 500 ms | 202 and 235 ms |
 
-Measured 2026-12-22 on an Apple M4 Max (14 cores, 36 GB, macOS), 40 samples per operation, **while other jobs kept every core busy** (load average 73 to 116), so the figures are upper bounds. "Quietest window" is the lowest p95 of any 40 consecutive samples in a separate 442-sample run of the command. On know's `synth-corpus` (100k shards, seed 1, its 1,000 labelled queries) the same window gives 225 ms for `search` and 43 ms with `--no-refresh`: the freshness walk is most of the time, and lowering it is know R-16 F-1. `version` keeps its 10 ms budget (15 ms measured under that load). `garden --plan` took 62 s (p50) and has no budget at this size.
+Measured 2026-12-24 on an Apple M4 Max (14 cores, 36 GB, macOS), 40 samples per operation, two runs back to back. The machine was in ordinary use, **not idle** (load average 11 to 15), so the figures are still upper bounds, and the budgets stay as they were. Under full load on 2026-12-22 (load average 73 to 116) `search` had p95 253 ms and a rebuild took 36.7 s. On know's `synth-corpus` (100k shards, seed 1, its 1,000 labelled queries) the quietest 40 consecutive searches of that day had p95 225 ms, and 43 ms with `--no-refresh`: the freshness walk is most of the time, and lowering it is know R-16 F-1. `version` keeps its 10 ms budget (6.6 and 21.7 ms measured; p50 5.9 and 6.7 ms). `garden --plan` took 45 and 47 s (p50) and has no budget at this size.
 
 ## 8. Telemetry
 

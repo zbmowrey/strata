@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -135,19 +136,61 @@ func nameMatches(want, got string) bool {
 	return want == got || (strings.HasPrefix(want, "strata_") && strings.HasSuffix(got, "__"+want))
 }
 
-func (tp toolPattern) matches(c Call) bool {
+func (tp toolPattern) matches(c Call) bool { return tp.index(c) >= 0 }
+
+// index returns which of the call's arguments (for Bash, which simple
+// command) the pattern matches first, or -1.
+func (tp toolPattern) index(c Call) int {
+	if tp.name == shellRead {
+		if c.Name != "Bash" {
+			return -1
+		}
+		return slices.IndexFunc(bashCommands(c), shellCmd.reads)
+	}
 	if !nameMatches(tp.name, c.Name) {
-		return false
+		return -1
 	}
 	if tp.arg == nil {
-		return true
+		return 0
 	}
-	for _, a := range callArgs(c) {
-		if tp.arg.MatchString(a) {
-			return true
-		}
+	return slices.IndexFunc(callArgs(c), tp.arg.MatchString)
+}
+
+// shellRead is the pattern for a shell command that reads files as Read, Grep
+// and Glob do. A command fed by a pipe (`strata show x | head`) is no read.
+const shellRead = "ShellRead"
+
+// shellReaders matches a program that reads files, with its path if it has one.
+const shellReaders = `(?:[^\s()]*/)?(?:cat|bat|head|tail|less|more|nl|sed|awk|grep|egrep|fgrep|rg|ag|find|fd|tree|git\s+(?:-C\s+\S+\s+|-\S+\s+)*grep)(?:\s|$)`
+
+var (
+	reShellReader = regexp.MustCompile(`^` + shellReaders)
+	reSubstReader = regexp.MustCompile(`\$\(\s*` + shellReaders)
+	// reQuoted is what reSubstReader must not look at: splitCommands takes the
+	// substitutions out of double quotes, and the rest is plain text.
+	reQuoted = regexp.MustCompile(`(?s)\\.|'[^']*'|"(?:\\.|[^"\\])*"`)
+	// reShellLead is what may stand before the program: a group or loop
+	// keyword, an assignment, or a wrapper.
+	reShellLead = regexp.MustCompile(`^(?:[({\s]+|(?:!|do|then|else|if|elif|while|until|time|command|sudo|env)\s+|timeout\s+(?:-\S+\s+)*\S+\s+|[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|\S*)\s+)+`)
+	reXargs     = regexp.MustCompile(`^xargs\s+(?:-\S+\s+(?:\d+\s+|\{\}\s+)?)*`)
+)
+
+// shellCmd is one simple command of a shell line; piped means its input is
+// the output of the command before it.
+type shellCmd struct {
+	text  string
+	piped bool
+}
+
+func (c shellCmd) reads() bool {
+	if strings.Contains(c.text, "<<") {
+		return false // a heredoc is input written in the line itself
 	}
-	return false
+	text := reShellLead.ReplaceAllString(c.text, "")
+	if arg := reXargs.ReplaceAllString(text, ""); arg != text {
+		return reShellReader.MatchString(arg)
+	}
+	return !c.piped && reShellReader.MatchString(text) || reSubstReader.MatchString(reQuoted.ReplaceAllString(c.text, ""))
 }
 
 // reShellToken matches one piece of a shell line: an escaped character, a
@@ -159,26 +202,48 @@ var reShellToken = regexp.MustCompile(`(?s)\\.|'[^']*'?|"(?:\\.|\$\((?:[^()]|\([
 // splitCommands splits a shell line into its simple commands at `&&`, `||`,
 // `;`, `|` and newlines, as the shell does: an operator that is quoted,
 // escaped, in a comment or in a heredoc body does not split. The commands of a
-// substitution in double quotes follow the command that holds it.
-func splitCommands(line string) []string {
-	var out, inner []string
+// substitution in double quotes come before the command that holds it, as
+// they run.
+func splitCommands(line string) []shellCmd {
+	var out []shellCmd
 	var b strings.Builder
+	piped := false
 	line = dropHeredocs(line)
 	for _, tok := range reShellToken.FindAllString(line, -1) {
 		switch {
+		case tok == "\n" && piped && strings.TrimSpace(b.String()) == "":
+			// the pipe goes on in the next line
 		case tok == "&&" || tok == "||" || tok == ";" || tok == "|" || tok == "\n":
-			out = append(out, b.String())
+			out = append(out, shellCmd{b.String(), piped})
 			b.Reset()
+			piped = tok == "|"
 		case tok[0] != '#':
 			b.WriteString(tok)
-			if _, sub, ok := strings.Cut(tok, "$("); ok && tok[0] == '"' {
+			if _, sub, ok := strings.Cut(strings.ReplaceAll(tok, `\$(`, ""), "$("); ok && tok[0] == '"' {
 				if end := strings.LastIndexByte(sub, ')'); end >= 0 {
-					inner = append(inner, splitCommands(sub[:end])...)
+					out = append(out, splitCommands(sub[:end])...)
 				}
 			}
 		}
 	}
-	return append(append(out, b.String()), inner...)
+	return append(out, shellCmd{b.String(), piped})
+}
+
+// bashCommands returns the non-empty simple commands of a Bash call, a path to
+// the strata binary normalized to `strata`.
+func bashCommands(c Call) []shellCmd {
+	line, _ := c.Input["command"].(string)
+	var out []shellCmd
+	for _, cmd := range splitCommands(line) {
+		cmd.text = strings.TrimSpace(cmd.text)
+		if f := strings.Fields(cmd.text); len(f) > 0 && filepath.Base(f[0]) == "strata" {
+			cmd.text = "strata" + strings.TrimPrefix(cmd.text, f[0])
+		}
+		if cmd.text != "" {
+			out = append(out, cmd)
+		}
+	}
+	return out
 }
 
 var reHeredoc = regexp.MustCompile(`<<-?[ \t]*['"]?([A-Za-z_]\w*)['"]?[^\n]*\n`)
@@ -206,15 +271,10 @@ func callArgs(c Call) []string {
 	str := func(k string) string { s, _ := c.Input[k].(string); return s }
 	switch c.Name {
 	case "Bash":
-		var out []string
-		for _, seg := range splitCommands(str("command")) {
-			seg = strings.TrimSpace(seg)
-			if f := strings.Fields(seg); len(f) > 0 && filepath.Base(f[0]) == "strata" {
-				seg = "strata" + strings.TrimPrefix(seg, f[0])
-			}
-			if seg != "" {
-				out = append(out, seg)
-			}
+		cmds := bashCommands(c)
+		out := make([]string, 0, len(cmds))
+		for _, cmd := range cmds {
+			out = append(out, cmd.text)
 		}
 		return out
 	case "Read", "Write", "Edit", "MultiEdit":
@@ -251,6 +311,22 @@ func (t *Trace) count(patterns []string) (n, first int) {
 		}
 	}
 	return n, first
+}
+
+// cameBefore reports whether call i matches one of a in an earlier simple
+// command than any of b: one shell line can both read a file and search.
+func (t *Trace) cameBefore(i int, a, b []string) bool {
+	first := func(patterns []string) int {
+		at := -1
+		for _, p := range patterns {
+			if n := parsePattern(p).index(t.Calls[i]); n >= 0 && (at < 0 || n < at) {
+				at = n
+			}
+		}
+		return at
+	}
+	x, y := first(a), first(b)
+	return x >= 0 && (y < 0 || x < y)
 }
 
 // countAnywhere counts the calls that match a pattern that must not occur. For

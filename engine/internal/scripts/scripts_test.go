@@ -230,7 +230,7 @@ func TestRunPolicies(t *testing.T) {
 	}
 }
 
-func TestEnvAndArgs(t *testing.T) { //nolint:paralleltest // t.Setenv forbids t.Parallel
+func TestEnvAndArgs(t *testing.T) {
 	inst := gitInstance(t, map[string]string{
 		"envy":      "side_effect: read-only\nenv: [MY_DECLARED]\n---\necho \"d=$MY_DECLARED s=$MY_SECRET\"\n",
 		"echo-args": "side_effect: read-only\n---\nprintf '%s|' \"$@\"\n",
@@ -516,6 +516,53 @@ func TestRustScaffoldBuildsAndRuns(t *testing.T) {
 	}
 	if res, err := Build(ctx, inst, s, false); err != nil || res.Built {
 		t.Fatalf("second build should be a cache hit: %+v %v", res, err)
+	}
+}
+
+// The build drops the SDK that Apple's git chose for its hook and keeps one
+// that the user set. A stand-in cargo writes the SDKROOT it got as the binary,
+// so this needs neither a Mac nor two Xcodes.
+func TestRustBuildSDK(t *testing.T) {
+	bin := t.TempDir()
+	fake := "#!/bin/sh\nmkdir -p \"$CARGO_TARGET_DIR/release\"\nprintf %s \"${SDKROOT-unset}\" >\"$CARGO_TARGET_DIR/release/emit-json\"\n"
+	testutil.WriteFile(t, bin, "cargo", fake)
+	if err := os.Chmod(filepath.Join(bin, "cargo"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	inst := gitInstance(t, nil)
+	ctx := t.Context()
+	if _, err := Scaffold(ctx, inst, NewOptions{Domain: "d", Name: "emit-json", Runtime: "rust"}); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Find(inst, "emit-json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const older = "/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk"
+	for _, c := range []struct{ name, sdk, cpath, lib, want string }{
+		{"git chose it", shimSDK, "/usr/local/include", "/usr/local/lib", "unset"},
+		{"git chose it, user has search paths", shimSDK, "/opt/x:/usr/local/include", "/opt/y:/usr/local/lib", "unset"},
+		{"user set the same path", shimSDK, "", "", shimSDK},
+		{"user set it with search paths", shimSDK, "/opt/x", "/opt/y", shimSDK},
+		{"user set another SDK", older, "/usr/local/include", "/usr/local/lib", older},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("SDKROOT", c.sdk)
+			t.Setenv("CPATH", c.cpath)
+			t.Setenv("LIBRARY_PATH", c.lib)
+			res, err := Build(ctx, inst, s, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := os.ReadFile(res.Binary)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != c.want {
+				t.Errorf("cargo got SDKROOT %q, want %q", got, c.want)
+			}
+		})
 	}
 }
 

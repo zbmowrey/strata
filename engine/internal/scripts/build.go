@@ -207,7 +207,7 @@ func cargoBuild(ctx context.Context, inst *config.Instance, s *Script, out strin
 	target := filepath.Join(inst.Root, filepath.FromSlash(CargoTargetDir))
 	cmd := exec.CommandContext(ctx, "cargo", "build", "--release", "--quiet", "--manifest-path", manifest, "--bin", s.ID) //nolint:gosec // G204: fixed argv; manifest is the script's own Cargo.toml
 	cmd.Dir = s.AbsDir(inst.Root)
-	cmd.Env = append(os.Environ(), "CARGO_TARGET_DIR="+target)
+	cmd.Env = append(withoutShimSDK(os.Environ()), "CARGO_TARGET_DIR="+target)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := os.MkdirAll(filepath.Dir(out), 0o750); err != nil {
@@ -219,6 +219,32 @@ func cargoBuild(ctx context.Context, inst *config.Instance, s *Script, out strin
 	return copyBinary(filepath.Join(target, "release", s.ID), out)
 }
 
+// shimSDK is the SDK that Apple's /usr/bin tools choose by default.
+const shimSDK = "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk"
+
+// withoutShimSDK returns env without an SDKROOT that one of Apple's /usr/bin
+// tools chose. With SDKROOT unset, /usr/bin/git hands its hooks the SDK of the
+// Command Line Tools even when Xcode is selected, and Xcode's linker cannot
+// read a newer SDK. Without the variable rustc asks xcrun for the SDK of the
+// selected toolchain. The tools add their /usr/local entries to CPATH and
+// LIBRARY_PATH only when they chose the SDK, so one the user set stays, even
+// if it is the same path.
+func withoutShimSDK(env []string) []string {
+	if !slices.Contains(env, "SDKROOT="+shimSDK) ||
+		!endsPathList(env, "CPATH", "/usr/local/include") || !endsPathList(env, "LIBRARY_PATH", "/usr/local/lib") {
+		return env
+	}
+	return slices.DeleteFunc(slices.Clone(env), func(kv string) bool { return strings.HasPrefix(kv, "SDKROOT=") })
+}
+
+// endsPathList reports whether the colon-separated variable name ends in dir.
+func endsPathList(env []string, name, dir string) bool {
+	return slices.ContainsFunc(env, func(kv string) bool {
+		k, v, _ := strings.Cut(kv, "=")
+		return k == name && (v == dir || strings.HasSuffix(v, ":"+dir))
+	})
+}
+
 // copyBinary copies the built binary into the cache atomically (cargo
 // reuses its output path, so the cache never aliases it).
 func copyBinary(src, dst string) error {
@@ -226,7 +252,7 @@ func copyBinary(src, dst string) error {
 	if err != nil {
 		return fmt.Errorf("read built binary: %w", err)
 	}
-	if err := fsutil.WriteAtomic(dst, b, 0o755); err != nil { //nolint:gosec // G306: an executable
+	if err := fsutil.WriteAtomic(dst, b, 0o755); err != nil {
 		return fmt.Errorf("cache binary: %w", err)
 	}
 	return nil

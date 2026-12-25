@@ -1,6 +1,6 @@
 # 15 — Modules: another repository's notes, read-only (2026-12-24)
 
-**Status: prototype, off unless declared; waiting for the owner.** The measurements and the designs
+**Status: opt-in, off unless declared** (owner, 2026-12-25). The measurements and the designs
 compared are in the `know` repository, `projects/strata-cross-repo/modules/design.md` (ERG-2203).
 
 A **module** is a set of notes that another Strata repository (the *provider*) chooses to export,

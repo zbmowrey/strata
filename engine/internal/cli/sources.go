@@ -30,9 +30,10 @@ file as it is now, and set the source's ` + "`at`" + ` to today (docs/spec/02-kn
 after you checked the shard against those files: from then on the garden plans reverify-drift
 and search marks the shard (drifted) as soon as a file's content differs, the same day included.
 
-Only the sources' hash and at change; updated and verified_at are yours to bump. Sources that
-do not name one existing file are skipped and counted: other kinds (not-file), globs, brace
-lists and free text (unresolvable), missing files, directories, unreadable files or revs,
+Only the sources' hash and at change; updated and verified_at are yours to bump. A glob or brace
+list gets one hash over all the files it names. Sources that do not name existing files are
+skipped and counted: other kinds (not-file), placeholders, free text and globs that match nothing
+(unresolvable), sets of over 64 files (too-many), missing files, directories, unreadable files or revs,
 and files in a published package version (versioned: <name>@<semver>:<path> never changes).
 
 --source <ref> stamps only the source with that ref (the text in the shard's frontmatter;

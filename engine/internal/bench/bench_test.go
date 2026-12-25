@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/zbmowrey/strata/engine/internal/config"
+	"github.com/zbmowrey/strata/engine/internal/fail"
 )
 
 var small = CorpusSpec{Shards: 60, Scripts: 4, Playbooks: 2, Links: 30, Seed: 7}
@@ -92,6 +93,17 @@ func TestLargeCorpusBudgets(t *testing.T) {
 		if budgetsFor(LargeCorpus)[name] <= 0 {
 			t.Errorf("no 100k budget for %s", name)
 		}
+	}
+}
+
+// Baselines belong to the 10k corpus: a large one must not replace them.
+func TestLargeCorpusIsNotRecorded(t *testing.T) {
+	t.Parallel()
+	if err := recordable(LargeCorpus - 1); err != nil {
+		t.Errorf("a small corpus is refused: %v", err)
+	}
+	if err := recordable(LargeCorpus); fail.CodeOf(err) != fail.Usage {
+		t.Errorf("a large corpus: %v", err)
 	}
 }
 

@@ -123,4 +123,4 @@ Strata is organized like an organism. Each arm has one job, one owner directory,
 | [11-security.md](11-security.md) | Trust model, sensitive tier, prompt-injection posture, side-effect enforcement, supply chain |
 | [12-build-plan.md](12-build-plan.md) | Phased build with acceptance criteria |
 | [13-decisions.md](13-decisions.md) | Decision log (ADR-style) |
-| [15-modules.md](15-modules.md) | Modules: another repository's exported notes, pinned and read-only (prototype) |
+| [15-modules.md](15-modules.md) | Modules: another repository's exported notes, pinned and read-only (opt-in) |

@@ -182,7 +182,7 @@ func TestPreEditBlockMessagesGolden(t *testing.T) {
 	testutil.Golden(t, filepath.Join("testdata", "golden", "pre-edit-blocks.txt"), []byte(got.String()))
 }
 
-func TestPreEditPrivateDuringGarden(t *testing.T) { //nolint:paralleltest // sets an environment variable
+func TestPreEditPrivateDuringGarden(t *testing.T) {
 	root := fixture(t)
 	t.Setenv(GardenEnv, "1")
 	stdin := `{"session_id":"g","cwd":"` + root + `","tool_input":{"file_path":"` + filepath.Join(root, "knowledge", "_private", "x.md") + `","content":"x"}}`
@@ -202,6 +202,42 @@ func TestPreEditAdvisoryOnce(t *testing.T) {
 	}
 	if r := run(t, "pre-edit", stdin, Env{}); r.out != "" {
 		t.Fatalf("advisory repeated: %q", r.out)
+	}
+}
+
+func TestPreEditAdvisoryOutsideInstance(t *testing.T) {
+	root := fixture(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	testutil.WriteFile(t, root, "knowledge/infra/other/other-repo-choice.md", `---
+id: other-repo-choice
+title: The other repo keeps one replica
+summary: A decision recorded here about code in another repository.
+type: decision
+tags: [infra]
+status: active
+trust: verified
+created: 2026-06-01
+updated: 2026-10-01
+sources:
+  - { kind: file, ref: "README.md", at: 2026-06-01 }
+applies_to: ["~/code/other/deploy/**"]
+verified_at: 2026-10-01
+---
+One replica, on purpose.
+`)
+	outside := filepath.Join(home, "code", "other", "deploy", "app.yaml")
+	stdin := `{"session_id":"o","cwd":"` + root + `","tool_input":{"file_path":"` + outside + `","content":"x"}}`
+	r := run(t, "pre-edit", stdin, Env{})
+	if r.code != 0 || !strings.Contains(r.out, "other-repo-choice") {
+		t.Fatalf("first edit: code %d out %q err %q", r.code, r.out, r.err)
+	}
+	if r := run(t, "pre-edit", stdin, Env{}); r.out != "" {
+		t.Fatalf("advisory repeated: %q", r.out)
+	}
+	miss := `{"session_id":"o2","cwd":"` + root + `","tool_input":{"file_path":"` + filepath.Join(home, "code", "else", "x.go") + `","content":"x"}}`
+	if r := run(t, "pre-edit", miss, Env{}); r.code != 0 || r.out != "" {
+		t.Fatalf("unrelated outside file: code %d out %q", r.code, r.out)
 	}
 }
 

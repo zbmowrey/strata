@@ -13,7 +13,7 @@ How Strata reaches Claude: the `CLAUDE.md` protocol (soft, explains *why*), hook
 | Plugin `strata` | UX + procedures: slash commands, subagents, skills, status line, pane, model tools | engine repo `plugin/`, installed per user | Generic across repos; versioned with the engine |
 | Engine `strata` | All logic | binary on PATH | One implementation; hooks and plugin are thin callers (D-016) |
 
-The plugin does **not** register enforcement hooks if the repo already has them (it checks `.claude/settings.json` for `strata hook` commands) — no double execution.
+The plugin never registers enforcement hooks and does not read `.claude/settings.json`: enforcement comes only from the hooks in the repo, so nothing runs twice, and a repo without them (§3, `--no-hooks`) has no enforcement at edit and stop.
 
 ## 2. The `CLAUDE.md` managed block
 
@@ -59,7 +59,9 @@ Strata here: searchable knowledge (`knowledge/`), scripts (`scripts/`), project 
 
 ## 3. Hook wiring (written by `strata init` into `.claude/settings.json`)
 
-`strata init` merges these into the repo's `.claude/settings.json`, preserving all other keys; entries it owns are identified by a command starting with `strata hook`. Commands reference the binary on PATH (with a `$CLAUDE_PROJECT_DIR`-relative fallback check performed by the hook itself).
+`strata init` merges these into the repo's `.claude/settings.json`, preserving all other keys; entries it owns are identified by a command starting with `strata hook`. Commands call `strata` from PATH; there is no fallback, so without the binary on PATH the hooks do not run.
+
+`strata init --no-hooks` writes neither these hooks nor the allowlist (§7) and stores the choice in the new `.strata/config.toml` as `[hooks] wire = false`. `strata init`, `strata upgrade`, `strata doctor --fix` and the gardener honour it; only an explicit `strata perms sync` still writes the allowlist. An existing `config.toml` is user-owned: `init --no-hooks` then applies to that run only and warns which key to set. To opt back in, set `wire = true` and run `strata upgrade`. Hooks already in `settings.json` are not removed.
 
 | Event | Matcher | Command | Blocking? | Timeout |
 |---|---|---|---|---|
@@ -136,7 +138,7 @@ The plugin is a Claude Code mod (function-hooks module in TypeScript) plus markd
 
 ### 5.3 Status line
 
-`$.ui.status(...)`, updated at `session.start`, after each `strata` invocation the plugin observes, and after hook-relevant tool calls: `⛬ 1,204 · inbox 3 · ? 1 · gates ✓` (gates ✗N when the last edit/stop gate run had blocking findings; `garden PR #41` when one is open; `garden ▸ 12m 4/9` while a run holds a live lease; `garden due` when debt is due and nothing is running; `garden stuck` for a run past `max_attempts`).
+`$.ui.status(...)`, updated at `session.start`, after each `strata` invocation the plugin observes, and after hook-relevant tool calls: `⛬ 1,204 · inbox 3 · ? 1 · gates ✓` (gates ✗N when the last edit/stop gate run had blocking findings; `garden running since HH:MM` while a run holds a live lease; `garden lost (strata garden resume)` when a run lost its lease; `garden due` when debt is due and there is no run). Open garden PRs, task counts and runs past `max_attempts` are not shown.
 
 ### 5.4 Pane
 
@@ -148,7 +150,7 @@ Register `strata_search` and `strata_show` via `$.tool.register` as typed tools 
 
 | Tool | Input | Engine call | Result |
 |---|---|---|---|
-| `strata_search` | `query` (required), `filters: string[]`, `limit` (1–50, default 10), `also: string[]` (at most 4) | `strata search '<query> <filters…>' --limit N [--also <wording>]… --format json` | one line per hit: `id [kind/type]<markers> — summary`, then `(n of total; strata_show <ids> to read)` when there are more |
+| `strata_search` | `query` (required), `filters: string[]`, `limit` (1–50, default 10), `also: string[]` (at most 4), `scope` (a scope name, a comma list, or `all`) | `strata search '<query> <filters…>' --limit N [--also <wording>]… [--scope <scope>] --format json` | one line per hit: `id [kind/type]<markers> — summary`, then `(n of total; strata_show <ids> to read)` when there are more, then one `⚠ strata: <text>` line per warning the engine printed |
 | `strata_show` | `ids: string[]` (required; an id may be `id#section`), `links` (0–2), `mode` (`full`\|`brief`\|`meta`\|`body`), `budget` (tokens) | `strata show <ids…> [--links N] [--budget N] [--brief\|--meta\|--body]` | the engine's markdown |
 
 - `also` is the CLI's repeated `--also` ([09](09-cli.md)): other wordings of the same question, merged round-robin after the query. The tool description tells the model when to use it: when the question's words probably differ from the notes', pass 2–3 rewrites in the notes' likely vocabulary (measured on paraphrased questions: nDCG 0.20 → 0.54), and one focused question needs `limit` 5. Blank wordings are dropped and the list is cut to four before the call (the engine refuses both).
@@ -167,11 +169,11 @@ Register `strata_search` and `strata_show` via `$.tool.register` as typed tools 
 
 ### 5.7 Skills (`plugin/skills/*/SKILL.md`)
 
-`strata-capture` (what to capture, then the write-time recipe: file each capture with `strata file`, fill the type's template, link the new shard, handle likely duplicates, defer or drop; shard anatomy; good and bad examples) · `strata-scriptsmith` (the script creation protocol) · `strata-garden` (the gardener's operating manual: the maintenance pass, task handling per type, lapse reporting, autonomy matrix, commit/PR conventions, scheduling `/garden`) · `strata-project` (project lifecycle, chronicle and handoff discipline; at close the session distills durable lessons itself) · `strata-search` (retrieval ladder, query language, batching). Skills are themselves indexed as playbooks.
+`strata-capture` (what to capture, then the write-time recipe: file each capture with `strata file`, fill the type's template, link the new shard, handle likely duplicates, defer or drop; shard anatomy; good and bad examples) · `strata-scriptsmith` (the script creation protocol) · `strata-garden` (the gardener's operating manual: the maintenance pass, task handling per type, lapse reporting, autonomy matrix, commit/PR conventions, scheduling `/garden`) · `strata-project` (project lifecycle, chronicle and handoff discipline; at close the session distills durable lessons itself) · `strata-search` (retrieval ladder, query language, batching). Plugin skills are not indexed: only the repo's own skills, in the folders of `[paths] skills` (default `.claude/skills`), are indexed as playbooks.
 
 ### 5.8 Implementation notes (v0.1)
 
-- Status line comes from `strata status --session <id> --format json` (session id from `$.session.id()`); while a `/garden` run is active it shows `garden running since HH:MM` instead of an open-PR number. Refreshed at session start, after main-loop Edit/Write, after Bash calls running `strata`, and when a garden run ends.
+- Status line comes from `strata status --session <id> --format json` (session id from `$.session.id()`); the garden states are those of §5.3. Refreshed at session start, after main-loop Edit/Write, after Bash calls running `strata`, and when a garden run ends.
 - `/garden` runs `strata garden start`, then `$.agent.spawn({ subagentType: 'strata:gardener', cwd: <worktree>, prompt })`; a `turn.complete` hook for that agent writes its final answer (the digest) to `<worktree>/.strata/garden/digest.md` and runs `strata garden finish --body-file …`. If the spawn is refused, the command prints instructions for the main agent. `/garden finish` and `/garden abort` are manual fallbacks.
 - `/capture` files into the single active project (else `_adhoc`); `/file` is a thin caller of `strata file` (D-016) and validates only that one outcome flag is given; `strata_show` returns the engine's markdown; `/promote` spawns `strata:gardener` in evaluate-only mode; the pane's Bench section shows a hint until bench data exists.
 - Agent frontmatter `tools` takes tool names only, so per-command Bash limits (scout, verifier) are stated in the agent prompt.
@@ -183,7 +185,7 @@ TypeScript strict profile ([06](06-gates.md) §4.3); `claude plugin validate plu
 
 ## 7. Permissions (`strata perms sync`)
 
-Generates a managed set of `permissions.allow` entries in `.claude/settings.json` (identified by a marker list in `.strata/perms.lock` so only Strata-owned entries are rewritten):
+Not generated when `[hooks] wire = false` (§3), except by this command. Generates a managed set of `permissions.allow` entries in `.claude/settings.json` (identified by a marker list in `.strata/perms.lock` so only Strata-owned entries are rewritten):
 
 - Always: `Bash(strata search:*)`, `Bash(strata show:*)`, `Bash(strata context:*)`, `Bash(strata related:*)`, `Bash(strata map:*)`, `Bash(strata capture:*)`, `Bash(strata check:*)`, `Bash(strata lint:*)`, `Bash(strata resume:*)`, `Bash(strata project:*)`, `Bash(strata questions list:*)`, `Bash(strata file:*)`, `Bash(strata new shard:*)`.
 - `strata file` (every outcome: `--into`, `--new`, `--defer`, `--drop`) and `strata new shard` (all its flags) are the write-time filing step that stop and commit require ([14](14-write-time-knowledge.md) §3); they write only under `knowledge/` and are always allowed (owner decision, 2026-11-28; 14 §10 note 23). Other `strata new` kinds (`script`, `playbook`) are not.

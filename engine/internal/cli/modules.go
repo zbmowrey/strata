@@ -89,7 +89,7 @@ func (a *app) syncModule(ctx context.Context, inst *config.Instance, name string
 	}
 	res, err := modules.Sync(ctx, inst, m, update)
 	if err != nil {
-		return err //nolint:wrapcheck // the caller wraps the joined errors
+		return err
 	}
 	state := "pinned"
 	if res.Moved {
@@ -224,7 +224,7 @@ func (a *app) searchStore(ctx context.Context, inst *config.Instance, name strin
 		return "", nil, fmt.Errorf("module %s: %w", name, err)
 	}
 	defer func() { _ = ix.Close() }()
-	p, err := a.openPipeline(ctx, ix)
+	p, err := a.openPipeline(ctx, ix, denseInline)
 	if err != nil {
 		return "", nil, fmt.Errorf("module %s: %w", name, err)
 	}

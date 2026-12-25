@@ -79,7 +79,7 @@ func (r *run) managed() error {
 	if err := r.gitignore(); err != nil {
 		return err
 	}
-	if !r.opt.NoHooks {
+	if !r.opt.NoHooks && r.inst.Config.Hooks.Wire {
 		if err := r.settings(); err != nil {
 			return err
 		}
@@ -207,7 +207,7 @@ func (r *run) gitHook() error {
 	if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
 		return fmt.Errorf("git hook: %w", err)
 	}
-	return fsutil.WriteAtomic(p, []byte(PreCommitHook), 0o755) //nolint:gosec // G302: git hooks must be executable
+	return fsutil.WriteAtomic(p, []byte(PreCommitHook), 0o755)
 }
 
 // gateFiles writes gates.toml and tools.toml for the selected profiles

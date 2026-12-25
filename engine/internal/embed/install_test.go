@@ -148,7 +148,7 @@ func TestRemove(t *testing.T) {
 	}
 }
 
-func TestDefaultDirAndPins(t *testing.T) { //nolint:paralleltest // sets environment variables
+func TestDefaultDirAndPins(t *testing.T) {
 	t.Setenv(DirEnv, "")
 	cache := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", cache)
