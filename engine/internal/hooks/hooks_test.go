@@ -205,7 +205,7 @@ func TestPreEditAdvisoryOnce(t *testing.T) {
 	}
 }
 
-func TestPreEditAdvisoryOutsideInstance(t *testing.T) { //nolint:paralleltest // sets HOME for ~/ expansion
+func TestPreEditAdvisoryOutsideInstance(t *testing.T) {
 	root := fixture(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
