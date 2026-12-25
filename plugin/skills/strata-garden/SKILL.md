@@ -40,7 +40,7 @@ lapse); the digest groups by it.
 | `merge-duplicates`          | `evidence.signal` `lexical` / `lexical+dense`: keep the better-sourced shard; fold the other's evidence into it; `strata supersede <loser> <keeper>` (delete only an exact duplicate). `signal: dense` is only a **possible** duplicate (similar embeddings, `evidence.cosine`): read both shards first; same claim → merge as above; different claims → add the other id to one shard's `distinct_from` and say so in the digest. Never merge a dense-only pair unread. Either side `user-stated` → question. |
 | `split-oversize`            | Split into focused shards linked both ways; the original id keeps the core claim.                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `fix-orphan`                | Lapse. Link it from the shard it refines or a sibling in its topic (`## See also`), or name it in the `shards:` of the playbook/script that uses it, or merge it into one. Hubs do not count.                                                                                                                                                                                                                                                                                                                  |
-| `reverify-drift`            | Changed source: for each `evidence.sources` entry open the file (`via: missing` → find where it moved, or drop the claim) and re-check only the claims it backs. Still true → bump `verified_at`. Wrong → correct it and its source (`observed`/`inferred`) or question (`user-stated`). Then re-stamp (below).                                                                                                                                                                                                |
+| `reverify-drift`            | Changed source: check **every** claim in the shard, not only the ones that file backs, with two readers blind to each other (§Re-verifying a drifted shard). Both find every claim true → stamp. Any claim wrong → correct it and its source (`observed`/`inferred`) or question (`user-stated`), no stamp in this run. `via: missing` alone is not a wrong claim: cite where the content is now.                                                                                                              |
 | `reverify-stale`            | `verify_script` in evidence → `strata run <script>`; pass → bump `verified_at`; fail → correct (`observed`/`inferred`) or question (`user-stated`). No script → re-check sources/code.                                                                                                                                                                                                                                                                                                                         |
 | `instance-check`            | Read `evidence.note` and `output_tail`; find the root cause in the instance (content, labels, config); fix it within the autonomy matrix and re-run the check's command to confirm; if it needs a human decision, raise a question with the output attached.                                                                                                                                                                                                                                                   |
 | `archive-cold`              | `strata archive <id>` (never delete).                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
@@ -60,10 +60,36 @@ lapse); the digest groups by it.
 | `deprecated-script-removal` | Delete the script dir; repoint references to `replaced_by`; `strata scripts catalog`.                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `bench-grow`                | Add the query with its relevant ids to `.strata/bench/retrieval.yaml`.                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
-Re-stamp after `reverify-drift`: once the shard is right, `strata sources stamp <id>` records each
-cited file's content hash and sets that source's `at` to today. `via: hash` means the content
-changed since the last stamp, the same day included, so read the file, not its date. Never stamp a
-shard you did not re-read, and never use `--all` to clear tasks (it skips drifted sources anyway).
+### Re-verifying a drifted shard
+
+A stamp says that the whole shard was checked, so a changed source is the reason to check it, not
+the limit of the check: other claims age too, and a reader who is shown the change judges the
+change. This section wins where a task's `suggested_action` says less.
+
+1. **First reader:** a subagent that gets the shard's path and this instruction only, never the
+   diff, the task's evidence, a verdict or word of another reader: "List every factual claim line
+   by line, title, summary and link lines included. Compare each with the file that states it now,
+   which is often not the cited one, and search for places that disagree. Report each claim as
+   holds, wrong (file:line) or unsure, and apart from that each cited file that is gone, with
+   where its content is now. Edit nothing."
+2. **Second reader:** if the first found every claim to hold, another subagent with the same
+   instruction. Do not say that the shard passed once, and do not edit it in between.
+3. **Decide:**
+   - **Both found every claim to hold:** `strata sources stamp <id>`, bump `verified_at`, task done.
+   - **A claim is wrong:** open the evidence, then correct it, or ask if `user-stated` (task
+     escalated). No stamp, however sure you are: skip the task with a note, and two new readers
+     check the corrected shard in the next run.
+   - **A claim is unsure, or a reading is missing:** no stamp; skip with the reason.
+   - **Only a cited file is gone:** the claims are judged as above. If both readers found them to
+     hold, cite the new place and stamp. If no new place is found, skip and say so. A claim that is
+     no longer true because the file went is a wrong claim.
+
+If you cannot start subagents, stamp nothing: correct what you find wrong and skip the task with
+"needs two readers". Short of budget, read fewer shards twice, never more shards once.
+
+`strata sources stamp <id>` records each cited file's content hash and sets that source's `at` to
+today. `via: hash` means the content changed since the last stamp, the same day included, so read
+the file, not its date. Never use `--all` to clear tasks (it skips drifted sources anyway).
 
 ## Autonomy
 
