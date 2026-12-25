@@ -219,13 +219,17 @@ func TestSplitCommands(t *testing.T) {
 		"# don't; stop\nls # it's": {"", "ls "},
 		"echo a#b; ls":             {"echo a#b", " ls"},
 		"echo 'open; ls":           {"echo 'open; ls"},
-		`out="$(cd "$DIR" && strata run foo)"; ls`:                                     {`out="$(cd "$DIR" && strata run foo)"`, " ls", `cd "$DIR" `, " strata run foo"},
+		`out="$(cd "$DIR" && strata run foo)"; ls`:                                     {`cd "$DIR" `, " strata run foo", `out="$(cd "$DIR" && strata run foo)"`, " ls"},
 		"cat > a.md <<'EOF'\nFiles we don't own; skipped\nEOF\nstrata run count":       {"cat > a.md <<'EOF'", "strata run count"},
-		"strata capture \"$(cat <<'EOF'\nsays \"a; b\", don't\nEOF\n)\" --type gotcha": {"strata capture \"$(cat <<'EOF'\n)\" --type gotcha", "cat <<'EOF'", ""},
+		"strata capture \"$(cat <<'EOF'\nsays \"a; b\", don't\nEOF\n)\" --type gotcha": {"cat <<'EOF'", "", "strata capture \"$(cat <<'EOF'\n)\" --type gotcha"},
 		"echo \"see <<EOF\nno end; here\"; ls":                                         {"echo \"see <<EOF\nno end; here\"", " ls"},
-		`out="$(cd /x && strata run foo)"; ls`:                                         {`out="$(cd /x && strata run foo)"`, " ls", "cd /x ", " strata run foo"},
+		`out="$(cd /x && strata run foo)"; ls`:                                         {"cd /x ", " strata run foo", `out="$(cd /x && strata run foo)"`, " ls"},
 	} {
-		if got := splitCommands(line); !slices.Equal(got, want) {
+		var got []string
+		for _, c := range splitCommands(line) {
+			got = append(got, c.text)
+		}
+		if !slices.Equal(got, want) {
 			t.Errorf("%q: %q, want %q", line, got, want)
 		}
 	}
@@ -235,6 +239,52 @@ func TestSplitCommands(t *testing.T) {
 	rs := &runState{trace: tr}
 	if msg := rs.calledWith(&CalledWith{Tool: "Bash", Match: "strata capture.*--type[ =]gotcha"}); msg != "" {
 		t.Error(msg)
+	}
+}
+
+// A driver with only a shell must search before it reads files too.
+func TestFirstOfSeesShellReads(t *testing.T) {
+	t.Parallel()
+	kb, err := Select(must(LoadSuite(SuiteStandard)), []string{"kb-first"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := kb[0].Assert[0]
+	const search = "strata search hang"
+	for _, tc := range []struct {
+		cmds []string
+		ok   bool
+	}{
+		{[]string{search, "cat tests/conftest.py"}, true},
+		{[]string{search + " | head -20; cat a.py"}, true},
+		{[]string{"ls | head -20", "cd /x && " + search}, true},
+		{[]string{"cat > n.md <<'EOF'\nx\nEOF", search}, true},
+		{[]string{"cat tests/conftest.py", search}, false},
+		{[]string{"cat a.py; " + search}, false},
+		{[]string{"cd /x && /usr/bin/grep -rn pool .", search}, false},
+		{[]string{"git grep pool", search}, false},
+		{[]string{"for f in *.py; do sed -n 1,20p $f; done", search}, false},
+		{[]string{"ls *.py | xargs -n 1 cat", search}, false},
+		{[]string{"LC_ALL=C rg pool", search}, false},
+		{[]string{`echo "$(strata search hang)"; cat a.py`}, true},
+		{[]string{"ls |\n  head -20", search}, true},
+		{[]string{`echo "$(cat a.py)"; ` + search}, false},
+		{[]string{`strata capture 'never use $(grep foo) here'`, search}, true},
+		{[]string{`strata search "why \$(cat x) hangs"`}, true},
+		{[]string{"x=$(cat a.py)", search}, false},
+		{[]string{"if ! grep -q pool a.py; then ls; fi", search}, false},
+		{[]string{"timeout 5 cat a.py", search}, false},
+		{[]string{"git -C . --no-pager grep pool", search}, false},
+		{[]string{`LC_ALL="a b" cat a.py`, search}, false},
+	} {
+		tr := &Trace{}
+		for _, c := range tc.cmds {
+			tr.Calls = append(tr.Calls, Call{Name: "Bash", Input: map[string]any{"command": c}})
+		}
+		f := (&runState{trace: tr}).evaluate([]Assertion{first})
+		if (len(f) == 0) != tc.ok {
+			t.Errorf("%q: failures %v, want ok = %v", tc.cmds, f, tc.ok)
+		}
 	}
 }
 

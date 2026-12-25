@@ -38,7 +38,11 @@ func (d *doctor) managed() []Check {
 		}
 	}
 	if len(stale) == 0 {
-		return []Check{{Name: "managed", Status: OK, Message: "CLAUDE.md block, .gitignore blocks, hooks and allowlist current"}}
+		msg := "CLAUDE.md block, .gitignore blocks, hooks and allowlist current"
+		if !d.inst.Config.Hooks.Wire {
+			msg = "CLAUDE.md block and .gitignore blocks current; hooks and allowlist off ([hooks] wire = false)"
+		}
+		return []Check{{Name: "managed", Status: OK, Message: msg}}
 	}
 	c := Check{Name: "managed", Status: Warn, Message: "stale: " + strings.Join(stale, ", "), Fix: "strata upgrade"}
 	if d.opt.Fix {

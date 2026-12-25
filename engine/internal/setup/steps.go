@@ -79,7 +79,7 @@ func (r *run) managed() error {
 	if err := r.gitignore(); err != nil {
 		return err
 	}
-	if !r.opt.NoHooks {
+	if !r.opt.NoHooks && r.inst.Config.Hooks.Wire {
 		if err := r.settings(); err != nil {
 			return err
 		}

@@ -26,7 +26,7 @@ Sessions the gardener starts set `STRATA_GARDEN=1`; the `pre-edit` hook then ref
 **Auto-applied mechanical fixes** (`--auto` applies them in the working tree; within `/garden` they are applied in the garden worktree):
 
 - Rebuild/refresh the index; prune telemetry past retention.
-- Regenerate hubs, script catalogs, the `.gitignore` projects block, the permission allowlist.
+- Regenerate hubs, script catalogs, the `.gitignore` projects block, the permission allowlist (not when `[hooks] wire = false`).
 - Fix broken wikilinks with an unambiguous target (renamed id present in `aliases`; single trigram match ≥ 0.9).
 - Normalize frontmatter (key order, date formats, tag case, trailing whitespace) — content-preserving.
 - Remove fixed findings from gate baselines; delete empty baselines older than 14 days.

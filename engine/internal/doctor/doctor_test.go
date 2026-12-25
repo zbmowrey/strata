@@ -111,6 +111,31 @@ func TestProblemsAndFix(t *testing.T) {
 	}
 }
 
+func TestFixKeepsNoHooks(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, ".git", "hooks"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := setup.Init(context.Background(), dir, setup.Options{Now: now, NoHooks: true}); err != nil {
+		t.Fatal(err)
+	}
+	inst, err := config.Open(dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := byName(Run(context.Background(), inst, Options{Now: now, ToolsRun: fakeTools(nil)}))["managed"]; c.Status != OK || !strings.Contains(c.Message, "wire = false") {
+		t.Errorf("managed: %+v", c)
+	}
+	testutil.WriteFile(t, dir, "CLAUDE.md", "# only mine\n") // stale, so --fix runs the upgrade
+	if c := byName(Run(context.Background(), inst, Options{Now: now, ToolsRun: fakeTools(nil), Fix: true}))["managed"]; !c.Fixed {
+		t.Errorf("not fixed: %+v", c)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".claude")); !os.IsNotExist(err) {
+		t.Errorf("doctor --fix wired an instance set up with --no-hooks: %v", err)
+	}
+}
+
 func TestGatesAndEngineEdges(t *testing.T) {
 	t.Parallel()
 	inst := instance(t)

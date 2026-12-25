@@ -55,7 +55,7 @@ func newInitCmd(a *app) *cobra.Command {
 	f.StringVar(&profiles, "profile", "", "gate profiles, comma-separated (default: detected): go,python,ts,rust,shell,docs,security")
 	f.BoolVar(&opt.CI, "ci", false, "also write .github/workflows/strata.yml")
 	f.BoolVar(&opt.Scripts, "scripts", false, "also create the scripts modules and shared lib starters")
-	f.BoolVar(&opt.NoHooks, "no-hooks", false, "do not wire hooks or the allowlist into .claude/settings.json")
+	f.BoolVar(&opt.NoHooks, "no-hooks", false, "do not wire hooks or the allowlist into .claude/settings.json; a new config.toml stores the choice ([hooks] wire = false)")
 	f.BoolVar(&opt.DryRun, "dry-run", false, "print the full change list without writing")
 	return cmd
 }

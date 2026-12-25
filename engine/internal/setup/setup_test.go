@@ -121,6 +121,46 @@ func TestInitForeignPreCommitAndNoHooks(t *testing.T) {
 	}
 }
 
+// The opt-out is stored in config.toml, so later runs keep it; a config.toml
+// that already exists is the user's and only gets a warning.
+func TestNoHooksIsRemembered(t *testing.T) {
+	t.Parallel()
+	dir := gitRepo(t)
+	if _, err := Init(context.Background(), dir, Options{Now: now, NoHooks: true}); err != nil {
+		t.Fatal(err)
+	}
+	inst, err := config.Open(dir, "")
+	if err != nil || inst.Config.Hooks.Wire || len(inst.Warnings) != 0 {
+		t.Fatalf("choice not stored: %v %+v %v", err, inst.Config.Hooks, inst.Warnings)
+	}
+	if _, err := Upgrade(context.Background(), inst, Options{Now: now}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Init(context.Background(), dir, Options{Now: now}); err != nil {
+		t.Fatal(err)
+	}
+	if exists(filepath.Join(dir, ".claude")) || exists(filepath.Join(dir, perms.LockFile)) {
+		t.Fatal("upgrade or a second init wired an instance set up with --no-hooks")
+	}
+	inst.Config.Hooks.Wire = true // opting back in
+	if _, err := Upgrade(context.Background(), inst, Options{Now: now}); err != nil || !exists(filepath.Join(dir, perms.SettingsFile)) {
+		t.Fatalf("wire = true did not restore the wiring: %v", err)
+	}
+
+	wired := gitRepo(t)
+	if _, err := Init(context.Background(), wired, Options{Now: now}); err != nil {
+		t.Fatal(err)
+	}
+	cfg := read(t, wired, ConfigFile)
+	res, err := Init(context.Background(), wired, Options{Now: now, NoHooks: true})
+	if err != nil || !strings.Contains(strings.Join(res.Warnings, "\n"), "wire = false") {
+		t.Fatalf("no warning for an existing config: %v %v", err, res.Warnings)
+	}
+	if read(t, wired, ConfigFile) != cfg {
+		t.Fatal("user-owned config.toml edited")
+	}
+}
+
 func TestInitNotGitAndBadProfile(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

@@ -27,6 +27,7 @@ func Init(ctx context.Context, root string, opt Options) (*Result, error) {
 	r := &run{ctx: ctx, opt: opt, res: &Result{}, inst: &config.Instance{Root: abs, Config: config.Default()}}
 	vars := scaffold.VarsFor(r.inst.Config, opt.Version)
 	vars.Today = opt.Now().Format(time.DateOnly) // a new instance is write-time from day one (D-038)
+	vars.NoHooks = opt.NoHooks
 	cfgBody, err := scaffold.Render("config.toml", vars)
 	if err != nil {
 		return nil, err
@@ -39,6 +40,9 @@ func Init(ctx context.Context, root string, opt Options) (*Result, error) {
 			return nil, err
 		}
 		r.res.Warnings = append(r.res.Warnings, r.inst.Warnings...)
+		if opt.NoHooks && r.inst.Config.Hooks.Wire {
+			r.res.Warnings = append(r.res.Warnings, "--no-hooks applies to this run only: "+ConfigFile+" already exists and is yours; set `wire = false` under [hooks] there to keep upgrade, doctor --fix and the gardener from adding them")
+		}
 	}
 	for _, step := range []func() error{r.scaffoldFiles, r.gateFiles, r.managed, r.gitHook} {
 		if err := step(); err != nil {
@@ -49,8 +53,8 @@ func Init(ctx context.Context, root string, opt Options) (*Result, error) {
 }
 
 // Upgrade refreshes Strata's managed pieces of an existing instance: the
-// CLAUDE.md block, .gitignore blocks, hook wiring, allowlist, hubs and
-// catalogs, and the strata:derived allowlist block in .gitleaks.toml when
+// CLAUDE.md block, .gitignore blocks, hook wiring and allowlist (unless
+// [hooks] wire is false), hubs and catalogs, and the strata:derived allowlist block in .gitleaks.toml when
 // gates.toml runs gitleaks. Other user-owned files are never edited; it only
 // creates the starter .strata/semgrep/ rules when gates.toml reads that
 // directory and it is missing.
