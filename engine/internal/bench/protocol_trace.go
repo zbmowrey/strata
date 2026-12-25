@@ -160,37 +160,11 @@ func (tp toolPattern) index(c Call) int {
 // and Glob do. A command fed by a pipe (`strata show x | head`) is no read.
 const shellRead = "ShellRead"
 
-// shellReaders matches a program that reads files, with its path if it has one.
-const shellReaders = `(?:[^\s()]*/)?(?:cat|bat|head|tail|less|more|nl|sed|awk|grep|egrep|fgrep|rg|ag|find|fd|tree|git\s+(?:-C\s+\S+\s+|-\S+\s+)*grep)(?:\s|$)`
-
-var (
-	reShellReader = regexp.MustCompile(`^` + shellReaders)
-	reSubstReader = regexp.MustCompile(`\$\(\s*` + shellReaders)
-	// reQuoted is what reSubstReader must not look at: splitCommands takes the
-	// substitutions out of double quotes, and the rest is plain text.
-	reQuoted = regexp.MustCompile(`(?s)\\.|'[^']*'|"(?:\\.|[^"\\])*"`)
-	// reShellLead is what may stand before the program: a group or loop
-	// keyword, an assignment, or a wrapper.
-	reShellLead = regexp.MustCompile(`^(?:[({\s]+|(?:!|do|then|else|if|elif|while|until|time|command|sudo|env)\s+|timeout\s+(?:-\S+\s+)*\S+\s+|[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|\S*)\s+)+`)
-	reXargs     = regexp.MustCompile(`^xargs\s+(?:-\S+\s+(?:\d+\s+|\{\}\s+)?)*`)
-)
-
 // shellCmd is one simple command of a shell line; piped means its input is
 // the output of the command before it.
 type shellCmd struct {
 	text  string
 	piped bool
-}
-
-func (c shellCmd) reads() bool {
-	if strings.Contains(c.text, "<<") {
-		return false // a heredoc is input written in the line itself
-	}
-	text := reShellLead.ReplaceAllString(c.text, "")
-	if arg := reXargs.ReplaceAllString(text, ""); arg != text {
-		return reShellReader.MatchString(arg)
-	}
-	return !c.piped && reShellReader.MatchString(text) || reSubstReader.MatchString(reQuoted.ReplaceAllString(c.text, ""))
 }
 
 // reShellToken matches one piece of a shell line: an escaped character, a
