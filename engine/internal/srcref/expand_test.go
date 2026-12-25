@@ -175,6 +175,18 @@ func TestExpandDirectoriesAndNoCommits(t *testing.T) {
 	if set, err := NewProber().Expand(ctx, "~/app/skills/*", home, home); !errors.Is(err, ErrUnresolvable) {
 		t.Errorf("links to directories: %+v %v", set, err)
 	}
+	testutil.WriteFile(t, repo, "skills/note.txt", "untracked\n")
+	if set, err := NewProber().Expand(ctx, "~/app/skills/*", home, home); err != nil || !slices.Equal(memberNames(set), []string{"~/app/skills/note.txt"}) {
+		t.Errorf("an untracked file beside a link: %q %v", memberNames(set), err)
+	}
+	// Outside git a link back up the tree adds no members.
+	testutil.WriteFile(t, home, "plain/sub/a.txt", "a\n")
+	if err := os.Symlink(".", filepath.Join(home, "plain", "loop")); err != nil {
+		t.Fatal(err)
+	}
+	if set, err := NewProber().Expand(ctx, "~/plain/**/*.txt", home, home); err != nil || len(set.Members) != 1 {
+		t.Errorf("link loop: %q %v", memberNames(set), err)
+	}
 	fresh := filepath.Join(home, "fresh")
 	testutil.WriteFile(t, fresh, "a.txt", "a\n")
 	gitOn(t, fresh, "2026-10-01", "init", "--quiet", "-b", "main")
@@ -183,6 +195,32 @@ func TestExpandDirectoriesAndNoCommits(t *testing.T) {
 	if ch := p.SetChanged(ctx, set, "2030-01-01"); err != nil || len(set.Members) != 1 || ch.Unresolved || ch.Via != "" {
 		t.Errorf("no commit yet: %+v %v %+v", set, err, ch)
 	}
+}
+
+// TestExpandGoneInLargeRepo: deleted matches are reported as gone although
+// the search on disk hits its limit, and a dependency's file does not stand in.
+func TestExpandGoneInLargeRepo(t *testing.T) {
+	t.Parallel()
+	home, repo := expandRepo(t)
+	testutil.WriteFile(t, repo, ".gitignore", "node_modules/\nbuild/\n")
+	commitAll(t, repo, "2026-10-02")
+	testutil.WriteFile(t, repo, "node_modules/p/values.yaml", "vendor\n")
+	gitOn(t, repo, "2026-10-03", "rm", "--quiet", "infra/a/values.yaml", "infra/b/values.yaml", "infra/b/deep/values.yaml")
+	commitAll(t, repo, "2026-10-03")
+	gone := func(what string) {
+		t.Helper()
+		set, err := NewProber().Expand(context.Background(), "~/app/**/values.yaml", home, home)
+		if err != nil || len(set.Gone) != 1 || len(set.Members) != 0 {
+			t.Errorf("%s: %+v %v", what, set, err)
+		}
+	}
+	gone("small")
+	for i := range maxOpens + 1 {
+		if err := os.MkdirAll(filepath.Join(repo, "build", strconv.Itoa(i)), 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gone("large")
 }
 
 func TestGlobDirBounds(t *testing.T) {

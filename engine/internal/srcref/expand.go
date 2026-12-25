@@ -164,46 +164,57 @@ func (p *Prober) glob(ctx context.Context, r Ref, relative bool, set *Set) ([]Re
 	}
 	g.relative = relative
 	set.globs = append(set.globs, g)
-	refs, deleted, err := p.inGit(ctx, g)
+	refs, state, err := p.inGit(ctx, g)
 	if err != nil {
 		return nil, err
 	}
+	diskErr := error(nil)
 	if len(refs) == 0 && g.rev == "" {
-		if refs, err = p.onDisk(ctx, g); err != nil {
-			return nil, err
-		}
+		refs, diskErr = p.onDisk(ctx, g)
 	}
-	switch {
-	case len(refs) > MaxSetFiles:
+	if len(refs) > MaxSetFiles {
 		return nil, ErrTooMany
-	case len(refs) > 0:
+	}
+	if len(refs) > 0 {
 		return refs, nil
-	case deleted || g.git && p.everRemoved(ctx, g):
+	}
+	// Known deletions count even when the search on disk hit its limit.
+	if state == allDeleted || state == noneTracked && g.git && p.everRemoved(ctx, g) {
 		set.Gone = append(set.Gone, set.name(r, relative))
 		return nil, nil
+	}
+	if diskErr != nil {
+		return nil, diskErr
 	}
 	return nil, ErrUnresolvable
 }
 
+// What a glob matches among the tracked files.
+type trackedState int
+
+const (
+	noneTracked trackedState = iota // nothing, or outside git
+	someTracked                     // files that are there
+	allDeleted                      // files, every one deleted but not committed
+	onlyDirs                        // links to directories or submodules: nothing is gone, nothing can be read
+)
+
 // inGit lists the tracked files g matches; outside git there are none.
-// deleted reports that every one is deleted from the work tree but not
-// committed. A glob that matches only directories (links to them, or
-// submodules) is ErrUnresolvable: nothing is gone, and nothing can be read.
-func (p *Prober) inGit(ctx context.Context, g fileGlob) (refs []Ref, deleted bool, err error) {
+func (p *Prober) inGit(ctx context.Context, g fileGlob) ([]Ref, trackedState, error) {
 	if !g.git {
-		return nil, false, nil
+		return nil, noneTracked, nil
 	}
 	names, err := p.tracked(ctx, g)
 	if err != nil || len(names) == 0 {
-		return nil, false, err
+		return nil, noneTracked, err
 	}
-	if refs = g.present(names); len(refs) > 0 {
-		return refs, false, nil
+	if refs := g.present(names); len(refs) > 0 {
+		return refs, someTracked, nil
 	}
 	if slices.ContainsFunc(names, func(n string) bool { return !exists(g.ref(n).Path) }) {
-		return nil, true, nil
+		return nil, allDeleted, nil
 	}
-	return nil, false, ErrUnresolvable
+	return nil, onlyDirs, nil
 }
 
 // present turns tracked names into refs. In the work tree it leaves out a
@@ -262,10 +273,11 @@ func (p *Prober) onDisk(ctx context.Context, g fileGlob) ([]Ref, error) {
 }
 
 // globDir lists the files under dir that match pattern. It stops with
-// ErrTooMany after maxOpens directories, and when ctx ends.
+// ErrTooMany after maxOpens directories, and when ctx ends. Below dir it skips
+// .git and node_modules, and "**" does not follow links to directories.
 func globDir(ctx context.Context, dir, pattern string) ([]string, error) {
 	fsys := &boundedFS{ctx: ctx, dir: dir}
-	names, err := doublestar.Glob(fsys, pattern, doublestar.WithFilesOnly())
+	names, err := doublestar.Glob(fsys, pattern, doublestar.WithFilesOnly(), doublestar.WithNoFollow())
 	switch {
 	case fsys.err != nil:
 		return nil, fsys.err
@@ -284,7 +296,7 @@ type boundedFS struct {
 }
 
 func (b *boundedFS) Open(name string) (fs.File, error) {
-	if path.Base(name) == ".git" {
+	if b := path.Base(name); b == ".git" || b == "node_modules" { // never what a claim rests on
 		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
 	}
 	b.opens++
