@@ -49,6 +49,13 @@ func (a *app) emitSearch(inst *config.Instance, raw string, q search.Query, res 
 	if len(res.Also) > 0 {
 		fields["n_also"] = len(res.Also)
 	}
+	if len(res.Groups) > 0 {
+		stores := make([]string, 0, len(res.Groups))
+		for _, g := range res.Groups {
+			stores = append(stores, g.Name)
+		}
+		fields["modules"] = stores
+	}
 	if inst.Config.Telemetry.StoreQueries {
 		fields["query"] = raw
 		if len(res.Also) > 0 {

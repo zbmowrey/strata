@@ -28,6 +28,8 @@ const (
 // Config is the instance configuration.
 type Config struct {
 	Federation Federation `toml:"federation"`
+	Modules    []Module   `toml:"modules"`
+	Export     Export     `toml:"export"`
 	Engine     Engine     `toml:"engine"`
 	Hooks      Hooks      `toml:"hooks"`
 	Garden     Garden     `toml:"garden"`
@@ -328,6 +330,60 @@ type Member struct {
 	Path string `toml:"path"`
 }
 
+// Module declares another repository's notes as a read-only module of this
+// instance (docs/spec/15-modules.md). The pinned commit is in modules.lock.
+type Module struct {
+	Name string `toml:"name"`
+	Path string `toml:"path"` // the provider's checkout: absolute, ~/… or relative to this root
+	// Paths keeps only the exported files these globs match (empty = all).
+	Paths []string `toml:"paths"`
+}
+
+// Export lists what this instance hands to repositories that declare it as a
+// module: globs under paths.knowledge. Empty (the default) refuses them all.
+type Export struct {
+	Paths []string `toml:"paths"`
+}
+
+// ModuleLocal and ModuleAll cannot name a module: `strata search --module`
+// gives them their own meaning.
+const (
+	ModuleLocal = "local"
+	ModuleAll   = "all"
+)
+
+// validateModules checks the [[modules]] entries and the [export] globs.
+func (c *Config) validateModules() []error {
+	var errs []error
+	seen := map[string]bool{}
+	for i, m := range c.Modules {
+		at := fmt.Sprintf("modules[%d]", i)
+		switch {
+		case !scopeNameRE.MatchString(m.Name) || oneOf(m.Name, ModuleLocal, ModuleAll):
+			errs = append(errs, fmt.Errorf("%s.name must match %s and not be local or all, got %q", at, scopeNameRE, m.Name))
+		case seen[m.Name]:
+			errs = append(errs, fmt.Errorf("%s.name %q is declared twice", at, m.Name))
+		}
+		seen[m.Name] = true
+		if m.Path == "" {
+			errs = append(errs, fmt.Errorf("%s needs the path of the other repository", at))
+		}
+	}
+	for i, m := range c.Modules {
+		for _, g := range m.Paths {
+			if !doublestar.ValidatePattern(g) {
+				errs = append(errs, fmt.Errorf("modules[%d]: invalid glob %q", i, g))
+			}
+		}
+	}
+	for _, g := range c.Export.Paths {
+		if !doublestar.ValidatePattern(g) || !strings.HasPrefix(g, c.Paths.Knowledge+"/") {
+			errs = append(errs, fmt.Errorf("export.paths must be globs under %s/, got %q", c.Paths.Knowledge, g))
+		}
+	}
+	return errs
+}
+
 // Default returns the compiled-in defaults.
 func Default() Config {
 	return Config{
@@ -470,6 +526,7 @@ func (c *Config) Validate() error {
 		errs = append(errs, fmt.Errorf("hooks.stop_nudge must be once|off, got %q", c.Hooks.StopNudge))
 	}
 	errs = append(errs, c.Search.validateScopes()...)
+	errs = append(errs, c.validateModules()...)
 	errs = append(errs, c.Garden.validate()...)
 	errs = append(errs, c.Dupes.validate()...)
 	if !oneOf(c.Scripts.DefaultRuntime, "go", "python", "rust", "typescript", "bash") {

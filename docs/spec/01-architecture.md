@@ -204,7 +204,7 @@ Local, append-only JSONL, one file per UTC day: `.strata/telemetry/YYYY-MM-DD.js
 
 ## 9. Configuration
 
-`.strata/config.toml` — all keys optional; defaults compiled into the engine; `strata doctor` validates unknown keys. Full reference in [09-cli.md](09-cli.md) §6. Key sections: `[engine] min_version`, `[paths]`, `[knowledge]` (size limits, required fields, ttl defaults), `[search]` (weights, default limit, synonyms file), `[scripts]`, `[projects]`, `[gates]`, `[garden]` (autonomy overrides, branch prefix, forge), `[hooks]` (advisory toggles), `[telemetry]`, `[federation]`.
+`.strata/config.toml` — all keys optional; defaults compiled into the engine; `strata doctor` validates unknown keys. Full reference in [09-cli.md](09-cli.md) §6. Key sections: `[engine] min_version`, `[paths]`, `[knowledge]` (size limits, required fields, ttl defaults), `[search]` (weights, default limit, synonyms file), `[scripts]`, `[projects]`, `[gates]`, `[garden]` (autonomy overrides, branch prefix, forge), `[hooks]` (advisory toggles), `[telemetry]`, `[federation]`, `[[modules]]` and `[export]` ([15](15-modules.md)).
 
 ## 10. Federation (hub repositories)
 

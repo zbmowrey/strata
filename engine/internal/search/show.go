@@ -61,6 +61,7 @@ type ShownDoc struct {
 	Truncated  string         `json:"truncated,omitempty"`
 	LinksOut   int            `json:"links_out"`
 	LinksIn    int            `json:"links_in"`
+	Module     string         `json:"module,omitempty"` // the module it comes from, with its pin
 	Linked     bool           `json:"linked,omitempty"`
 	Private    bool           `json:"private,omitempty"`
 	Expired    bool           `json:"expired,omitempty"` // past its expires date

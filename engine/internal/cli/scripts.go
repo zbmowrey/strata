@@ -58,6 +58,9 @@ func newRunCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if err := refuseModuleRun(inst, args[0]); err != nil {
+				return err
+			}
 			s, err := scripts.Find(inst, args[0])
 			if err != nil {
 				return err

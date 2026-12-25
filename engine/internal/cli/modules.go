@@ -1,0 +1,297 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/zbmowrey/strata/engine/internal/config"
+	"github.com/zbmowrey/strata/engine/internal/fail"
+	"github.com/zbmowrey/strata/engine/internal/index"
+	"github.com/zbmowrey/strata/engine/internal/modules"
+	"github.com/zbmowrey/strata/engine/internal/render"
+	"github.com/zbmowrey/strata/engine/internal/search"
+)
+
+func init() { register(newModulesCmd) }
+
+func newModulesCmd(a *app) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "modules",
+		Short: "Read-only notes from other repositories, pinned to a commit",
+		Long: `A module is another repository's exported notes, copied at a pinned commit.
+Declare it here ([[modules]] name and path in .strata/config.toml); the other repository
+must allow it ([export] paths in its own committed configuration). Then:
+
+  strata modules sync                        copy the pinned notes (pins a new module)
+  strata search --module <name> '<terms>'    search that module only
+  strata search --module local,<name> '…'    this repository and the module, listed apart
+  strata show <name>:<id>                    read one of its notes`,
+	}
+	cmd.AddCommand(newModulesSyncCmd(a), newModulesStatusCmd(a), newModulesExportsCmd(a))
+	return cmd
+}
+
+func newModulesSyncCmd(a *app) *cobra.Command {
+	var update bool
+	cmd := &cobra.Command{
+		Use:   "sync [<name>…]",
+		Short: "Copy each module's exported notes at its pinned commit",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			inst, err := a.instance()
+			if err != nil {
+				return err
+			}
+			if err := a.tidyModules(inst); err != nil {
+				return err
+			}
+			if len(args) == 0 {
+				args = []string{modules.All}
+			}
+			names, err := modules.Select(inst, args)
+			if err != nil {
+				return err
+			}
+			var failed error // one module's refusal does not stop the others
+			for _, name := range names {
+				failed = errors.Join(failed, a.syncModule(cmd.Context(), inst, name, update))
+			}
+			if failed != nil {
+				return fmt.Errorf("sync: %w", failed)
+			}
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&update, "update", false, "move the pin to the tip of the provider's main branch first")
+	return cmd
+}
+
+// tidyModules removes what is left of modules that are no longer declared.
+func (a *app) tidyModules(inst *config.Instance) error {
+	gone, err := modules.Tidy(inst)
+	if err != nil {
+		return fmt.Errorf("sync: %w", err)
+	}
+	if len(gone) == 0 {
+		return nil
+	}
+	return a.printf("removed, no longer declared: %s\n", strings.Join(gone, ", "))
+}
+
+func (a *app) syncModule(ctx context.Context, inst *config.Instance, name string, update bool) error {
+	m, ok := modules.Find(inst, name)
+	if !ok {
+		return fail.New(fail.Usage, "name a declared module", "%q is not a module", name)
+	}
+	res, err := modules.Sync(ctx, inst, m, update)
+	if err != nil {
+		return err //nolint:wrapcheck // the caller wraps the joined errors
+	}
+	state := "pinned"
+	if res.Moved {
+		state = "pin moved: commit .strata/" + modules.LockFile
+	}
+	return a.printf("%s @ %s (%s) · %s · %d changed · %s\n", name, modules.Short(res.Pin.Commit), res.Pin.Date, render.Plural(res.Files, "note"), res.Changed, state)
+}
+
+func newModulesStatusCmd(a *app) *cobra.Command {
+	return &cobra.Command{
+		Use:   cmdStatus,
+		Short: "Each module's pin, how far it is behind, and what is wrong",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			format, err := a.formatOr("line", "line", fmtJSON)
+			if err != nil {
+				return err
+			}
+			inst, err := a.instance()
+			if err != nil {
+				return err
+			}
+			states, err := modules.Status(cmd.Context(), inst)
+			if err != nil {
+				return fmt.Errorf("module status: %w", err)
+			}
+			if format == fmtJSON {
+				return render.JSON(a.io.Out, map[string]any{"v": 1, "modules": states})
+			}
+			for _, s := range states {
+				line := fmt.Sprintf("%s  %s  %s behind", s.Name, s.Path, render.Plural(s.Behind, "commit"))
+				if s.Pin.Commit != "" {
+					line += fmt.Sprintf(" · pinned %s (%s) · %s", modules.Short(s.Pin.Commit), s.Pin.Date, render.Plural(s.Files, "note"))
+				}
+				if s.Problem != "" {
+					line += " · " + s.Problem
+				}
+				if err := a.printf("%s\n", line); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	}
+}
+
+func newModulesExportsCmd(a *app) *cobra.Command {
+	var ref string
+	cmd := &cobra.Command{
+		Use:   "exports",
+		Short: "List the files this repository would hand to others",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			inst, err := a.instance()
+			if err != nil {
+				return err
+			}
+			files, err := modules.Exports(cmd.Context(), inst, ref)
+			if err != nil {
+				return fmt.Errorf("exports: %w", err)
+			}
+			return a.printf("%s\n", strings.Join(files, "\n"))
+		},
+	}
+	cmd.Flags().StringVar(&ref, "ref", "HEAD", "commit or branch to read")
+	return cmd
+}
+
+// searchModules runs reqs in each selected store (modules.Local is this
+// instance) and lists the stores one after the other. Scores of different
+// stores are not comparable, so nothing is merged; the listing budget is
+// split between the stores, the first one getting the remainder.
+func (a *app) searchModules(ctx context.Context, inst *config.Instance, reqs []search.Request, names []string) (*search.Result, error) {
+	names, err := modules.Select(inst, names)
+	if err != nil {
+		return nil, err
+	}
+	limit := reqs[0].Limit
+	if limit <= 0 {
+		limit = inst.Config.Search.DefaultLimit
+	}
+	out := &search.Result{Query: reqs[0].Raw}
+	for i, name := range names {
+		share := limit / len(names)
+		if i < limit%len(names) {
+			share++
+		}
+		label, res, err := a.searchStore(ctx, inst, name, reqs, max(share, 1))
+		if err != nil {
+			return nil, err
+		}
+		for j := range res.Hits {
+			if name != modules.Local {
+				res.Hits[j].Module = name
+				res.Hits[j].ID = name + ":" + res.Hits[j].ID
+			}
+		}
+		out.Groups = append(out.Groups, search.StoreGroup{Name: name, Label: label, Hits: len(res.Hits), Total: res.Total})
+		out.Hits = append(out.Hits, res.Hits...)
+		out.Total += res.Total
+		out.Stale += res.Stale
+		out.MS += res.MS
+	}
+	return out, nil
+}
+
+// searchStore runs reqs in one store with its own index and full pipeline.
+func (a *app) searchStore(ctx context.Context, inst *config.Instance, name string, reqs []search.Request, limit int) (label string, res *search.Result, err error) {
+	reqs = slices.Clone(reqs)
+	for i := range reqs {
+		reqs[i].Limit = limit
+	}
+	if name == modules.Local {
+		run, done, err := a.searchRunner(ctx, inst, "local")
+		if err != nil {
+			return "", nil, err
+		}
+		defer done()
+		res, err = runAll(run, reqs, limit)
+		return "this repository", res, err
+	}
+	m, err := modules.Open(inst, name)
+	if err != nil {
+		return "", nil, fmt.Errorf("search: %w", err)
+	}
+	for i := range reqs {
+		reqs[i].Scope.Private = false
+		reqs[i].Activate = search.Activate{} // search scopes are this instance's
+	}
+	ix, _, err := index.Open(ctx, m.Inst, index.Options{NoRefresh: a.g.noRefresh, StrictFresh: a.g.strictFresh})
+	if err != nil {
+		return "", nil, fmt.Errorf("module %s: %w", name, err)
+	}
+	defer func() { _ = ix.Close() }()
+	p, err := a.openPipeline(ctx, ix)
+	if err != nil {
+		return "", nil, fmt.Errorf("module %s: %w", name, err)
+	}
+	defer p.Close()
+	res, err = runAll(func(r search.Request) (*search.Result, error) { return p.Search(ctx, r) }, reqs, limit)
+	return m.Label(), res, err
+}
+
+// showModules resolves the ids this instance lacks and a declared module
+// prefixes ("<module>:<id>") in that module's copy. An id of this instance
+// always wins. The documents follow this instance's, marked with their module.
+// A module that cannot be opened costs only its own ids: the error comes back
+// after the rest is resolved.
+func (a *app) showModules(ctx context.Context, inst *config.Instance, req search.ShowRequest, res *search.ShowResult) (failed error) {
+	missing := res.Missing
+	res.Missing = nil
+	for _, miss := range missing {
+		decl, id, ok := modules.SplitID(inst, miss.ID)
+		if !ok {
+			res.Missing = append(res.Missing, miss)
+			continue
+		}
+		got, label, err := a.showInModule(ctx, inst, decl.Name, id, req)
+		if err != nil {
+			res.Missing = append(res.Missing, miss)
+			failed = errors.Join(failed, err)
+			continue
+		}
+		for _, d := range got.Docs {
+			d.ID, d.Module = decl.Name+":"+d.ID, label
+			res.Docs = append(res.Docs, d)
+		}
+		for _, m := range got.Missing {
+			m.ID = decl.Name + ":" + m.ID
+			for i, s := range m.Suggestions {
+				m.Suggestions[i] = decl.Name + ":" + s
+			}
+			res.Missing = append(res.Missing, m)
+		}
+	}
+	return failed
+}
+
+func (a *app) showInModule(ctx context.Context, inst *config.Instance, name, id string, req search.ShowRequest) (*search.ShowResult, string, error) {
+	m, err := modules.Open(inst, name)
+	if err != nil {
+		return nil, "", fmt.Errorf("show: %w", err)
+	}
+	ix, _, err := index.Open(ctx, m.Inst, index.Options{NoRefresh: a.g.noRefresh, StrictFresh: a.g.strictFresh})
+	if err != nil {
+		return nil, "", fmt.Errorf("module %s: %w", name, err)
+	}
+	defer func() { _ = ix.Close() }()
+	req.IDs = []string{id}
+	got, err := search.New(ix).Show(ctx, m.Inst.Root, req)
+	if err != nil {
+		return nil, "", fmt.Errorf("module %s: %w", name, err)
+	}
+	return got, m.Label(), nil
+}
+
+// refuseModuleRun stops `strata run <module>:<id>`: a module is notes at a
+// pin, and a script needs its own repository's files, tools and policy.
+func refuseModuleRun(inst *config.Instance, id string) error {
+	m, script, ok := modules.SplitID(inst, id)
+	if !ok {
+		return nil
+	}
+	return fail.New(fail.Usage, "run it in its own repository: `strata --root "+m.Path+" run "+script+" -- …` (check its side effects first)", "modules do not run scripts")
+}

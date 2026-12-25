@@ -25,7 +25,7 @@ type searchFlags struct {
 	domain, topic, status, trust, side       string
 	runtime, updated, created, verified, pth string
 	project, stale, scope                    string
-	also, scopeNames                         []string
+	also, scopeNames, modules                []string
 	limit                                    int
 	explain, private, archived               bool
 }
@@ -67,6 +67,7 @@ or path: filter on it, or --scope <name> activate it; --scope all turns the demo
 	}
 	fl.StringVar(&f.scope, "scope", "local", "local | fleet (where to search), and/or search scopes to activate, comma-separated: a search.scopes name, all (no scope demotion) or none")
 	fl.StringArrayVar(&f.also, "also", nil, "another wording of the same question, merged round-robin (repeatable, max 4)")
+	fl.StringSliceVar(&f.modules, "module", nil, "search these modules instead ([[modules]] names; local = this repository, all = every module); results are listed per store")
 	fl.IntVar(&f.limit, "limit", 0, "maximum results (default from config, max 200)")
 	fl.BoolVar(&f.explain, "explain", false, "print the score breakdown per hit")
 	fl.BoolVar(&f.private, "private", false, "include the private tier")
@@ -230,31 +231,43 @@ func (a *app) execSearch(ctx context.Context, raw string, q search.Query, alsos 
 			Scope: search.Scope{Today: a.now(), Private: f.private, Archived: f.archived},
 		})
 	}
+	if len(f.modules) > 0 {
+		if f.scope == "fleet" {
+			return nil, nil, fail.New(fail.Usage, "use one of them", "--module and --scope fleet are exclusive")
+		}
+		res, err := a.searchModules(ctx, inst, reqs, f.modules)
+		return res, inst, err
+	}
 	run, done, err := a.searchRunner(ctx, inst, f.scope)
 	if err != nil {
 		return nil, nil, err
 	}
 	defer done()
-	results := make([]*search.Result, 0, len(reqs))
-	for _, req := range reqs {
-		res, err := run(req)
-		if err != nil {
-			return nil, inst, err
-		}
-		results = append(results, res)
-	}
-	if len(results) == 1 {
-		return results[0], inst, nil
-	}
-	queries := make([]string, 0, len(reqs))
-	for _, r := range reqs {
-		queries = append(queries, r.Raw)
-	}
 	limit := f.limit
 	if limit <= 0 {
 		limit = inst.Config.Search.DefaultLimit
 	}
-	return search.Interleave(results, queries, limit), inst, nil
+	res, err := runAll(run, reqs, limit)
+	return res, inst, err
+}
+
+// runAll runs every wording and interleaves their rankings (one wording: its
+// own result).
+func runAll(run func(search.Request) (*search.Result, error), reqs []search.Request, limit int) (*search.Result, error) {
+	results := make([]*search.Result, 0, len(reqs))
+	queries := make([]string, 0, len(reqs))
+	for _, req := range reqs {
+		res, err := run(req)
+		if err != nil {
+			return nil, err
+		}
+		results = append(results, res)
+		queries = append(queries, req.Raw)
+	}
+	if len(results) == 1 {
+		return results[0], nil
+	}
+	return search.Interleave(results, queries, limit), nil
 }
 
 // searchRunner opens the index once and returns a function that runs one
@@ -463,7 +476,11 @@ func (a *app) searchLines(res *search.Result, table, explain bool) error {
 			return err
 		}
 	}
-	for _, h := range res.Hits {
+	heads := groupHeads(res)
+	for i, h := range res.Hits {
+		if err := a.printf("%s", heads[i]); err != nil {
+			return err
+		}
 		prefix := fmt.Sprintf("%s  %s  %4.2f  ", render.PadKeep(h.ID, idW), render.Pad(kindLabel(h), kindW), h.Score)
 		line := prefix + render.Truncate(hitText(h), width-render.Runes(prefix))
 		if err := a.printf("%s\n%s", strings.TrimRight(line, " "), departedLine(h)); err != nil {
@@ -475,7 +492,23 @@ func (a *app) searchLines(res *search.Result, table, explain bool) error {
 			}
 		}
 	}
+	if err := a.printf("%s", heads[len(res.Hits)]); err != nil {
+		return err
+	}
 	return a.searchFooter(res)
+}
+
+// groupHeads maps the index of each store's first hit to its header line
+// (--module listings; empty otherwise). A store without hits shares the index
+// of the next store's first hit, or of the end of the listing.
+func groupHeads(res *search.Result) map[int]string {
+	heads := map[int]string{}
+	at := 0
+	for _, g := range res.Groups {
+		heads[at] += fmt.Sprintf("── %s · %d of %d\n", g.Label, g.Hits, g.Total)
+		at += g.Hits
+	}
+	return heads
 }
 
 func (a *app) searchFooter(res *search.Result) error {
@@ -526,10 +559,14 @@ func driftedHits(hits []search.Hit) int {
 }
 
 func (a *app) searchMD(res *search.Result) error {
-	for _, h := range res.Hits {
-		if err := a.printf("- **%s** (%s, %.2f) — %s\n%s", h.ID, kindLabel(h), h.Score, hitText(h), departedLine(h)); err != nil {
+	heads := groupHeads(res)
+	for i, h := range res.Hits {
+		if err := a.printf("%s- **%s** (%s, %.2f) — %s\n%s", heads[i], h.ID, kindLabel(h), h.Score, hitText(h), departedLine(h)); err != nil {
 			return err
 		}
+	}
+	if err := a.printf("%s", heads[len(res.Hits)]); err != nil {
+		return err
 	}
 	return a.searchFooter(res)
 }

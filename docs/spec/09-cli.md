@@ -32,7 +32,8 @@ Binary: `strata`. All commands run from anywhere inside an instance (repo root d
 ### Retrieval
 | Command | Synopsis |
 |---|---|
-| `search` | `strata search <query…> [--kind K]… [--type T] [--tag T]… [--limit N] [--also Q]… [--explain] [--private] [--archived] [--scope local\|fleet\|all\|none\|<search scope>,…]` |
+| `search` | `strata search <query…> [--kind K]… [--type T] [--tag T]… [--limit N] [--also Q]… [--explain] [--private] [--archived] [--scope local\|fleet\|all\|none\|<search scope>,…] [--module local\|all\|<module>,…]` |
+| `modules` | `strata modules sync [<name>…] [--update]` · `modules status` · `modules exports [--ref REF]` ([15](15-modules.md)) |
 | `show` | `strata show <id[#section]>… [--stdin] [--links 0-2] [--budget TOKENS] [--meta\|--body\|--brief]` |
 | `related` | `strata related <id> [--depth 1\|2] [--limit N]` |
 | `context` | `strata context <path>… [--limit N]` |
@@ -222,4 +223,13 @@ retention = "30d"             # raw events kept; older days stay as counts in te
 
 [federation]
 members = []
+
+# Modules (15). None by default.
+# [[modules]]
+# name = "pool"
+# path = "~/code/pool"
+# paths = []                  # keep only these exported files
+
+[export]
+paths = []                    # globs under paths.knowledge other repositories may copy; empty = none
 ```
