@@ -105,8 +105,8 @@ func TestStampSkips(t *testing.T) {
 		"  - { kind: file, ref: notes/a.yaml#x, at: 2026-10-01, hash: \""+old+"\" }\n"+
 		"  - { kind: file, ref: notes/gone.yaml, at: 2026-10-01 }\n"+
 		"  - { kind: file, ref: notes, at: 2026-10-01 }\n"+
-		"  - { kind: file, ref: \"notes/*.yaml\", at: 2026-10-01 }\n"+
-		"  - { kind: file, ref: \"notes/{a,b}.yaml\", at: 2026-10-01 }\n"+
+		"  - { kind: file, ref: \"notes/*.nope\", at: 2026-10-01 }\n"+
+		"  - { kind: file, ref: \"notes/{a}.yaml\", at: 2026-10-01 }\n"+
 		"  - { kind: file, ref: \"notes/a.yaml, b.yaml\", at: 2026-10-01 }\n"+
 		"  - { kind: file, ref: \""+dir+" nope:notes/a.yaml\", at: 2026-10-01 }\n"+
 		"  - { kind: url, ref: \"https://x.example\", at: 2026-10-01 }\n"+

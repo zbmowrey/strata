@@ -26,7 +26,9 @@ const (
 	viaHash    = srcref.ViaHash
 
 	driftWorkers = 8
-	evRef        = "ref"
+	// driftNames bounds the changed files that one glob source's evidence names.
+	driftNames = 10
+	evRef      = "ref"
 )
 
 // driftSource is one file source of one shard. hash is its recorded
@@ -34,8 +36,15 @@ const (
 type driftSource struct {
 	ref, at, hash string
 	file          srcref.Ref
+	pattern       *patternDrift // a glob or brace list, judged as a set
 	ok            bool
 	versioned     bool // a published package version: cannot drift, not checked
+}
+
+// patternDrift is the verdict on a source whose ref names several files.
+type patternDrift struct {
+	evidence map[string]any // nil: not drifted
+	resolved bool
 }
 
 // driftShard is an active shard with at least one file source.
@@ -68,6 +77,7 @@ func (r *run) drift() error {
 	shards, keys := r.driftSources()
 	prober := srcref.NewProber()
 	probes := r.probeAll(prober, keys)
+	r.probePatterns(prober, shards)
 	bodySame := func(s driftSource) bool { return prober.BodyUnchanged(r.ctx, probes[s.file].file, s.hash, s.at) }
 	for _, sh := range shards {
 		drifted, unresolved := driftEvidence(sh.srcs, probes, bodySame)
@@ -124,18 +134,25 @@ func (r *run) driftSources() ([]driftShard, map[srcref.Ref]driftProbe) {
 }
 
 // driftSource resolves one file source. It can be checked when its ref
-// names one file and it has a valid hash or a valid at date.
+// names one file, or is a glob or brace list (probePatterns), and it has a
+// valid hash or a valid at date.
 func (r *run) driftSource(s map[string]string, home string) driftSource {
 	ds := driftSource{ref: s[evRef], at: dateOnly(s["at"])}
 	if srcref.ValidHash(s["hash"]) {
 		ds.hash = s["hash"]
+	}
+	_, err := time.Parse(time.DateOnly, ds.at)
+	checkable := err == nil || ds.hash != ""
+	if checkable && srcref.IsPattern(ds.ref) {
+		ds.pattern = &patternDrift{}
+		return ds
 	}
 	file, ok := srcref.Parse(ds.ref, r.inst.Root, home)
 	if ok && file.Versioned() {
 		ds.versioned = true
 		return ds
 	}
-	if _, err := time.Parse(time.DateOnly, ds.at); err == nil || ds.hash != "" {
+	if checkable {
 		ds.file, ds.ok = file, ok
 	}
 	return ds
@@ -148,27 +165,42 @@ func driftEvidence(srcs []driftSource, probes map[srcref.Ref]driftProbe, bodySam
 	var drifted []map[string]any
 	var unresolved []string
 	for _, s := range srcs {
-		p, probed := probes[s.file]
-		if !s.ok || !probed {
-			unresolved = append(unresolved, s.ref)
-			continue
-		}
-		check := func() (map[string]any, bool) { return dateDrift(s, p.change) }
-		if s.hash != "" {
-			check = func() (map[string]any, bool) { return hashDrift(s, p.content) }
-		}
-		e, resolved := check()
+		e, resolved := sourceEvidence(s, probes, bodySame)
 		if !resolved {
 			unresolved = append(unresolved, s.ref)
 		}
-		if e != nil && p.file != s.file {
-			e["read"] = p.file.String()
-		}
-		if e != nil && (e["via"] == viaMissing || bodySame == nil || !bodySame(s)) {
+		if e != nil {
 			drifted = append(drifted, e)
 		}
 	}
 	return drifted, unresolved
+}
+
+// sourceEvidence judges one source: its evidence when it drifted, and
+// whether its ref could be read.
+func sourceEvidence(s driftSource, probes map[srcref.Ref]driftProbe, bodySame func(driftSource) bool) (e map[string]any, resolved bool) {
+	if s.pattern != nil {
+		return s.pattern.evidence, s.pattern.resolved
+	}
+	p, probed := probes[s.file]
+	if !s.ok || !probed {
+		return nil, false
+	}
+	if s.hash != "" {
+		e, resolved = hashDrift(s, p.content)
+	} else {
+		e, resolved = dateDrift(s, p.change)
+	}
+	if e == nil {
+		return nil, resolved
+	}
+	if p.file != s.file {
+		e["read"] = p.file.String()
+	}
+	if e["via"] != viaMissing && bodySame != nil && bodySame(s) {
+		return nil, resolved
+	}
+	return e, resolved
 }
 
 // hashDrift is the rule for a source with a recorded hash: the file is
@@ -200,6 +232,55 @@ func dateDrift(s driftSource, c srcref.Change) (e map[string]any, resolved bool)
 		e["last_change"] = c.Date
 	}
 	return e, true
+}
+
+// probePatterns judges every glob or brace-list source with a bounded worker
+// pool.
+func (r *run) probePatterns(p *srcref.Prober, shards []driftShard) {
+	home, _ := os.UserHomeDir()
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, driftWorkers)
+	for _, sh := range shards {
+		for _, s := range sh.srcs {
+			if s.pattern == nil {
+				continue
+			}
+			wg.Add(1)
+			sem <- struct{}{}
+			go func() {
+				defer func() { <-sem; wg.Done() }()
+				set, err := p.Expand(r.ctx, s.ref, r.inst.Root, home)
+				if err == nil {
+					s.pattern.evidence, s.pattern.resolved = r.setDrift(p, s, set)
+				}
+			}()
+		}
+	}
+	wg.Wait()
+}
+
+// setDrift applies the hash or the date rule to the files of one source.
+func (r *run) setDrift(p *srcref.Prober, s driftSource, set srcref.Set) (e map[string]any, resolved bool) {
+	if s.hash != "" {
+		if e, resolved = hashDrift(s, p.SetContent(r.ctx, set)); e == nil {
+			return nil, resolved
+		}
+	}
+	// With a hash this only names files: a change on the at day has no date
+	// evidence, so the list may be empty or short.
+	ch := p.SetChanged(r.ctx, set, s.at)
+	if s.hash == "" {
+		resolved = !ch.Unresolved
+		if ch.Via == "" {
+			return nil, resolved
+		}
+		e, _ = dateDrift(s, srcref.Change{Date: ch.Date, Via: ch.Via})
+	}
+	e["files"] = len(set.Members)
+	if len(ch.Files) > 0 {
+		e["changed"] = ch.Files[:min(len(ch.Files), driftNames)]
+	}
+	return e, resolved
 }
 
 // probeAll reads every distinct ref with a bounded worker pool.

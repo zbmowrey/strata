@@ -66,18 +66,30 @@ var (
 // name exists under root. Those two forms stat the file system; nothing
 // else here does.
 // A trailing " (…)" annotation, a "#anchor" and a ":N"/":N-M" line suffix
-// are stripped. ok is false for refs it cannot resolve to one file: globs,
-// brace lists, placeholders and free text.
+// are stripped. ok is false for refs it cannot resolve to one file: globs
+// and brace lists (see Prober.Expand), placeholders and free text.
 func Parse(ref, root, home string) (Ref, bool) {
+	s := stripAnnotation(ref)
+	if s == "" || strings.ContainsAny(s, "*{<") {
+		return Ref{}, false
+	}
+	return parse(s, root, home)
+}
+
+// stripAnnotation drops surrounding space and a trailing " (…)".
+func stripAnnotation(ref string) string {
 	s := strings.TrimSpace(ref)
 	if strings.HasSuffix(s, ")") {
 		if i := strings.LastIndex(s, " ("); i > 0 {
 			s = strings.TrimSpace(s[:i])
 		}
 	}
-	if s == "" || strings.ContainsAny(s, "*{<") {
-		return Ref{}, false
-	}
+	return s
+}
+
+// parse is Parse for a ref without its annotation; it takes "*" as any
+// other character.
+func parse(s, root, home string) (Ref, bool) {
 	if m := atSha.FindStringSubmatch(s); m != nil {
 		return workTreeRef(m[1], m[3], root, home)
 	}

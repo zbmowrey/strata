@@ -97,8 +97,8 @@ func TestSourceDrift(t *testing.T) {
 	if _, ok := got["drift-rev"]; ok {
 		t.Error("a change on the at date itself is not drift")
 	}
-	if _, ok := got["drift-glob"]; ok {
-		t.Error("glob refs are skipped, never flagged")
+	if s := driftSrc(t, got["drift-glob"]); s["via"] != viaGit || s["last_change"] != "2026-11-03" || s["files"] != 1 {
+		t.Errorf("a glob drifts when a file it matches does: %v", s)
 	}
 	if s := driftSrc(t, got["drift-local"]); s["via"] != viaMtime || s["last_change"] != "2026-11-02" {
 		t.Errorf("non-git file should drift by mtime: %v", s)
