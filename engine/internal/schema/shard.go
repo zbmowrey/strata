@@ -83,6 +83,10 @@ func Shard(in ShardInput, k config.Knowledge) []finding.Finding {
 		c.at(finding.Error, RuleRequired, KeyTags, "add at least one tag", "tags must have at least one entry")
 	}
 	c.globs("applies_to")
+	if _, has := c.meta.Get("applies_to"); !has && c.str("type") == "decision" {
+		c.at(finding.Warning, RuleDecisionPath, "type", "add applies_to: [<globs of the code it governs>] (~/code/<repo>/… for another repository), or applies_to: [] if it governs no path",
+			"decision has no applies_to, so strata context and the pre-edit advisory cannot surface it")
+	}
 	checkSources(c, trust)
 	checkDepartures(c, id, k.DepartureReasons)
 	checkLifecycle(c, status, in)
