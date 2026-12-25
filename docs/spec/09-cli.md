@@ -134,7 +134,7 @@ relax_gate_df = 0         # >0: the any-term fallback only scores docs holding a
 tag_drive = false         # true: a tag filter with ≤ 100 docs drives the plan (FTS probed per tagged doc); results identical; tag-filtered p95 at 100k 208 → 42 ms
 skip_counts = false       # true: skip count queries whose answer is known (relaxed total; totals below the candidate pool); results identical; 100k p95 35 → 31 ms
 dense = "auto"            # "auto" (default): fuse local embedding similarity with the lexical ranking (03 §4 step 7) when the model is installed (`strata embed install`); "off": lexical only. See docs/embeddings.md
-fuzzy_ranked = false      # true: when a query word has no index hit, pick typo candidates by trigram bm25 over the missing words (not the first rows in rowid order) and score similarity on those words only; the typo stage then runs only for a missing word, so results do not depend on index build history; at 100k typo-id recall@1 0 → 0.79, typo-name 0.01 → 0.78
+fuzzy_ranked = false      # true: when a query word has no index hit, pick typo candidates by trigram bm25 over the missing words (not the first rows by document id) and score similarity on those words only; the typo stage then runs only for a missing word; at 100k typo-id recall@1 0 → 0.79, typo-name 0.01 → 0.78
 drift_check = true        # mark listed/shown shards whose cited file no longer matches a source's `hash` (03 §6.1); one stat per cited file of the hits returned; no ranking effect
 scope_demote = 0.5        # default multiplier for a hit in a search scope that the request did not activate (03 §4a); > 0, ≤ 1
 

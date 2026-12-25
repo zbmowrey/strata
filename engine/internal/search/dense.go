@@ -70,6 +70,7 @@ func (s *Searcher) denseQuery(q Query) string {
 // denseHit is one vector-ranked document.
 type denseHit struct {
 	rowid  int64
+	id     string
 	cosine float32
 }
 
@@ -198,8 +199,10 @@ func assemble(order []int64, nLex int, byRow map[int64]*Hit, fused map[int64]flo
 
 // denseTop ranks the documents passing w by cosine with qv (exact search
 // over every stored vector of the model) and returns the best DensePool.
+// Equal cosines order by document id: a rowid records when the index saw the
+// file, so two indexes of one corpus would rank such documents differently.
 func (s *Searcher) denseTop(ctx context.Context, w *where, qv []float32) ([]denseHit, error) {
-	q := "SELECT v.doc, d.path, v.vec FROM vectors v JOIN docs d ON d.rowid = v.doc WHERE v.model = ? AND v.dim = ? AND " + w.SQL()
+	q := "SELECT v.doc, d.id, d.path, v.vec FROM vectors v JOIN docs d ON d.rowid = v.doc WHERE v.model = ? AND v.dim = ? AND " + w.SQL()
 	rows, err := s.db().QueryContext(ctx, q, append([]any{s.emb.ModelID(), len(qv)}, w.args...)...)
 	if err != nil {
 		return nil, fmt.Errorf("dense search: %w", err)
@@ -211,24 +214,24 @@ func (s *Searcher) denseTop(ctx context.Context, w *where, qv []float32) ([]dens
 	)
 	for rows.Next() {
 		var (
-			id   int64
-			path string
-			blob []byte
+			rowid    int64
+			id, path string
+			blob     []byte
 		)
-		if err := rows.Scan(&id, &path, &blob); err != nil {
+		if err := rows.Scan(&rowid, &id, &path, &blob); err != nil {
 			return nil, fmt.Errorf("dense search: %w", err)
 		}
 		if !w.matchPath(path) {
 			continue
 		}
 		buf = index.DecodeVector(buf, blob)
-		hits = append(hits, denseHit{rowid: id, cosine: embed.Cosine(qv, buf)})
+		hits = append(hits, denseHit{rowid: rowid, id: id, cosine: embed.Cosine(qv, buf)})
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("dense search: %w", err)
 	}
 	slices.SortFunc(hits, func(a, b denseHit) int {
-		return cmp.Or(cmp.Compare(b.cosine, a.cosine), cmp.Compare(a.rowid, b.rowid))
+		return cmp.Or(cmp.Compare(b.cosine, a.cosine), cmp.Compare(a.id, b.id))
 	})
 	return hits[:min(len(hits), DensePool)], nil
 }

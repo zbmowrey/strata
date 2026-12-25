@@ -296,8 +296,7 @@ func (s *Searcher) collect(ctx context.Context, req Request, w *where) (map[int6
 // strict and relaxed stages found fewer than the limit, or a word has no
 // index hit. With FuzzyRanked it runs only for a missing word: the
 // short-result case then fills from bm25-ordered lexical hits instead of
-// near-name matches read in rowid order, so results no longer depend on how
-// the index was built (know R-16 S-4).
+// near-name matches cut by document id (know R-16 S-4).
 func (s *Searcher) wantFuzzy(ctx context.Context, req Request, n int) bool {
 	if s.cfg.FuzzyRanked {
 		return s.anyTokenMissing(ctx, req.Query)

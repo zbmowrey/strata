@@ -89,7 +89,7 @@ Deterministic, explainable (`--explain` prints the score breakdown per hit).
 | kind boost (config; default `shard 1.0, playbook 1.0, script 1.0, hub 0.6, project 0.9, inbox 0.8, question 0.7`) | as configured |
 | filter-target kind (when `--kind` given) | n/a (filtered) |
 
-6. **Tie-break:** score desc, then `updated` desc, then id asc. Output is fully deterministic for a given corpus and query.
+6. **Tie-break:** score desc, then `updated` desc, then id asc. Every list cut by a limit (the dense top 50, the typo candidates of step 3) also breaks ties by id, never by rowid, which records the order the index saw the files in. Output is fully deterministic for a given corpus and query, whatever the index's history.
 7. **Dense fusion (`search.dense = "auto"`, the default; active once the model is installed; [embeddings](../embeddings.md)).** When the model is installed and the index has vectors, and the query has free-text terms:
    - The lexical stages above run with a limit of at least 50, so relaxation behaves as in the measurement. The lexical list is the top 50 after multipliers.
    - The query's positive terms, prefixed with bge's retrieval instruction, are embedded once. Exact cosine ranks every stored vector whose document passes the same filters (kind, tag, type, status, path, private, archived, exclusions). The dense list is its top 50.
