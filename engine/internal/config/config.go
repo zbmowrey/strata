@@ -134,10 +134,10 @@ type Search struct {
 	// already enumerated (fewer rows than the candidate pool). Results unchanged.
 	SkipCounts bool `toml:"skip_counts"`
 	// FuzzyRanked, when a query word has no index hit, picks typo candidates
-	// by trigram bm25 over the missing words instead of the first rows in
-	// rowid order, which a common suffix fills at scale, and scores their
+	// by trigram bm25 over the missing words instead of the first rows by
+	// document id, which a common suffix fills at scale, and scores their
 	// similarity on the missing words only. The typo stage then runs only
-	// for a missing word, so results do not depend on index build history.
+	// for a missing word.
 	FuzzyRanked bool `toml:"fuzzy_ranked"`
 	// Dense enables local dense (embedding) retrieval fused with the lexical
 	// ranking (docs/embeddings.md): "auto" uses it when the model is

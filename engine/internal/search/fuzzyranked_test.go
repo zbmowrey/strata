@@ -36,10 +36,10 @@ func TestFuzzySQLRanked(t *testing.T) {
 	t.Parallel()
 	w := &where{driveTag: "x"}
 	q, args := fuzzySQL(w, true)
-	if !strings.Contains(q, "ORDER BY rank LIMIT 400") || args != nil {
+	if !strings.Contains(q, "ORDER BY m.s, k.id LIMIT 400") || args != nil {
 		t.Fatalf("ranked fuzzy SQL should rank and ignore the drive: %s %v", q, args)
 	}
-	if q, args := fuzzySQL(w, false); strings.Contains(q, "ORDER BY rank") || len(args) != 1 {
+	if q, args := fuzzySQL(w, false); strings.Contains(q, "rank") || !strings.Contains(q, "ORDER BY d.id LIMIT 400") || len(args) != 1 {
 		t.Fatalf("unranked fuzzy SQL changed: %s %v", q, args)
 	}
 }
