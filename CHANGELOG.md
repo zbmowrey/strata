@@ -45,8 +45,8 @@ Claude Code plugin are versioned together.
 - **Two indexes of the same notes now rank ties the same way (know lab L-092).** Notes with equal embedding similarity
   were ordered by rowid, which records when the index saw each file, so a cold rebuild and a long-lived index could
   swap notes of identical text. They now order by document id, and so do ties at the 400-name limit of the typo stage.
-  With `fuzzy_ranked` the typo query costs about the same; without it, it now reads every trigram match, about 3 ms
-  more at 10,000 shards and up to 40 ms at 100,000.
+  With `fuzzy_ranked` the typo query costs about the same. Without it, and for "did you mean" after an empty search,
+  it now reads every trigram match: about 3 ms more at 10,000 shards and up to 40 ms at 100,000.
 - **A search or `show` running while a shard is re-indexed no longer loses that shard.** Each request runs
   several SQL statements joined by rowid, and re-indexing a file gives its documents new rowids, so a refresh
   committed between two statements dropped the edited document from the results without a warning. Every

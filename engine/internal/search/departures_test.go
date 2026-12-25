@@ -114,10 +114,11 @@ func TestDeparturesDoNotChangeRanking(t *testing.T) {
 
 // An edit re-inserts a document at a new rowid. With fuzzy_ranked, a query
 // token that misses as a phrase while its words match ("fixture's") used to
-// send the typo stage down the unranked path, which reads the first 400
+// send the typo stage down the unranked path, which then read the first 400
 // names in rowid order: adding departs_from to a shard moved it past that
 // cut and out of the candidates as a bm25=0 fuzzy hit (know R-47 repro).
-// Rankings must not depend on the edit history.
+// Rankings must not depend on the edit history. That cut is by id now, so
+// the test also checks that these queries get no typo candidates at all.
 func TestDeparturesEditKeepsRanking(t *testing.T) {
 	t.Parallel()
 	dir := testutil.CopyFixture(t, "instance-basic")
@@ -148,6 +149,9 @@ func TestDeparturesEditKeepsRanking(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, h := range res.Hits {
+				if h.Explain.Fuzzy > 0 {
+					t.Errorf("%q: %s is a typo candidate, but no word is misspelled", q, h.ID)
+				}
 				fmt.Fprintf(&b, "%s %v %+v\n", h.ID, h.raw, *h.Explain)
 			}
 		}
