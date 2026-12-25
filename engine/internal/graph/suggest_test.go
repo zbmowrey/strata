@@ -22,7 +22,7 @@ func suggestCorpus(t *testing.T) (*Graph, map[string][]float32) {
 		title := strings.ToUpper(id[:1]) + strings.ReplaceAll(id[1:], "-", " ")
 		testutil.WriteFile(t, dir, "knowledge/home/notes/"+id+".md", fmt.Sprintf("---\nid: %s\ntitle: %s\nsummary: s\ntype: fact\ntags: [%s]\ntrust: inferred\ncreated: 2026-01-01\nupdated: 2026-01-01\n%s---\n%s\n", id, title, tags, extra, body))
 		if angle >= 0 { // negative: no stored vector
-			vecs[id] = []float32{float32(3 * math.Cos(angle)), float32(3 * math.Sin(angle))} // not unit length
+			vecs[id] = []float32{float32((1 + angle) * math.Cos(angle)), float32((1 + angle) * math.Sin(angle))} // not unit length
 		}
 	}
 	add("bike-workshop", "bike", "status: active\naliases: [repair-stand]\n", "Hub note.", 0.9)
@@ -61,7 +61,7 @@ func TestSuggest(t *testing.T) {
 			row[j] = float64(i + 1)
 		}
 	})
-	if len(cut) != suggestDepth || cut[0] != (scoredPair{pair{298, 299}, 299}) {
+	if len(cut) != suggestDepth || cut[0] != (scoredPair{pair{298, 299}, 299}) || cut[suggestDepth-1].score != 200 {
 		t.Errorf("cut to %d pairs, first %v", len(cut), cut[0])
 	}
 }
