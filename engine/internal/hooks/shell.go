@@ -172,7 +172,7 @@ func (l *lexer) paren(c rune) {
 }
 
 // maxArithmetic bounds the look-ahead for the end of ((…)).
-const maxArithmetic = 1000
+const maxArithmetic = 200
 
 // arithmetic returns the index of the last parenthesis of the ((…)) that
 // starts here, or 0 when this is a subshell.
