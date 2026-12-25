@@ -51,6 +51,11 @@ Claude Code plugin are versioned together.
 
 ### Fixed
 
+- **A source that names a heading with spaces can now drift.** A ref such as `docs/a.md#Some heading` was cut at its
+  first space, read as `<dir> <rev>:<path>` and given up, so the garden, the search marker and `strata sources stamp`
+  skipped it. The heading is now dropped first. A path that itself holds a space is read when a file of that name exists.
+  On a copy of know, 81 more sources (45 notes) become checkable; 16 of them cite a deleted file, and the plan gains 10 flagged
+  notes (124 to 134).
 - **A source that cites files with a glob or a brace list can now drift.** The garden skipped refs such as
   `infra/*/values.yaml` or `infra/{tube,shelf}/tls.yaml`, so a note that rests on them was never planned for
   re-verification through them. It now checks the files they name as one set (at most 64), by date or by hash, and the
