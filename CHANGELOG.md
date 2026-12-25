@@ -64,6 +64,9 @@ Claude Code plugin are versioned together.
 
 ### Fixed
 
+- **A garden run can follow the two-reader rule.** The gardener had no way to start a subagent, so every drifted note was
+  skipped with "needs two readers". It may now start `strata:scout`, the read-only agent, and no other kind in a headless
+  run. The plan's text for `reverify-drift`, and the manual for `reverify-stale` without a verify script, ask for the same check.
 - **Search by meaning no longer switches off after a large merge.** When more than 200 documents lacked a vector, a search added
   none and used words only until someone ran `strata embed index` (3.5 hours on know on 2026-12-25). Now every search adds up
   to 200, for at most 10 seconds, and the next one continues: 315 changed notes were done after three searches on a busy Mac.
