@@ -45,7 +45,8 @@ Claude Code plugin are versioned together.
 - **A commit no longer drops baseline entries for findings that still exist.** `strata check --staged` could
   replay a cached result, recorded while the gate's tool saw an incomplete environment, and take the findings
   it lacked as fixed. The commit stage now shrinks only the baselines of built-in gates, and a cached result
-  never shrinks one at any stage. `strata check --all` still removes entries whose findings are gone, when it runs the tool.
+  never shrinks one at any stage. `strata check --all` still removes entries whose findings are gone; add
+  `--no-cache` when the clean result is already cached.
 - **A search or `show` running while a shard is re-indexed no longer loses that shard.** Each request runs
   several SQL statements joined by rowid, and re-indexing a file gives its documents new rowids, so a refresh
   committed between two statements dropped the edited document from the results without a warning. Every

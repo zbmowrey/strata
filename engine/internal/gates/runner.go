@@ -436,10 +436,12 @@ func coverage(g *Gate, files []string) func(string) bool {
 		}
 	}
 	return func(file string) bool {
-		switch g.Scope {
-		case ScopeRepo:
+		switch {
+		case g.Builtin != "": // checks exactly the files it is given, whatever its scope
+			return slices.Contains(files, file)
+		case g.Scope == ScopeRepo:
 			return true
-		case ScopePackage:
+		case g.Scope == ScopePackage:
 			return set[filepath.ToSlash(filepath.Dir(file))]
 		default:
 			return set[file]

@@ -89,6 +89,27 @@ func TestCachedResultNeverShrinksBaseline(t *testing.T) {
 	}
 }
 
+// A built-in gate checks only the files it is given, so a commit of one file
+// keeps the entries of the others, whatever scope the gate declares.
+func TestBuiltinShrinksOnlyCheckedFiles(t *testing.T) {
+	t.Parallel()
+	for _, scope := range []string{ScopeFile, ScopePackage, ScopeRepo} {
+		inst, dir := repo(t, map[string]string{"p/a.go": "package p\n\nvar A = 1 //nolint\n", "p/b.go": "package p\n\nvar B = 1 //nolint\n"})
+		cfg := cfgOf(t, "[[gate]]\nid = \"suppressions\"\nbuiltin = \"suppressions\"\nscope = \""+scope+"\"\nbaseline = \".strata/baselines/s.json\"\nstages = [\"commit\", \"ci\"]\n")
+		ctx := context.Background()
+		n, err := AcceptBaseline(ctx, inst, cfg, "suppressions", true)
+		if err != nil || n < 2 {
+			t.Fatalf("%s: accept: %d %v", scope, n, err)
+		}
+		r := &Runner{Inst: inst, Cfg: cfg, Ratchet: true}
+		runTypes(t, r, StageCommit, "p/a.go")
+		b, err := LoadBaseline(filepath.Join(dir, ".strata", "baselines", "s.json"), "suppressions")
+		if err != nil || len(b.Entries) != n {
+			t.Fatalf("%s: a commit of p/a.go left %+v (%v), want %d entries", scope, b, err, n)
+		}
+	}
+}
+
 // A per-module gate reports pass when only some modules came from the cache;
 // that mix keeps the baseline too.
 func TestPartlyCachedModulesKeepBaseline(t *testing.T) {
