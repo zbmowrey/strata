@@ -49,6 +49,7 @@ type driftShard struct {
 type driftProbe struct {
 	content          srcref.Content
 	change           srcref.Change
+	file             srcref.Ref // where it was read (srcref.Prober.Locate)
 	hashed, hasDates bool
 }
 
@@ -67,7 +68,7 @@ func (r *run) drift() error {
 	shards, keys := r.driftSources()
 	prober := srcref.NewProber()
 	probes := r.probeAll(prober, keys)
-	bodySame := func(s driftSource) bool { return prober.BodyUnchanged(r.ctx, s.file, s.hash, s.at) }
+	bodySame := func(s driftSource) bool { return prober.BodyUnchanged(r.ctx, probes[s.file].file, s.hash, s.at) }
 	for _, sh := range shards {
 		drifted, unresolved := driftEvidence(sh.srcs, probes, bodySame)
 		if len(drifted) == 0 {
@@ -209,11 +210,12 @@ func (r *run) probeAll(p *srcref.Prober, keys map[srcref.Ref]driftProbe) map[src
 		sem <- struct{}{}
 		go func() {
 			defer func() { <-sem; wg.Done() }()
+			want.file = p.Locate(r.ctx, k)
 			if want.hashed {
-				want.content = p.Content(r.ctx, k)
+				want.content = p.Content(r.ctx, want.file)
 			}
 			if want.hasDates {
-				want.change = p.LastChange(r.ctx, k)
+				want.change = p.LastChange(r.ctx, want.file)
 			}
 			mu.Lock()
 			out[k] = want

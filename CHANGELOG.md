@@ -30,6 +30,13 @@ Claude Code plugin are versioned together.
 
 ### Fixed
 
+- **The garden no longer pairs notes about different numbered records.** "L-096 is graded C" and "L-104 is graded B" were
+  planned as a contradiction. A prefix with at least 10 different numbers across an instance's claims now counts as a series
+  of records, and statements that name different ones are not compared. Reworded pairs no longer compare ratios such as
+  "0.98 times Markdown's". On know the plan falls from 34 conflicts to 2; no configuration key changed.
+- **The garden no longer reports a cited file as gone when only the checkout lacks it.** It now looks for an untracked file in
+  the main work tree, which a garden worktree never has, and for a file on the remote's default branch that the
+  checked-out branch does not have yet. A file the branch deleted is still reported.
 - **A search or `show` running while a shard is re-indexed no longer loses that shard.** Each request runs
   several SQL statements joined by rowid, and re-indexing a file gives its documents new rowids, so a refresh
   committed between two statements dropped the edited document from the results without a warning. Every
