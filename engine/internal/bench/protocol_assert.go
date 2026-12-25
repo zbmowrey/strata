@@ -149,7 +149,7 @@ func (rs *runState) firstOf(first, before []string) string {
 	if len(before) == 0 {
 		return ""
 	}
-	if m, j := rs.trace.count(before); m > 0 && j < i {
+	if m, j := rs.trace.count(before); m > 0 && (j < i || (j == i && rs.trace.cameBefore(i, before, first))) {
 		return fmt.Sprintf("%s (call %d) came before %s (call %d)", rs.trace.Calls[j].Name, j+1, strings.Join(first, " | "), i+1)
 	}
 	return ""

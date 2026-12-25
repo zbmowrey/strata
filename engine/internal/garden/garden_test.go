@@ -245,6 +245,23 @@ func TestPrivateTierNeverRead(t *testing.T) {
 	}
 }
 
+func TestFullPassKeepsNoHooks(t *testing.T) {
+	t.Parallel()
+	for _, wire := range []bool{true, false} {
+		inst := seeded(t)
+		if err := os.RemoveAll(inst.Path(".claude", "settings.json")); err != nil {
+			t.Fatal(err)
+		}
+		inst.Config.Hooks.Wire = wire
+		if _, err := Run(context.Background(), inst, Options{Now: now, Apply: true}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(inst.Path(".claude", "settings.json")); (err == nil) != wire {
+			t.Errorf("wire = %v: settings.json stat: %v", wire, err)
+		}
+	}
+}
+
 func TestIncrementalAuto(t *testing.T) {
 	t.Parallel()
 	inst := seeded(t)

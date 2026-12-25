@@ -4,7 +4,12 @@
 [engine]
 min_version = "{{.MinVersion}}"
 
-[garden]
+{{if .NoHooks}}[hooks]
+# Set by `strata init --no-hooks`: Strata writes no hooks or allowlist into
+# .claude/settings.json. To add them: set true, then run `strata upgrade`.
+wire = false
+
+{{end}}[garden]
 # Shards created on or after this date are held to write-time completeness
 # (docs/spec/14): the gardener's fix-orphan skips D-033's age gate for them.
 write_time_since = "{{.Today}}"

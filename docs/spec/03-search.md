@@ -22,7 +22,7 @@ Each rung costs roughly 5–10× the one above it. Stop at the first rung that a
 | `inbox` | `knowledge/_inbox/*.md` | first line / frontmatter |
 | `question` | `knowledge/_questions/*.md` | `## Question` first line |
 | `script` | `scripts/**/script.yaml` (+ source docstring) | manifest `name`, `summary` |
-| `playbook` | `.claude/skills/*/SKILL.md`, plugin skills | skill `name`, `description` |
+| `playbook` | `*/SKILL.md` in each `[paths] skills` folder (default `.claude/skills`); plugin skills are not indexed | skill `name`, `description` |
 | `project` | `projects/*/project.md`, `plan.md`, `handoff.md`, `log.md` entries (each dated log entry indexed as its own document `project:<slug>/log#<date>`) | project frontmatter / entry heading |
 | `private` | `knowledge/_private/**` | frontmatter; never leaves the machine (see 11) |
 

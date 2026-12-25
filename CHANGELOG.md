@@ -42,6 +42,13 @@ Claude Code plugin are versioned together.
 
 ### Fixed
 
+- **`strata init --no-hooks` is remembered.** A new `config.toml` stores the choice as `[hooks] wire = false`, and
+  `init`, `upgrade`, `doctor --fix` and the gardener no longer add the hooks or the permission allowlist. For an instance
+  set up earlier with `--no-hooks`, add that key by hand: `init --no-hooks` warns but does not edit an existing `config.toml`.
+- **The `kb-first` eval sees files read through the shell.** `cat`, `grep`, `rg` and similar before the first search now fail
+  it, also within one shell line (new pattern `ShellRead`).
+- **Six spec statements now match the code:** the hook fallback path, the plugin's hook check, the `strata_search` input, the
+  status line's garden states, plugin skills in the index, and when the engine starts `claude`.
 - **A commit no longer drops baseline entries for findings that still exist.** `strata check --staged` could
   replay a cached result, recorded while the gate's tool saw an incomplete environment, and take the findings
   it lacked as fixed. The commit stage now shrinks only the baselines of built-in gates, and a cached result

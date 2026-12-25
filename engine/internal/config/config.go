@@ -240,6 +240,9 @@ type Hooks struct {
 	StopNudge              string `toml:"stop_nudge"`
 	PreEditContext         bool   `toml:"pre_edit_context"`
 	SessionStartGardenAuto bool   `toml:"session_start_garden_auto"`
+	// Wire lets Strata write its hooks and permission allowlist into
+	// .claude/settings.json; `init --no-hooks` stores false.
+	Wire bool `toml:"wire"`
 }
 
 // Garden holds gardener settings.
@@ -353,7 +356,7 @@ func Default() Config {
 		Scripts:  Scripts{DefaultRuntime: "go", CatalogSplitAt: 50},
 		Projects: Projects{StaleAfter: Days(30), AdhocRetention: Days(30)},
 		Gates:    Gates{StopMaxBlocks: 3, EditBudget: Duration{Seconds: 2}},
-		Hooks:    Hooks{PreEditContext: true, StopNudge: "once", SessionStartGardenAuto: true},
+		Hooks:    Hooks{PreEditContext: true, StopNudge: "once", SessionStartGardenAuto: true, Wire: true},
 		Garden: Garden{
 			Forge: "auto", BranchPrefix: "garden/", BenchTolerance: 0.02, OrphanMinAgeDays: 30, SupersededGraceDays: 30, AgingDays: 90, LeaseTTL: Duration{Seconds: 1800}, MaxAttempts: 3,
 			AutoLaunch: "off", SourceDrift: true, Model: "opus", Effort: "medium", Agent: "strata:gardener", MaxRun: Duration{Seconds: 5400},
