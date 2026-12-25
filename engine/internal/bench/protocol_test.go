@@ -219,11 +219,11 @@ func TestSplitCommands(t *testing.T) {
 		"# don't; stop\nls # it's": {"", "ls "},
 		"echo a#b; ls":             {"echo a#b", " ls"},
 		"echo 'open; ls":           {"echo 'open; ls"},
-		`out="$(cd "$DIR" && strata run foo)"; ls`:                                     {`out="$(cd "$DIR" && strata run foo)"`, " ls", `cd "$DIR" `, " strata run foo"},
+		`out="$(cd "$DIR" && strata run foo)"; ls`:                                     {`cd "$DIR" `, " strata run foo", `out="$(cd "$DIR" && strata run foo)"`, " ls"},
 		"cat > a.md <<'EOF'\nFiles we don't own; skipped\nEOF\nstrata run count":       {"cat > a.md <<'EOF'", "strata run count"},
-		"strata capture \"$(cat <<'EOF'\nsays \"a; b\", don't\nEOF\n)\" --type gotcha": {"strata capture \"$(cat <<'EOF'\n)\" --type gotcha", "cat <<'EOF'", ""},
+		"strata capture \"$(cat <<'EOF'\nsays \"a; b\", don't\nEOF\n)\" --type gotcha": {"cat <<'EOF'", "", "strata capture \"$(cat <<'EOF'\n)\" --type gotcha"},
 		"echo \"see <<EOF\nno end; here\"; ls":                                         {"echo \"see <<EOF\nno end; here\"", " ls"},
-		`out="$(cd /x && strata run foo)"; ls`:                                         {`out="$(cd /x && strata run foo)"`, " ls", "cd /x ", " strata run foo"},
+		`out="$(cd /x && strata run foo)"; ls`:                                         {"cd /x ", " strata run foo", `out="$(cd /x && strata run foo)"`, " ls"},
 	} {
 		var got []string
 		for _, c := range splitCommands(line) {
@@ -266,6 +266,14 @@ func TestFirstOfSeesShellReads(t *testing.T) {
 		{[]string{"for f in *.py; do sed -n 1,20p $f; done", search}, false},
 		{[]string{"ls *.py | xargs -n 1 cat", search}, false},
 		{[]string{"LC_ALL=C rg pool", search}, false},
+		{[]string{`echo "$(strata search hang)"; cat a.py`}, true},
+		{[]string{"ls |\n  head -20", search}, true},
+		{[]string{`echo "$(cat a.py)"; ` + search}, false},
+		{[]string{"x=$(cat a.py)", search}, false},
+		{[]string{"if ! grep -q pool a.py; then ls; fi", search}, false},
+		{[]string{"timeout 5 cat a.py", search}, false},
+		{[]string{"git -C . --no-pager grep pool", search}, false},
+		{[]string{`LC_ALL="a b" cat a.py`, search}, false},
 	} {
 		tr := &Trace{}
 		for _, c := range tc.cmds {

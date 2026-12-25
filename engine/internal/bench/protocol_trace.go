@@ -160,11 +160,15 @@ func (tp toolPattern) index(c Call) int {
 // and Glob do. A command fed by a pipe (`strata show x | head`) is no read.
 const shellRead = "ShellRead"
 
+// shellReaders matches a program that reads files, with its path if it has one.
+const shellReaders = `(?:[^\s()]*/)?(?:cat|bat|head|tail|less|more|nl|sed|awk|grep|egrep|fgrep|rg|ag|find|fd|tree|git\s+(?:-C\s+\S+\s+|-\S+\s+)*grep)(?:\s|$)`
+
 var (
-	reShellReader = regexp.MustCompile(`^(?:\S*/)?(?:cat|bat|head|tail|less|more|nl|sed|awk|grep|egrep|fgrep|rg|ag|find|fd|tree|git\s+grep)(?:\s|$)`)
+	reShellReader = regexp.MustCompile(`^` + shellReaders)
+	reSubstReader = regexp.MustCompile(`\$\(\s*` + shellReaders)
 	// reShellLead is what may stand before the program: a group or loop
-	// keyword, an assignment, or a wrapper such as xargs with its flags.
-	reShellLead = regexp.MustCompile(`^(?:[({\s]+|(?:do|then|else|if|while|time|command|sudo)\s+|[A-Za-z_]\w*=\S*\s+)+`)
+	// keyword, an assignment, or a wrapper.
+	reShellLead = regexp.MustCompile(`^(?:[({\s]+|(?:!|do|then|else|if|elif|while|until|time|command|sudo|env)\s+|timeout\s+(?:-\S+\s+)*\S+\s+|[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|\S*)\s+)+`)
 	reXargs     = regexp.MustCompile(`^xargs\s+(?:-\S+\s+(?:\d+\s+|\{\}\s+)?)*`)
 )
 
@@ -176,11 +180,14 @@ type shellCmd struct {
 }
 
 func (c shellCmd) reads() bool {
+	if strings.Contains(c.text, "<<") {
+		return false // a heredoc is input written in the line itself
+	}
 	text := reShellLead.ReplaceAllString(c.text, "")
 	if arg := reXargs.ReplaceAllString(text, ""); arg != text {
 		return reShellReader.MatchString(arg)
 	}
-	return !c.piped && !strings.Contains(text, "<<") && reShellReader.MatchString(text)
+	return !c.piped && reShellReader.MatchString(text) || reSubstReader.MatchString(c.text)
 }
 
 // reShellToken matches one piece of a shell line: an escaped character, a
@@ -192,14 +199,17 @@ var reShellToken = regexp.MustCompile(`(?s)\\.|'[^']*'?|"(?:\\.|\$\((?:[^()]|\([
 // splitCommands splits a shell line into its simple commands at `&&`, `||`,
 // `;`, `|` and newlines, as the shell does: an operator that is quoted,
 // escaped, in a comment or in a heredoc body does not split. The commands of a
-// substitution in double quotes follow the command that holds it.
+// substitution in double quotes come before the command that holds it, as
+// they run.
 func splitCommands(line string) []shellCmd {
-	var out, inner []shellCmd
+	var out []shellCmd
 	var b strings.Builder
 	piped := false
 	line = dropHeredocs(line)
 	for _, tok := range reShellToken.FindAllString(line, -1) {
 		switch {
+		case tok == "\n" && piped && strings.TrimSpace(b.String()) == "":
+			// the pipe goes on in the next line
 		case tok == "&&" || tok == "||" || tok == ";" || tok == "|" || tok == "\n":
 			out = append(out, shellCmd{b.String(), piped})
 			b.Reset()
@@ -208,12 +218,12 @@ func splitCommands(line string) []shellCmd {
 			b.WriteString(tok)
 			if _, sub, ok := strings.Cut(tok, "$("); ok && tok[0] == '"' {
 				if end := strings.LastIndexByte(sub, ')'); end >= 0 {
-					inner = append(inner, splitCommands(sub[:end])...)
+					out = append(out, splitCommands(sub[:end])...)
 				}
 			}
 		}
 	}
-	return append(append(out, shellCmd{b.String(), piped}), inner...)
+	return append(out, shellCmd{b.String(), piped})
 }
 
 // bashCommands returns the non-empty simple commands of a Bash call, a path to

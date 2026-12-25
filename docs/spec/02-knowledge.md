@@ -234,7 +234,7 @@ Mirrors the domain tree. Archived shards keep their ids (links still resolve; `s
 
 ## 9. Playbooks (Claude Code skills)
 
-Procedures that need judgment live as Claude Code skills in `.claude/skills/<name>/SKILL.md` (repo-specific) and in the plugin (Strata's own). Strata indexes them as `kind:playbook` using the skill's `name` and `description` frontmatter plus body, so `strata search` finds them alongside shards and scripts. Strata does not add required frontmatter to skills (they must remain valid skills); optional `tags`, `aliases`, `scripts`, `shards` keys are read if present. `strata new playbook <name>` scaffolds one.
+Procedures that need judgment live as Claude Code skills in `.claude/skills/<name>/SKILL.md` (repo-specific) and in the plugin (Strata's own). Strata indexes the repo's skills (the `[paths] skills` folders), not the plugin's, as `kind:playbook` using the skill's `name` and `description` frontmatter plus body, so `strata search` finds them alongside shards and scripts. Strata does not add required frontmatter to skills (they must remain valid skills); optional `tags`, `aliases`, `scripts`, `shards` keys are read if present. `strata new playbook <name>` scaffolds one.
 
 ## 10. Writing rules (what goes in, what stays out)
 
