@@ -81,11 +81,18 @@ func TestShardRules(t *testing.T) {
 		"short id":             {"id: good-shard", "id: ab", RuleIDFormat},
 		"expires not a date":   {"occurrences: 2", "expires: soon", RuleDate},
 		"expires timestamp":    {"occurrences: 2", "expires: 2027-01-01T10:00:00Z", RuleDate},
+		"decision no scope":    {"type: fact", "type: decision", RuleDecisionPath},
 	}
 	for name, tc := range cases {
 		src := strings.Replace(good, tc.from, tc.to, 1)
 		if got := shard(t, src, "d/t/good-shard.md", k, false); !slices.Contains(got, tc.rule) {
 			t.Errorf("%s: want %s, got %v", name, tc.rule, got)
+		}
+	}
+	for _, scope := range []string{"applies_to: []", "applies_to: [\"~/code/other/**\"]"} {
+		src := strings.Replace(strings.Replace(good, "type: fact", "type: decision", 1), "occurrences: 2", scope, 1)
+		if got := shard(t, src, "d/t/good-shard.md", k, false); slices.Contains(got, RuleDecisionPath) {
+			t.Errorf("decision with %s: %v", scope, got)
 		}
 	}
 	if got := shard(t, strings.Replace(good, "occurrences: 2", "expires: 2027-03-31", 1), "d/t/good-shard.md", k, false); len(got) != 0 {
