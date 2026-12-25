@@ -34,7 +34,7 @@ Binary: `strata`. All commands run from anywhere inside an instance (repo root d
 |---|---|
 | `search` | `strata search <query…> [--kind K]… [--type T] [--tag T]… [--limit N] [--also Q]… [--explain] [--private] [--archived] [--scope local\|fleet\|all\|none\|<search scope>,…]` |
 | `show` | `strata show <id[#section]>… [--stdin] [--links 0-2] [--budget TOKENS] [--meta\|--body\|--brief]` |
-| `related` | `strata related <id> [--depth 1\|2] [--limit N]` |
+| `related` | `strata related <id> [--depth 1\|2] [--limit N]`; `strata related --suggest [--limit N]` (pairs that should probably be linked, [03](03-search.md) §6.3) |
 | `context` | `strata context <path>… [--limit N]` |
 | `map` | `strata map [domain] [--depth 1-3]` |
 

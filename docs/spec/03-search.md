@@ -208,6 +208,14 @@ An `id#section` show and `--body` add nothing; `--meta` and `--brief` (and `--li
 
 Neighbors in the link graph (outbound, inbound, shared tags weighted by IDF), as `line` rows with the relationship (`→`, `←`, `#tag`).
 
+**`strata related --suggest [--limit N]`** takes no id and lists pairs of notes that should probably be linked, best first (default 15; 0 or less lists every ranked pair). It only lists: about half of the suggestions deserve a link (know R-33: a blind judge accepted 26 of 50), so an agent reads both notes and decides. It never writes a link and embeds nothing.
+
+- **Compared:** live public shards (status active, draft or unset). A pair joined by any indexed link or `departs_from`, in either direction or through an alias, is never listed.
+- **Ranking:** two lists of unlinked pairs, each cut at 5,000, joined by reciprocal rank (`1 / (60 + rank)`, summed). One is Adamic-Adar over wikilinks and tags: each shared neighbor or tag adds `1 / ln(its number of neighbors)`. The other is the cosine of the stored embeddings. Only positive values enter a list, and ties go by the two ids. **Siblings are skipped** after ranking: two ids that are equal once one or two leading words are dropped from each (`python-security`, `rust-security`) treat one subject for two languages or apps.
+- **Missing embeddings:** a shard without a stored vector is ranked by links and tags alone, and a warning on stderr counts such shards; `strata embed index` fills them.
+- **Output:** two rows per pair, `<score>  <id> — <title>` and the other note under it. `json`: `{"v": 1, "without_vector": N, "suggestions": [{"a", "a_title", "b", "b_title", "score"}]}`; `jsonl`: one suggestion per line.
+- **Not yet:** a pair somebody turned down is listed again. `distinct_from` (not a duplicate) and `compatible_with` (no contradiction) do not say that a link is unwanted, so they hide nothing here.
+
 ### 6.4 `strata context <path…>`
 
 Documents whose `applies_to` globs match the given code paths, plus scripts whose manifest `applies_to` match, ranked by glob specificity. A path inside the instance is matched instance-relative; a path outside it stays absolute and is matched by globs that start with `~/` (expanded to the home directory), so a decision recorded in one repository about another is found. The pre-edit advisory does the same for files outside the instance. Used by the pre-edit advisory hook ([08](08-claude-integration.md) §4.2) and directly by Claude before working in an unfamiliar area.

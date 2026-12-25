@@ -14,6 +14,11 @@ func open(t *testing.T) *Graph {
 	t.Helper()
 	dir := testutil.CopyFixture(t, "instance-basic")
 	testutil.WriteFile(t, dir, "knowledge/x/y/via-alias.md", "---\nid: via-alias\ntitle: T\nsummary: s\ntype: fact\ntags: [unique-tag]\nstatus: active\ntrust: inferred\ncreated: 2026-01-01\nupdated: 2026-01-01\n---\nSee [[pg-pool]] and [[via-alias]].\n")
+	return openDir(t, dir)
+}
+
+func openDir(t *testing.T, dir string) *Graph {
+	t.Helper()
 	inst, err := config.Open(dir, "")
 	if err != nil {
 		t.Fatal(err)
