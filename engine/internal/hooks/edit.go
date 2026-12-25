@@ -104,7 +104,7 @@ func (h *handler) guard(abs, rel string) string {
 	}
 	cur, err := os.ReadFile(abs) //nolint:gosec // G304: the path Claude is about to edit, inside the instance
 	if err != nil {
-		return h.ownerGuard(rel, nil) // new file
+		return h.ownerGuard(abs, rel, nil) // new file
 	}
 	if msg := generatedMessage(rel, cur); msg != "" {
 		return msg
@@ -119,7 +119,7 @@ func (h *handler) guard(abs, rel string) string {
 			return fmt.Sprintf("strata: %s touches the managed block %s — edit outside its begin and end markers (a Write must keep the block verbatim); regenerate with %#q", rel, b.m.BeginPrefix+"…", b.cmd)
 		}
 	}
-	return h.ownerGuard(rel, cur)
+	return h.ownerGuard(abs, rel, cur)
 }
 
 // generatedMessage is the block message for a fully generated file ("" for

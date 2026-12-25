@@ -81,7 +81,10 @@ func Decode(r io.Reader) (*Input, error) {
 
 // EditPath returns the absolute path an edit tool targets ("" if none).
 func (in *Input) EditPath() string {
-	var e EditInput
+	var e struct {
+		FilePath     string `json:"file_path"`
+		NotebookPath string `json:"notebook_path"`
+	}
 	if json.Unmarshal(in.ToolInput, &e) != nil {
 		return ""
 	}

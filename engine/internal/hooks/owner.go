@@ -8,8 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/pelletier/go-toml/v2"
-
 	"github.com/zbmowrey/strata/engine/internal/config"
 	"github.com/zbmowrey/strata/engine/internal/doc"
 	"github.com/zbmowrey/strata/engine/internal/gates"
@@ -23,23 +21,56 @@ const configFile = ".strata/config.toml"
 // document and one that switches off a gate or this guard, unless the owner
 // answered a question that names the file (docs/spec/08 §4.2). cur is nil
 // for a new file. It returns a block message, or "".
-func (h *handler) ownerGuard(rel string, cur []byte) string {
+func (h *handler) ownerGuard(abs, rel string, cur []byte) string {
 	if !h.inst.Config.Hooks.OwnerGuard {
 		return ""
 	}
 	next, sure := applyEdit(cur, h.in.Edit())
+	for _, r := range h.aliases(abs, rel) {
+		if msg := h.guardEdit(r, cur, next, sure); msg != "" {
+			return msg
+		}
+	}
+	return ""
+}
+
+// aliases returns rel and, when a symlink leads elsewhere in the instance,
+// the path of the real file.
+func (h *handler) aliases(abs, rel string) []string {
+	dir, err := filepath.EvalSymlinks(filepath.Dir(abs))
+	if err != nil {
+		return []string{rel}
+	}
+	target := filepath.Join(dir, filepath.Base(abs))
+	if t, err := filepath.EvalSymlinks(target); err == nil {
+		target = t
+	}
+	if r, ok := h.rel(target); ok && r != rel {
+		return []string{rel, r}
+	}
+	return []string{rel}
+}
+
+// sameFile compares instance paths without case, as macOS and Windows do.
+func sameFile(rel, want string) bool { return strings.EqualFold(rel, want) }
+
+func hasDir(rel, dir string) bool {
+	return len(rel) > len(dir) && strings.EqualFold(rel[:len(dir)], dir) && rel[len(dir)] == '/'
+}
+
+func (h *handler) guardEdit(rel string, cur, next []byte, sure bool) string {
 	switch {
 	case h.isQuestion(rel):
 		if ownerAnswered(rel, cur) || ownerAnswered(rel, next) {
 			return fmt.Sprintf("strata: %s: only the owner writes or changes an owner's answer — leave it, or raise a new question with `strata questions ask`", rel)
 		}
-	case rel == gates.File && cur != nil:
+	case sameFile(rel, gates.File) && cur != nil:
 		if why := gatesOff(cur, next, sure); why != "" {
 			return h.unlessAllowed(rel, "", why+", and gates are never weakened to pass — fix the cause")
 		}
-	case rel == configFile && cur != nil:
+	case sameFile(rel, configFile) && cur != nil:
 		if !sure || !guardOn(next) {
-			return h.unlessAllowed(rel, "", "this edit switches off [hooks] owner_guard, or strata cannot tell that it does not")
+			return h.unlessAllowed(rel, "", "this edit switches off [hooks] owner_guard, leaves a configuration strata cannot load, or cannot be checked")
 		}
 	default:
 		if id, ok := h.userStated(rel, cur); ok {
@@ -68,7 +99,7 @@ func (h *handler) unlessAllowed(rel, id, why string) string {
 
 // userStated reports a knowledge document with trust: user-stated, and its id.
 func (h *handler) userStated(rel string, raw []byte) (string, bool) {
-	if !h.isKnowledge(rel) || path.Ext(rel) != ".md" || raw == nil {
+	if !hasDir(rel, h.inst.Config.Paths.Knowledge) || !strings.EqualFold(path.Ext(rel), ".md") || raw == nil {
 		return "", false
 	}
 	d, _ := doc.Parse(rel, raw)
@@ -76,7 +107,7 @@ func (h *handler) userStated(rel string, raw []byte) (string, bool) {
 }
 
 func (h *handler) isQuestion(rel string) bool {
-	return strings.HasPrefix(rel, h.inst.Config.Paths.Knowledge+"/_questions/")
+	return hasDir(rel, h.inst.Config.Paths.Knowledge+"/_questions")
 }
 
 // ownerAnswered reports a question file that claims an owner's answer.
@@ -105,10 +136,11 @@ func gatesOff(cur, next []byte, sure bool) string {
 	return ""
 }
 
-// guardOn reports whether config text keeps owner_guard on.
+// guardOn reports whether config text is valid and keeps owner_guard on; the
+// hooks let everything pass when the configuration does not load.
 func guardOn(raw []byte) bool {
-	c := config.Default()
-	return toml.Unmarshal(raw, &c) == nil && c.Hooks.OwnerGuard
+	c, _, err := config.Parse(raw)
+	return err == nil && c.Hooks.OwnerGuard
 }
 
 // applyEdit returns the file as the edit tool would leave it; ok is false
@@ -150,13 +182,15 @@ func (h *handler) bashGuard() string {
 			return "strata: only the owner runs `strata questions answer --owner`, in their own terminal — tell them the question id and stop there"
 		}
 	}
-	for _, abs := range writeTargets(cmds, h.in.CWD) {
+	for _, abs := range writeTargets(cmds, h.in.CWD, h.inst.Root) {
 		rel, ok := h.rel(abs)
 		if !ok {
 			continue
 		}
-		if msg := h.bashWrite(abs, rel); msg != "" {
-			return msg
+		for _, r := range h.aliases(abs, rel) {
+			if msg := h.bashWrite(abs, r); msg != "" {
+				return msg
+			}
 		}
 	}
 	return ""
@@ -183,7 +217,7 @@ func (h *handler) bashWrite(abs, rel string) string {
 		}
 		return ""
 	}
-	if rel == gates.File || rel == configFile {
+	if sameFile(rel, gates.File) || sameFile(rel, configFile) {
 		return h.unlessAllowed(rel, "", "strata cannot check a Bash write to this file for a gate switched off; make the change with the Edit tool")
 	}
 	if id, ok := h.userStated(rel, cur); ok {
@@ -210,6 +244,14 @@ func answersAsOwner(words []string) bool {
 
 // absFrom resolves a shell word to a path from dir.
 func absFrom(dir, word string) string {
+	for _, v := range []string{"$PWD/", "${PWD}/"} {
+		word = strings.TrimPrefix(word, v)
+	}
+	for _, v := range []string{"$HOME/", "${HOME}/"} {
+		if rest, ok := strings.CutPrefix(word, v); ok {
+			word = "~/" + rest
+		}
+	}
 	if rest, ok := strings.CutPrefix(word, "~/"); ok {
 		if home, err := os.UserHomeDir(); err == nil {
 			return filepath.Join(home, rest)

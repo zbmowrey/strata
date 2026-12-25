@@ -37,7 +37,7 @@ func AgentSession() string {
 }
 
 // AnswerAsOwner records the owner's own words as the answer to an open
-// question. With allow, agents may change the documents the question names
+// question, below any text already there. With allow, agents may change the documents the question names
 // under blocking until it is applied. The caller has checked that a person
 // is typing.
 func (s *Store) AnswerAsOwner(id, answer string, allow bool) (string, error) {
@@ -62,7 +62,8 @@ func (s *Store) AnswerAsOwner(id, answer string, allow bool) (string, error) {
 		if !ok {
 			return nil, fail.New(fail.Usage, "add an `## Answer` section to "+rel, "question %s has no Answer section", id)
 		}
-		next := slices.Concat(d.Raw[:h.Start], []byte("## Answer\n"+answer+"\n"), d.Raw[h.End:])
+		text := strings.TrimSpace(answerText(d) + "\n\n" + answer) // text already there stays
+		next := slices.Concat(d.Raw[:h.Start], []byte("## Answer\n"+text+"\n"), d.Raw[h.End:])
 		return setKeys(next, [2]string{keyStatus, statusAnswered}, [2]string{"answered", s.today()},
 			[2]string{KeyAnsweredBy, ByOwner}, [2]string{KeyAllowsEdit, allows})
 	}); err != nil {

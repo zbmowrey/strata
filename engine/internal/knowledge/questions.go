@@ -130,11 +130,10 @@ func (s *Store) Answer(id string) (string, error) {
 		return "", fail.Wrap(fail.Partial, "list questions with `strata questions list`", err)
 	}
 	d, _ := doc.Parse(rel, raw)
-	answer := sectionText(d, "Answer")
-	if i := strings.Index(answer, answerPlaceholder); i >= 0 {
-		answer = strings.TrimSpace(answer[:i] + answer[strings.Index(answer[i:], "-->")+i+3:])
+	if d.Meta.String(KeyAnsweredBy) == ByOwner {
+		return "", fail.New(fail.Usage, "ask a new question", "the owner already answered question %s", id)
 	}
-	if answer == "" {
+	if answerText(d) == "" {
 		return "", fail.New(fail.Usage, "write the answer under `## Answer` in "+rel+", then run this again", "question %s has no answer yet", id)
 	}
 	if _, err := s.edit(rel, func(b []byte) ([]byte, error) {
@@ -143,6 +142,17 @@ func (s *Store) Answer(id string) (string, error) {
 		return "", err
 	}
 	return rel, nil
+}
+
+// answerText returns what is written under ## Answer, without the placeholder.
+func answerText(d *doc.Doc) string {
+	answer := sectionText(d, "Answer")
+	i := strings.Index(answer, answerPlaceholder)
+	if i < 0 {
+		return answer
+	}
+	_, after, _ := strings.Cut(answer[i:], "-->")
+	return strings.TrimSpace(answer[:i] + after)
 }
 
 // Apply marks an answered question applied (the gardener's apply-answer
