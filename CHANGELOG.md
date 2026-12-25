@@ -11,8 +11,9 @@ Claude Code plugin are versioned together.
 - **Modules (prototype): read another repository's notes at a pinned commit.** A repository declares
   `[[modules]]`, and the other one allows it with `[export] paths`; `strata modules sync` copies only the
   exported notes, `strata search --module <name>` searches them and `strata show <name>:<id>` reads one.
-  Nothing is written in the other repository, its scripts are not run, and a search without `--module` is
-  unchanged ([docs/spec/15-modules.md](docs/spec/15-modules.md)).
+  A note the other repository deletes or makes private is withdrawn from older pins too. Nothing is
+  written in the other repository, its scripts are not run, and a search without `--module` is unchanged
+  ([docs/spec/15-modules.md](docs/spec/15-modules.md)).
 
 ### Changed
 

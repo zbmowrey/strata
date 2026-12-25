@@ -311,3 +311,186 @@ func TestProviderChangesLeaveNoTrace(t *testing.T) {
 		t.Errorf("moved knowledge directory: %+v %v", res, err)
 	}
 }
+
+// The lock file is tracked by git, so a name in it can come from anyone. One
+// that is not a module name must delete nothing, inside the cache or outside.
+func TestLockNamesCannotLeaveTheCache(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"../../../knowledge", "../../../../victim", "x/../../../../knowledge", "", ".", "..", "/", "pool/knowledge", "Pool"} {
+		inst, provider := pair(t, opsExport)
+		if _, _, err := syncPool(t, inst.Root, false); err != nil {
+			t.Fatal(err)
+		}
+		// The instance one level down, so that its neighbour is ours to lose.
+		root := filepath.Join(inst.Root, "home")
+		testutil.WriteFile(t, inst.Root, "victim/keep.txt", "keep")
+		testutil.WriteFile(t, root, "knowledge/own/mine.md", "mine")
+		testutil.WriteFile(t, root, ".strata/config.toml", "[[modules]]\nname = \"pool\"\npath = \""+provider+"\"\n")
+		in, _, err := syncPool(t, root, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lock := "['" + name + "']\npath = 'x'\ncommit = 'y'\ndate = 'z'\n"
+		testutil.WriteFile(t, root, ".strata/"+LockFile, lock)
+		if gone, err := Tidy(in); err == nil || !strings.Contains(err.Error(), "not a module name") {
+			t.Errorf("Tidy accepted the name %q: %v %v", name, gone, err)
+		}
+		if _, _, err := syncPool(t, root, true); err == nil {
+			t.Errorf("Sync accepted the name %q", name)
+		}
+		for _, kept := range []string{"victim/keep.txt", "home/knowledge/own/mine.md", "home/.strata/cache/modules/pool/knowledge/ops/a.md"} {
+			if _, err := os.Stat(filepath.Join(inst.Root, filepath.FromSlash(kept))); err != nil {
+				t.Errorf("the name %q deleted %s", name, kept)
+			}
+		}
+		if raw, err := os.ReadFile(filepath.Join(root, ".strata", LockFile)); err != nil || string(raw) != lock {
+			t.Errorf("the name %q: the lock file was rewritten: %s %v", name, raw, err)
+		}
+	}
+}
+
+// A link in place of the cache, or of the lock file, would send deletes and
+// writes to where it points.
+func TestLinksCannotRedirectTheCache(t *testing.T) {
+	t.Parallel()
+	for link, target := range map[string]string{
+		".strata/cache/modules": "../../knowledge",
+		".strata/cache":         "../outer",
+		".strata/" + LockFile:   "../other.toml",
+	} {
+		inst, _ := pair(t, opsExport)
+		testutil.WriteFile(t, inst.Root, "knowledge/own/mine.md", "mine")
+		testutil.WriteFile(t, inst.Root, "outer/modules/own/mine.md", "mine")
+		testutil.WriteFile(t, inst.Root, "other.toml", "[tool]\nkey = 'mine'\n")
+		at := filepath.Join(inst.Root, filepath.FromSlash(link))
+		if err := os.MkdirAll(filepath.Dir(at), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, at); err != nil {
+			t.Fatal(err)
+		}
+		if gone, err := Tidy(inst); err == nil {
+			t.Errorf("%s is a link, but Tidy removed %v", link, gone)
+		}
+		if _, _, err := syncPool(t, inst.Root, false); err == nil {
+			t.Errorf("%s is a link, but Sync went on", link)
+		}
+		for name, want := range map[string]string{"knowledge/own/mine.md": "mine", "outer/modules/own/mine.md": "mine", "other.toml": "[tool]\nkey = 'mine'\n"} {
+			if got, err := os.ReadFile(filepath.Join(inst.Root, filepath.FromSlash(name))); err != nil || string(got) != want {
+				t.Errorf("%s is a link: %s = %q %v", link, name, got, err)
+			}
+		}
+	}
+}
+
+// Links inside the cache are removed, never followed.
+func TestLinksInTheCopyAreNotFollowed(t *testing.T) {
+	t.Parallel()
+	for _, link := range []string{"pool", "old", "pool/knowledge", "pool/knowledge/ops", "pool/knowledge/ops/a.md"} {
+		inst, _ := pair(t, opsExport)
+		if _, _, err := syncPool(t, inst.Root, false); err != nil {
+			t.Fatal(err)
+		}
+		testutil.WriteFile(t, inst.Root, "own/ops/a.md", "mine")
+		testutil.WriteFile(t, inst.Root, "own/mine.md", "mine")
+		target := filepath.Join(inst.Root, "own")
+		switch filepath.Base(link) {
+		case "ops":
+			target = filepath.Join(target, "ops")
+		case "a.md":
+			target = filepath.Join(target, "ops", "a.md")
+		}
+		at := filepath.Join(Dir(inst, ""), filepath.FromSlash(link))
+		if err := os.RemoveAll(at); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, at); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Tidy(inst); err != nil {
+			t.Errorf("%s: tidy: %v", link, err)
+		}
+		if _, res, err := syncPool(t, inst.Root, false); err != nil || res.Files != 3 {
+			t.Errorf("%s: sync: %+v %v", link, res, err)
+		}
+		if raw, err := os.ReadFile(filepath.Join(Dir(inst, "pool"), "knowledge", "ops", "a.md")); err != nil || string(raw) != "alpha\n" {
+			t.Errorf("%s: the copy holds %q %v", link, raw, err)
+		}
+		for _, name := range []string{"own/ops/a.md", "own/mine.md"} {
+			if raw, err := os.ReadFile(filepath.Join(inst.Root, filepath.FromSlash(name))); err != nil || string(raw) != "mine" {
+				t.Errorf("%s: %s = %q %v", link, name, raw, err)
+			}
+		}
+	}
+}
+
+// A note the provider deleted, made private or turned into a link on main is
+// withdrawn, also for a consumer pinned to a commit that still has it.
+func TestWithdrawnNoteLeavesOldPins(t *testing.T) {
+	t.Parallel()
+	const note = "knowledge/ops/a.md"
+	for how, withdraw := range map[string]func(dir string) error{
+		"deleted": func(dir string) error { return os.Remove(filepath.Join(dir, note)) },
+		"made private": func(dir string) error {
+			if err := os.MkdirAll(filepath.Join(dir, "knowledge", "_private"), 0o750); err != nil {
+				return err
+			}
+			return os.Rename(filepath.Join(dir, note), filepath.Join(dir, "knowledge", "_private", "a.md"))
+		},
+		"moved out of the export": func(dir string) error {
+			return os.Rename(filepath.Join(dir, note), filepath.Join(dir, "knowledge", "a.md"))
+		},
+		"made a link": func(dir string) error {
+			if err := os.Remove(filepath.Join(dir, note)); err != nil {
+				return err
+			}
+			return os.Symlink("empty.md", filepath.Join(dir, note))
+		},
+	} {
+		inst, provider := pair(t, opsExport)
+		if _, _, err := syncPool(t, inst.Root, false); err != nil {
+			t.Fatal(err)
+		}
+		testutil.WriteFile(t, Dir(inst, "pool"), ".strata/index.db", "alpha")
+		if err := withdraw(provider); err != nil {
+			t.Fatal(err)
+		}
+		commit(t, provider)
+		if st, err := Status(t.Context(), inst); err != nil || !strings.Contains(st[0].Problem, "sync again") {
+			t.Errorf("%s: status: %+v %v", how, st, err)
+		}
+		if _, res, err := syncPool(t, inst.Root, false); err != nil || res.Files != 2 || res.Moved || strings.Contains(copied(t, inst), "alpha") {
+			t.Errorf("%s: the old pin still hands it out: %+v %v", how, res, err)
+		}
+		if st, err := Status(t.Context(), inst); err != nil || st[0].Problem != "" || st[0].Files != 2 {
+			t.Errorf("%s: status after the sync: %+v %v", how, st, err)
+		}
+		if err := os.RemoveAll(Dir(inst, "")); err != nil {
+			t.Fatal(err)
+		}
+		if _, res, err := syncPool(t, inst.Root, false); err != nil || res.Files != 2 || strings.Contains(copied(t, inst), "alpha") {
+			t.Errorf("%s: an empty cache got it from the old pin: %+v %v", how, res, err)
+		}
+	}
+}
+
+// When a moved pin changes a note, its old text must not stay in the index;
+// when it only adds notes, the index is kept.
+func TestMovedPinAndTheIndex(t *testing.T) {
+	t.Parallel()
+	inst, provider := pair(t, opsExport)
+	if _, _, err := syncPool(t, inst.Root, false); err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteFile(t, Dir(inst, "pool"), ".strata/index.db", "alpha")
+	testutil.WriteFile(t, provider, "knowledge/ops/new.md", "new\n")
+	commit(t, provider)
+	if _, res, err := syncPool(t, inst.Root, true); err != nil || res.Changed != 1 || !strings.Contains(copied(t, inst), "index.db") {
+		t.Errorf("a note added: %+v %v", res, err)
+	}
+	testutil.WriteFile(t, provider, "knowledge/ops/a.md", "cleaned\n")
+	commit(t, provider)
+	if _, res, err := syncPool(t, inst.Root, true); err != nil || res.Changed != 1 || strings.Contains(copied(t, inst), "alpha") {
+		t.Errorf("a note cleaned: %+v %v", res, err)
+	}
+}

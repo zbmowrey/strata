@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/zbmowrey/strata/engine/internal/config"
 	"github.com/zbmowrey/strata/engine/internal/fail"
+	"github.com/zbmowrey/strata/engine/internal/fsutil"
 )
 
 // Local names the home instance in a module selection; All is every module.
@@ -138,10 +140,16 @@ func Open(inst *config.Instance, name string) (*Module, error) {
 	return &Module{Name: name, Pin: pin, Inst: copied}, nil
 }
 
-// ReadLock loads the pins (empty when there is no lock file).
+// ReadLock loads the pins (empty when there is no lock file). The file is
+// tracked by git, so its names are checked like declared ones: they become
+// directories that Sync and Tidy delete.
 func ReadLock(inst *config.Instance) (map[string]Pin, error) {
 	pins := map[string]Pin{}
-	raw, err := os.ReadFile(inst.Path(config.Dir, LockFile))
+	file := inst.Path(config.Dir, LockFile)
+	if fi, err := os.Lstat(file); err == nil && !fi.Mode().IsRegular() {
+		return nil, fail.New(fail.Usage, "delete it, then `strata modules sync`", ".strata/%s is not a regular file", LockFile)
+	}
+	raw, err := os.ReadFile(file) //nolint:gosec // G304: the instance's own lock file
 	if errors.Is(err, os.ErrNotExist) {
 		return pins, nil
 	}
@@ -150,6 +158,11 @@ func ReadLock(inst *config.Instance) (map[string]Pin, error) {
 	}
 	if err := toml.Unmarshal(raw, &pins); err != nil {
 		return nil, fail.Wrap(fail.Runtime, "fix or delete .strata/"+LockFile+", then `strata modules sync`", err)
+	}
+	for _, name := range slices.Sorted(maps.Keys(pins)) {
+		if !config.IsModuleName(name) {
+			return nil, fail.New(fail.Usage, "remove that entry from .strata/"+LockFile+", then `strata modules sync`", "%s: %q is not a module name", LockFile, name)
+		}
 	}
 	return pins, nil
 }
@@ -160,7 +173,10 @@ func writeLock(inst *config.Instance, pins map[string]Pin) error {
 		return fmt.Errorf("encode %s: %w", LockFile, err)
 	}
 	head := "# Pinned module commits, written by `strata modules sync`. Commit this file.\n"
-	return writeFile(inst.Path(config.Dir, LockFile), append([]byte(head), raw...))
+	if err := fsutil.WriteAtomic(inst.Path(config.Dir, LockFile), append([]byte(head), raw...), 0o600); err != nil {
+		return fmt.Errorf("write the pins: %w", err)
+	}
+	return nil
 }
 
 // marker describes what a copy holds and the rules that chose it.
@@ -171,7 +187,7 @@ type marker struct {
 	Export    []string `json:"export"`     // what the provider's main exports
 	PinExport []string `json:"pin_export"` // what the pinned commit itself exported
 	Paths     []string `json:"paths"`      // the consumer's own narrowing
-	Files     int      `json:"files"`
+	Files     []string `json:"files"`      // the copied notes, sorted
 }
 
 // current reports whether the copy is the one the declaration and pin ask for.
@@ -188,21 +204,14 @@ func (mk marker) sameRules(o marker) bool {
 
 func readMarker(inst *config.Instance, name string) (marker, bool) {
 	var m marker
+	if plainDirs(inst, name, config.Dir) != nil {
+		return marker{}, false
+	}
 	raw, err := os.ReadFile(filepath.Join(Dir(inst, name), config.Dir, markerFile))
 	if err != nil || json.Unmarshal(raw, &m) != nil {
 		return marker{}, false
 	}
 	return m, true
-}
-
-func writeFile(path string, data []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
-		return fmt.Errorf("create directory: %w", err)
-	}
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		return fmt.Errorf("write %s: %w", filepath.Base(path), err)
-	}
-	return nil
 }
 
 // State is one module's status line.
@@ -229,7 +238,7 @@ func Status(ctx context.Context, inst *config.Instance) ([]State, error) {
 		p := provider{root: providerRoot(inst, m.Path)}
 		tip, tipErr := p.commit(ctx, mainBranch)
 		if have && mk.current(m, pins[m.Name]) {
-			st.Pin, st.Files = pins[m.Name], mk.Files
+			st.Pin, st.Files = pins[m.Name], len(mk.Files)
 		} else {
 			have = false
 		}
@@ -238,16 +247,28 @@ func Status(ctx context.Context, inst *config.Instance) ([]State, error) {
 			st.Problem = "not synced"
 		case tipErr != nil:
 			st.Problem = "provider not readable here; the copy still works"
-		case !p.contains(ctx, tip, st.Pin.Commit):
-			st.Problem = "the pinned commit is no longer in the provider's main: sync again"
 		default:
-			cfg, err := p.exports(ctx, tip)
-			if err != nil || !slices.Equal(cfg.Export.Paths, mk.Export) {
-				st.Problem = "the provider changed its exports: sync again"
-			}
+			st.Problem = p.withdrawn(ctx, tip, mk)
 			st.Behind = p.behind(ctx, st.Pin.Commit, tip)
 		}
 		out = append(out, st)
 	}
 	return out, nil
+}
+
+// withdrawn says why the provider would no longer hand out the copy that mk
+// describes ("" when it still would).
+func (p provider) withdrawn(ctx context.Context, tip string, mk marker) string {
+	if !p.contains(ctx, tip, mk.Commit) {
+		return "the pinned commit is no longer in the provider's main: sync again"
+	}
+	now, then, err := p.consent(ctx, tip, mk.Commit, "")
+	if err != nil || !slices.Equal(now.Export.Paths, mk.Export) {
+		return "the provider changed its exports: sync again"
+	}
+	files, err := p.granted(ctx, tip, mk.Commit, mk.Paths, now, then)
+	if err != nil || !slices.Equal(paths(files), mk.Files) {
+		return "the provider removed or moved notes that this copy has: sync again"
+	}
+	return ""
 }

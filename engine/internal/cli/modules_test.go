@@ -200,10 +200,10 @@ func TestModulePinMovesOnlyOnUpdate(t *testing.T) {
 	if err := json.Unmarshal([]byte(mustRun(t, "--root", home, "--format", "json", "modules", "status")), &st); err != nil || len(st.Modules) != 1 || st.Modules[0].Behind != 1 || st.Modules[0].Files != 2 {
 		t.Fatalf("status: %v %+v", err, st)
 	}
-	if out := mustRun(t, "--root", home, "modules", "sync"); !strings.Contains(out, "0 changed · pinned") {
-		t.Errorf("a plain sync moved the pin: %s", out)
+	if out := mustRun(t, "--root", home, "modules", "sync"); !strings.Contains(out, "1 note · 1 changed · pinned") {
+		t.Errorf("a plain sync drops the deleted note and keeps the pin: %s", out)
 	}
-	if out := mustRun(t, "--root", home, "modules", "sync", "--update", "pool"); !strings.Contains(out, "2 changed · pin moved") {
+	if out := mustRun(t, "--root", home, "modules", "sync", "--update", "pool"); !strings.Contains(out, "2 notes · 1 changed · pin moved") {
 		t.Errorf("update: %s", out)
 	}
 	if out := mustRun(t, "--root", home, "search", "--module", "pool", "zamboni"); !strings.Contains(out, "pool:new-blade") || strings.Contains(out, "restore-zamboni") {

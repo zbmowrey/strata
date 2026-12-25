@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -45,18 +44,20 @@ const mainBranch = "refs/heads/main"
 
 // Sync brings one declared module's copy to its pinned commit. A module
 // without a pin for its path, or any module with update set, is pinned to the
-// tip of the provider's main first. A file is copied only when both that tip
-// and the pinned commit export it. When the provider withdrew its export, or
-// its main no longer contains the pin, the copy and its index are deleted and
-// Sync fails.
+// tip of the provider's main first. A file is copied only when that tip still
+// has it and both the tip and the pin export it. When the provider withdrew its
+// export, or its main no longer contains the pin, the copy and its index are
+// deleted and Sync fails.
 func Sync(ctx context.Context, inst *config.Instance, m config.Module, update bool) (*Synced, error) {
 	pins, err := ReadLock(inst)
 	if err != nil {
 		return nil, err
 	}
-	if err := discardForeign(inst, m); err != nil {
+	c, err := openCacheFor(inst, m)
+	if err != nil {
 		return nil, err
 	}
+	defer c.close()
 	pin := pins[m.Name]
 	p := provider{root: providerRoot(inst, m.Path)}
 	tip, err := p.commit(ctx, mainBranch)
@@ -69,7 +70,7 @@ func Sync(ctx context.Context, inst *config.Instance, m config.Module, update bo
 	}
 	now, then, err := p.consent(ctx, tip, pin.Commit, m.Name)
 	if err != nil {
-		if rmErr := discard(inst, m.Name); rmErr != nil {
+		if rmErr := c.discard(m.Name); rmErr != nil {
 			return nil, rmErr
 		}
 		return nil, fmt.Errorf("module %s: %w", m.Name, err)
@@ -77,13 +78,13 @@ func Sync(ctx context.Context, inst *config.Instance, m config.Module, update bo
 	if pin.Date, err = p.date(ctx, pin.Commit); err != nil {
 		return nil, err
 	}
-	files, err := p.files(ctx, pin.Commit, m.Paths, now, then)
+	files, err := p.granted(ctx, tip, pin.Commit, m.Paths, now, then)
 	if err != nil {
 		return nil, err
 	}
-	changed, err := p.copyTo(ctx, inst, m.Name, files, marker{
+	changed, err := p.copyTo(ctx, inst, c, m.Name, files, marker{
 		Path: m.Path, Commit: pin.Commit, Knowledge: then.Paths.Knowledge,
-		Export: now.Export.Paths, PinExport: then.Export.Paths, Paths: m.Paths, Files: len(files),
+		Export: now.Export.Paths, PinExport: then.Export.Paths, Paths: m.Paths, Files: paths(files),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("module %s: %w", m.Name, err)
@@ -111,20 +112,23 @@ func (p provider) consent(ctx context.Context, tip, pin, name string) (now, then
 	return now, then, err
 }
 
-// discard deletes a module's copy with its index.
-func discard(inst *config.Instance, name string) error {
-	if err := os.RemoveAll(Dir(inst, name)); err != nil {
-		return fmt.Errorf("remove the copy of module %s: %w", name, err)
+// granted lists what the pinned commit hands out today: the files that both
+// configurations export and that the provider's main still has under that path.
+// A note deleted there, or moved to _private, is withdrawn like an export.
+func (p provider) granted(ctx context.Context, tip, pin string, only []string, now, then config.Config) ([]blob, error) {
+	current, err := p.files(ctx, tip, only, now)
+	if err != nil {
+		return nil, err
 	}
-	return nil
-}
-
-// discardForeign deletes a copy that was made from another path than m's.
-func discardForeign(inst *config.Instance, m config.Module) error {
-	if mk, have := readMarker(inst, m.Name); have && mk.Path != m.Path {
-		return discard(inst, m.Name)
+	still := make(map[string]bool, len(current))
+	for _, f := range current {
+		still[f.path] = true
 	}
-	return nil
+	files, err := p.files(ctx, pin, only, now, then)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(files, func(f blob) bool { return !still[f.path] }), nil
 }
 
 // Tidy deletes the copies and pins of modules that are no longer declared and
@@ -134,19 +138,24 @@ func Tidy(inst *config.Instance) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	copies, err := os.ReadDir(Dir(inst, ""))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	c, err := openCache(inst)
+	if err != nil {
+		return nil, err
+	}
+	defer c.close()
+	copies, err := fs.ReadDir(c.root.FS(), ".")
+	if err != nil {
 		return nil, fmt.Errorf("list the module copies: %w", err)
 	}
 	names := slices.Collect(maps.Keys(pins))
-	for _, c := range copies {
-		names = append(names, c.Name())
+	for _, d := range copies {
+		names = append(names, d.Name())
 	}
 	slices.Sort(names)
 	names = slices.DeleteFunc(slices.Compact(names), func(n string) bool { _, declared := Find(inst, n); return declared })
 	stale := false
 	for _, n := range names {
-		if err := discard(inst, n); err != nil {
+		if err := c.discard(n); err != nil {
 			return nil, err
 		}
 		_, pinned := pins[n]
@@ -174,11 +183,7 @@ func Exports(ctx context.Context, inst *config.Instance, ref string) ([]string, 
 	if err != nil {
 		return nil, err
 	}
-	out := make([]string, 0, len(files))
-	for _, f := range files {
-		out = append(out, f.path)
-	}
-	return out, nil
+	return paths(files), nil
 }
 
 func providerRoot(inst *config.Instance, p string) string {
@@ -249,6 +254,14 @@ func (p provider) exports(ctx context.Context, commit string) (config.Config, er
 // blob is one exported file at a commit.
 type blob struct{ path, oid string }
 
+func paths(files []blob) []string {
+	out := make([]string, 0, len(files))
+	for _, f := range files {
+		out = append(out, f.path)
+	}
+	return out
+}
+
 // files lists the regular files of a commit that every one of cfgs exports and
 // only (the consumer's globs; empty = all) keeps, sorted by path.
 func (p provider) files(ctx context.Context, commit string, only []string, cfgs ...config.Config) ([]blob, error) {
@@ -276,13 +289,13 @@ func (p provider) files(ctx context.Context, commit string, only []string, cfgs 
 // exported reports whether the provider hands out a path: markdown inside its
 // knowledge directory that an export glob matches. A directory whose name
 // starts with "_" (_private, _inbox, _questions, _hubs, _archive) never
-// leaves, whatever the globs say.
+// leaves, whatever the globs say; nor does .strata, which the copy has of its own.
 func exported(cfg config.Config, name string) bool {
 	rel, ok := strings.CutPrefix(name, path.Clean(cfg.Paths.Knowledge)+"/")
 	if !ok || path.Ext(name) != ".md" || path.Clean(name) != name || !filepath.IsLocal(filepath.FromSlash(name)) {
 		return false
 	}
-	if strings.HasPrefix(rel, "_") || strings.Contains(rel, "/_") {
+	if strings.HasPrefix(rel, "_") || strings.Contains(rel, "/_") || strings.HasPrefix(name, config.Dir+"/") {
 		return false
 	}
 	return matches(cfg.Export.Paths, name)
@@ -293,18 +306,27 @@ func matches(globs []string, name string) bool {
 }
 
 // copyTo makes a module's copy hold exactly files. While the rules that choose
-// them stay the same it rewrites only what differs, so the index and vectors
-// survive a move of the pin; otherwise it starts from nothing, so that no trace
-// of a file the provider withdrew stays in the index. The marker goes first and
-// comes back last: an interrupted sync leaves a copy Open refuses.
-func (p provider) copyTo(ctx context.Context, inst *config.Instance, name string, files []blob, mk marker) (int, error) {
-	dir := Dir(inst, name)
-	markerPath := filepath.Join(dir, config.Dir, markerFile)
-	if old, have := readMarker(inst, name); !have || !old.sameRules(mk) {
-		if err := discard(inst, name); err != nil {
+// them stay the same and it only gains notes, the index and vectors are kept.
+// Otherwise it starts from nothing, so that no text of a note that was
+// withdrawn or cleaned stays in the index. The marker goes first and comes back
+// last: an interrupted sync leaves a copy Open refuses.
+func (p provider) copyTo(ctx context.Context, inst *config.Instance, c *cache, name string, files []blob, mk marker) (int, error) {
+	bodies, err := p.read(ctx, files)
+	if err != nil {
+		return 0, err
+	}
+	want := make(map[string][]byte, len(files))
+	for i, f := range files {
+		want[f.path] = bodies[i]
+	}
+	same, changed, extra := c.compare(name, want)
+	markerPath := path.Join(name, config.Dir, markerFile)
+	if old, have := readMarker(inst, name); !have || !old.sameRules(mk) || extra {
+		same = nil
+		if err := c.discard(name); err != nil {
 			return 0, err
 		}
-	} else if err := os.Remove(markerPath); err != nil {
+	} else if err := c.root.Remove(markerPath); err != nil {
 		return 0, fmt.Errorf("reset the copy: %w", err)
 	}
 	// The copy gets a configuration of its own, not the provider's: no
@@ -316,57 +338,22 @@ func (p provider) copyTo(ctx context.Context, inst *config.Instance, name string
 	if err != nil {
 		return 0, fmt.Errorf("encode the copy's configuration: %w", err)
 	}
-	if err := writeFile(filepath.Join(dir, config.Dir, config.File), conf); err != nil {
+	if err := c.write(path.Join(name, config.Dir, config.File), conf); err != nil {
 		return 0, err
 	}
-	bodies, err := p.read(ctx, files)
-	if err != nil {
-		return 0, err
-	}
-	want := make(map[string]bool, len(files))
 	for _, f := range files {
-		want[filepath.Join(dir, filepath.FromSlash(f.path))] = true
-	}
-	// Before writing: where names ignore case, Foo.md must go before foo.md comes.
-	changed, err := prune(filepath.Join(dir, filepath.FromSlash(mk.Knowledge)), want)
-	if err != nil {
-		return 0, err
-	}
-	for i, f := range files {
-		dst := filepath.Join(dir, filepath.FromSlash(f.path))
-		if have, err := os.ReadFile(dst); err == nil && bytes.Equal(have, bodies[i]) { //nolint:gosec // G304: a path inside the copy (filepath.IsLocal)
+		if same[f.path] {
 			continue
 		}
-		if err := writeFile(dst, bodies[i]); err != nil {
+		if err := c.write(path.Join(name, f.path), want[f.path]); err != nil {
 			return 0, err
 		}
-		changed++
 	}
 	raw, err := json.Marshal(mk)
 	if err != nil {
 		return 0, fmt.Errorf("encode %s: %w", markerFile, err)
 	}
-	return changed, writeFile(markerPath, raw)
-}
-
-// prune removes the files under root that are not wanted.
-func prune(root string, want map[string]bool) (int, error) {
-	var old []string
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err == nil && !d.IsDir() && !want[p] {
-			old = append(old, p)
-		}
-		return err
-	})
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return 0, fmt.Errorf("list the copy: %w", err)
-	}
-	for _, p := range old {
-		if err := os.Remove(p); err != nil {
-			return 0, fmt.Errorf("remove a file no longer exported: %w", err)
-		}
-	}
-	return len(old), nil
+	return changed, c.write(markerPath, raw)
 }
 
 // read returns the contents of files, in order, from one git process.

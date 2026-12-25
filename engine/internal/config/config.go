@@ -352,6 +352,12 @@ const (
 	ModuleAll   = "all"
 )
 
+// IsModuleName reports whether name can name a module. It is also what keeps a
+// name usable as one directory under the module cache.
+func IsModuleName(name string) bool {
+	return scopeNameRE.MatchString(name) && !oneOf(name, ModuleLocal, ModuleAll)
+}
+
 // validateModules checks the [[modules]] entries and the [export] globs.
 func (c *Config) validateModules() []error {
 	var errs []error
@@ -359,7 +365,7 @@ func (c *Config) validateModules() []error {
 	for i, m := range c.Modules {
 		at := fmt.Sprintf("modules[%d]", i)
 		switch {
-		case !scopeNameRE.MatchString(m.Name) || oneOf(m.Name, ModuleLocal, ModuleAll):
+		case !IsModuleName(m.Name):
 			errs = append(errs, fmt.Errorf("%s.name must match %s and not be local or all, got %q", at, scopeNameRE, m.Name))
 		case seen[m.Name]:
 			errs = append(errs, fmt.Errorf("%s.name %q is declared twice", at, m.Name))

@@ -25,12 +25,15 @@ paths = ["knowledge/models/**"]  # globs under paths.knowledge; empty (the defau
 
 `.strata/modules.lock` in the consumer records each module's path, commit and date. Commit it. A pin
 counts only for the path it was made from: a module pointed at another repository is pinned anew, and
-`sync` deletes the copy and pin of a module that is no longer declared.
+`sync` deletes the copy and pin of a module that is no longer declared. An entry whose name is not a
+module name is an error, and nothing is deleted.
 
 ## 2. What is copied
 
 `strata modules sync` reads the provider's **git objects** (never its working tree) and writes
-`.strata/cache/modules/<name>/`, which is git-ignored and can be deleted at any time.
+`.strata/cache/modules/<name>/`, which is git-ignored and can be deleted at any time. It writes and
+deletes copies nowhere else: a link in place of `.strata`, `cache` or `modules` is refused, and a link
+inside the cache is deleted, never followed.
 
 - Only regular `.md` files under the provider's knowledge directory that an export glob matches.
 - Never a path with a component that starts with `_` (`_private`, `_inbox`, `_questions`, `_hubs`,
@@ -41,15 +44,22 @@ counts only for the path it was made from: a module pointed at another repositor
 
 **Consent.** A file is copied only when the provider's configuration exports it **twice**: at the tip of
 its `main` branch, so that a withdrawal counts for a consumer pinned to an older commit, and at the
-pinned commit, so that no pin reaches text that was cleaned up before the export was granted. The pin
-must be in `main`'s history. The branch is fixed: a consumer that could name another ref could pick an
+pinned commit, so that no pin reaches text that was cleaned up before the export was granted. The tip
+must also still have the file under the same path: a note deleted there, or moved to `_private` or out
+of the export, is withdrawn. A renamed note is therefore missing from an older pin until `--update`.
+The pin must be in `main`'s history. The branch is fixed: a consumer that could name another ref could pick an
 old commit that still grants what was withdrawn.
 
 When the export is withdrawn, or `main` was rewritten without the pinned commit, the next sync deletes
 the copy with its index and fails. When the exports, the declared `paths` or the provider's knowledge
-directory change, the copy is rebuilt from nothing, so no title of a withdrawn note stays in the index.
-Until that sync the copy stays readable. `strata modules exports`, run in the provider, lists what it
+directory change, or a note was removed or edited, the copy is rebuilt from nothing, so no text of a
+withdrawn note stays in the index. Until that sync the copy stays readable. `strata modules exports`, run in the provider, lists what it
 would hand out.
+
+A pin gives the text as it was at that commit. Consent goes by path, not by content: text that was
+edited out of a note after the export was granted stays reachable from an older pin while the note's path
+is still exported, also when another note now has that path. To pull such text back, stop exporting the
+path or rewrite `main`'s history.
 
 Exported text can still name what is not exported (a `[[link]]`, a path, a person). Check the notes
 before exporting them.
@@ -57,8 +67,8 @@ before exporting them.
 ## 3. Pins and staleness
 
 A plain `sync` restores the pinned commit; only `sync --update` moves a pin. `strata modules status`
-shows how many commits the pin is behind, whether the provider changed its exports and whether its
-`main` still has the pin. One module that cannot be synced or opened does not stop the others. Listings and
+shows how many commits the pin is behind, whether the provider changed its exports or removed a copied
+note, and whether its `main` still has the pin. One module that cannot be synced or opened does not stop the others. Listings and
 `show` print the pinned commit and its date. `search` and `show` never contact the provider.
 
 ## 4. Search and show
