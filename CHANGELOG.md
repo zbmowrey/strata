@@ -42,6 +42,14 @@ Claude Code plugin are versioned together.
 
 ### Fixed
 
+- **A record code is no longer read as a value in the garden's conflict check.** "Evidence grade: L-096 C" and "Evidence
+  grade: L-104 C" were planned as a contradiction. A prefix with at least 10 different numbers across an instance's claims now
+  counts as a series of records, whose codes are not compared. Other values and negations in the same statements still are.
+  On know the plan falls from 34 conflicts to 5; no configuration key changed.
+- **The garden no longer reports a cited file as gone when only the checkout lacks it.** It now looks for an untracked file in
+  the main work tree, which a garden worktree never has, and for a file that came to the remote's default branch after the
+  checked-out branch left it. The task's evidence names the file it read (`read`), and `strata sources stamp` reads the same
+  one. A file that the branch or the checkout deleted is still reported.
 - **A search or `show` running while a shard is re-indexed no longer loses that shard.** Each request runs
   several SQL statements joined by rowid, and re-indexing a file gives its documents new rowids, so a refresh
   committed between two statements dropped the edited document from the results without a warning. Every
