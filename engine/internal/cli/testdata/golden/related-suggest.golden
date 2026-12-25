@@ -1,0 +1,4 @@
+0.0164  alembic-autogenerate-limits — Alembic autogenerate misses renames
+        migration-rollback — Roll back a migration safely
+0.0161  soft-delete-pattern — Use deleted_at for soft deletes
+        uuid-primary-keys — Primary keys are UUIDv7

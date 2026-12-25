@@ -1,0 +1,1 @@
+{"suggestions":[{"a":"alembic-autogenerate-limits","a_title":"Alembic autogenerate misses renames","b":"migration-rollback","b_title":"Roll back a migration safely","score":0.016393},{"a":"soft-delete-pattern","a_title":"Use deleted_at for soft deletes","b":"uuid-primary-keys","b_title":"Primary keys are UUIDv7","score":0.016129}],"v":1,"without_vector":39}

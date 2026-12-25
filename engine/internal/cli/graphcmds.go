@@ -1,11 +1,13 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/zbmowrey/strata/engine/internal/embed"
 	"github.com/zbmowrey/strata/engine/internal/fail"
 	"github.com/zbmowrey/strata/engine/internal/graph"
 	"github.com/zbmowrey/strata/engine/internal/render"
@@ -20,14 +22,26 @@ func init() {
 
 func newRelatedCmd(a *app) *cobra.Command {
 	var depth, limit int
+	var suggest bool
 	cmd := &cobra.Command{
-		Use:   "related <id>",
-		Short: "Neighbors in the link graph and by shared tags",
-		Args:  cobra.ExactArgs(1),
+		Use:   "related <id> | --suggest",
+		Short: "Neighbors in the link graph and by shared tags; --suggest: likely missing links",
+		Long: `Neighbors of a document in the link graph and by shared tags.
+With --suggest and no id: pairs of notes that should probably be linked, best first.
+About half deserve a link, so read both notes and decide. Nothing is written.`,
+		Args: func(cmd *cobra.Command, args []string) error {
+			if suggest {
+				return cobra.NoArgs(cmd, args)
+			}
+			return cobra.ExactArgs(1)(cmd, args)
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			format, err := a.formatOr("line", "line", fmtJSON, fmtJSONL)
 			if err != nil {
 				return err
+			}
+			if suggest {
+				return a.suggestLinks(cmd.Context(), limit, format)
 			}
 			if depth < 1 || depth > 2 {
 				return fail.New(fail.Usage, "--depth takes 1 or 2", "bad --depth %d", depth)
@@ -50,7 +64,47 @@ func newRelatedCmd(a *app) *cobra.Command {
 	}
 	cmd.Flags().IntVar(&depth, "depth", 1, "1 or 2 hops")
 	cmd.Flags().IntVar(&limit, "limit", 15, "maximum results")
+	cmd.Flags().BoolVar(&suggest, "suggest", false, "list unlinked pairs of notes that should probably be linked (takes no id)")
+	cmd.MarkFlagsMutuallyExclusive("suggest", "depth")
 	return cmd
+}
+
+// suggestLinks prints likely missing links (docs/spec/03-search.md §6.3).
+func (a *app) suggestLinks(ctx context.Context, limit int, format string) error {
+	_, ix, err := a.openIndex(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = ix.Close() }()
+	stored, err := ix.ShardVectors(ctx, embed.VectorModelID)
+	if err != nil {
+		return err
+	}
+	vecs := make(map[string][]float32, len(stored))
+	for _, s := range stored {
+		vecs[s.ID] = s.Vec
+	}
+	pairs, noVec, err := graph.New(ix.DB()).Suggest(ctx, vecs, limit)
+	if err != nil {
+		return err
+	}
+	if noVec > 0 {
+		a.warnf("%s without an embedding, ranked by links and tags only (run `strata embed index`)", render.Plural(noVec, "shard"))
+	}
+	switch format {
+	case fmtJSON:
+		return render.JSON(a.io.Out, map[string]any{"v": 1, "without_vector": noVec, "suggestions": nonNil(pairs)})
+	case fmtJSONL:
+		return render.JSONL(a.io.Out, pairs)
+	}
+	for _, p := range pairs {
+		for _, row := range []string{fmt.Sprintf("%.4f  %s — %s", p.Score, p.A, render.OneLine(p.ATitle)), fmt.Sprintf("%6s  %s — %s", "", p.B, render.OneLine(p.BTitle))} {
+			if err := a.printf("%s\n", render.Truncate(row, a.width())); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (a *app) printRelated(id string, rels []graph.Rel, format string) error {
