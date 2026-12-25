@@ -385,7 +385,8 @@ type removedFile struct {
 
 // everRemoved reports whether git history had matches of g and none of them is
 // left. In the work tree a file can outlive its removal from git (untracked
-// and ignored since), here or in the main work tree.
+// and ignored since), here or in the main work tree. A copy that the main work
+// tree still tracks does not count: it has not seen the commit yet.
 func (p *Prober) everRemoved(ctx context.Context, g fileGlob) bool {
 	gone, err := p.removed(ctx, g, "")
 	if err != nil || len(gone) == 0 {
@@ -394,12 +395,10 @@ func (p *Prober) everRemoved(ctx context.Context, g fileGlob) bool {
 	if g.rev != "" {
 		return true
 	}
-	dirs := []string{g.dir}
-	if main, ok := p.mainDir(ctx, g); ok {
-		dirs = append(dirs, main)
-	}
+	main, linked := p.mainDir(ctx, g)
 	return !slices.ContainsFunc(gone, func(f removedFile) bool {
-		return slices.ContainsFunc(dirs, func(d string) bool { return exists(filepath.Join(d, filepath.FromSlash(f.name))) })
+		return exists(f.ref.Path) ||
+			linked && exists(filepath.Join(main, filepath.FromSlash(f.name))) && p.Locate(ctx, f.ref) != f.ref
 	})
 }
 

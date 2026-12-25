@@ -267,6 +267,21 @@ func TestExpandLinksAndLeftovers(t *testing.T) {
 	}
 }
 
+// TestExpandGoneBeforePull: a garden worktree whose commit deleted every match
+// reports them gone while the main work tree, not pulled yet, tracks them.
+func TestExpandGoneBeforePull(t *testing.T) {
+	t.Parallel()
+	home, repo := expandRepo(t)
+	tree := filepath.Join(home, "trees", "garden")
+	gitOn(t, repo, "2026-10-02", "worktree", "add", "--quiet", "-b", "garden", tree)
+	gitOn(t, tree, "2026-10-03", "rm", "--quiet", "-r", "docs")
+	gitOn(t, tree, "2026-10-03", "commit", "--quiet", "-m", "rm")
+	set, err := NewProber().Expand(context.Background(), "docs/*.md", tree, home)
+	if err != nil || !slices.Equal(set.Gone, []string{"docs/*.md"}) {
+		t.Errorf("Gone = %q, %v", set.Gone, err)
+	}
+}
+
 func TestGlobDirBounds(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
