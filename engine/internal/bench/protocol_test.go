@@ -254,7 +254,7 @@ func TestExecClaudeRunsTheNamedProgram(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "my-claude")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho \"ran $1\"\n"), 0o700); err != nil { //nolint:gosec // G306: an executable test double
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho \"ran $1\"\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	out, err := ProtocolOptions{ClaudeBin: bin}.withDefaults().Claude(context.Background(), dir, []string{"-p"}, os.Environ())
@@ -363,7 +363,7 @@ func must[T any](v T, err error) T {
 	return v
 }
 
-func TestSessionEnvDropsGitHookVars(t *testing.T) { //nolint:paralleltest // sets the environment
+func TestSessionEnvDropsGitHookVars(t *testing.T) {
 	t.Setenv("GIT_DIR", "/enclosing/.git")
 	t.Setenv("GIT_INDEX_FILE", "/enclosing/.git/index")
 	for _, kv := range sessionEnv("") {

@@ -94,7 +94,7 @@ func wantLeaks(t *testing.T, r *Runner, want ...string) {
 
 func scans(t *testing.T, log string) []string {
 	t.Helper()
-	b, err := os.ReadFile(log) //nolint:gosec // G304: the log this test created
+	b, err := os.ReadFile(log)
 	if err != nil {
 		return nil
 	}
@@ -170,7 +170,7 @@ func TestSecretsScanRuleChangeRescansAll(t *testing.T) {
 	bin, log := fakeGitleaks(t)
 	r := secretsRunner(inst, bin)
 	wantLeaks(t, r)
-	conf, err := os.ReadFile(filepath.Join(dir, gitleaksConfig)) //nolint:gosec // G304: the config this test created
+	conf, err := os.ReadFile(filepath.Join(dir, gitleaksConfig))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -424,7 +424,7 @@ func TestSecretsScanRealGitleaks(t *testing.T) {
 	testutil.WriteFile(t, dir, "ignored.txt", key)
 	testutil.WriteFile(t, dir, "sub/allowed.txt", key)
 	testutil.WriteFile(t, dir, "sub/inline.txt", key+" # gitleaks"+":allow")
-	raw, err := exec.CommandContext(t.Context(), bin, "dir", dir, "--no-banner", "--redact", "--report-format", "json", "--report-path", "-", "--exit-code", "0").Output() //nolint:gosec // G204: the installed gitleaks
+	raw, err := exec.CommandContext(t.Context(), bin, "dir", dir, "--no-banner", "--redact", "--report-format", "json", "--report-path", "-", "--exit-code", "0").Output()
 	if err != nil {
 		t.Fatal(err)
 	}

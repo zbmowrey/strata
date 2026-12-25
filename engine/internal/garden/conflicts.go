@@ -39,6 +39,7 @@ func (r *run) conflicts() error {
 			stmts = append(stmts, statements(rec, m.minShared))
 		}
 	}
+	dropCodes(stmts)
 	for i, a := range claims {
 		for j := i + 1; j < len(claims); j++ {
 			b := claims[j]

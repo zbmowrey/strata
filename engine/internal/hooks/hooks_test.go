@@ -182,7 +182,7 @@ func TestPreEditBlockMessagesGolden(t *testing.T) {
 	testutil.Golden(t, filepath.Join("testdata", "golden", "pre-edit-blocks.txt"), []byte(got.String()))
 }
 
-func TestPreEditPrivateDuringGarden(t *testing.T) { //nolint:paralleltest // sets an environment variable
+func TestPreEditPrivateDuringGarden(t *testing.T) {
 	root := fixture(t)
 	t.Setenv(GardenEnv, "1")
 	stdin := `{"session_id":"g","cwd":"` + root + `","tool_input":{"file_path":"` + filepath.Join(root, "knowledge", "_private", "x.md") + `","content":"x"}}`
@@ -205,7 +205,7 @@ func TestPreEditAdvisoryOnce(t *testing.T) {
 	}
 }
 
-func TestPreEditAdvisoryOutsideInstance(t *testing.T) { //nolint:paralleltest // sets HOME for ~/ expansion
+func TestPreEditAdvisoryOutsideInstance(t *testing.T) {
 	root := fixture(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)

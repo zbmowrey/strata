@@ -20,7 +20,7 @@ import (
 func verifySalvage(ctx context.Context, wt *config.Instance, files []string) (bool, error) {
 	rep, err := gates.RunStage(ctx, wt, "stop", files, gates.StageOptions{Now: time.Now, Fix: true})
 	if err != nil {
-		return false, err //nolint:wrapcheck // gate errors are descriptive
+		return false, err
 	}
 	return !rep.Blocked(), nil
 }
@@ -118,7 +118,7 @@ func newGardenStatusCmd(a *app) *cobra.Command {
 			now := a.now()
 			st := gardenStatus{V: 1, History: []garden.HistoryEntry{}}
 			if st.Debt, err = garden.ComputeDebt(inst, now); err != nil {
-				return err //nolint:wrapcheck // garden errors are descriptive
+				return err
 			}
 			if h, err := garden.ReadHistory(inst); err == nil && len(h) > 0 {
 				st.History = h[max(0, len(h)-5):]

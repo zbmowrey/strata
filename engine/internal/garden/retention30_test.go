@@ -111,7 +111,7 @@ func TestWindowsOutliveThirtyDayRetention(t *testing.T) {
 		t.Fatalf("aggregate files: %v %v", err, files)
 	}
 	for _, f := range files {
-		raw, err := os.ReadFile(f) //nolint:gosec // G304: test fixture
+		raw, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)
 		}

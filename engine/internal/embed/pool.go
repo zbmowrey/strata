@@ -110,6 +110,6 @@ func parallel(n int, f func(int)) {
 	}
 	p.mu.Unlock()
 	j.drain()
-	for j.pending.Load() > 0 { //nolint:revive // busy-wait: the remaining chunks finish within microseconds
+	for j.pending.Load() > 0 {
 	}
 }

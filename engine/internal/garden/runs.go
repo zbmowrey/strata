@@ -94,7 +94,7 @@ func initRun(mainRoot, run string, p *Plan) error {
 		return fmt.Errorf("garden run: %w", err)
 	}
 	if err := fsutil.WriteAtomic(filepath.Join(dir, runPlanFile), append(b, '\n'), 0o600); err != nil {
-		return err //nolint:wrapcheck // fsutil errors carry the path
+		return err
 	}
 	prog := &Progress{Run: run, Tasks: map[string]*TaskState{}}
 	for _, t := range p.Tasks {
@@ -106,7 +106,7 @@ func initRun(mainRoot, run string, p *Plan) error {
 
 // LoadProgress reads a run's ledger.
 func LoadProgress(mainRoot, run string) (*Progress, error) {
-	raw, err := os.ReadFile(filepath.Join(RunDir(mainRoot, run), progressFile)) //nolint:gosec // G304: engine-owned run state
+	raw, err := os.ReadFile(filepath.Join(RunDir(mainRoot, run), progressFile))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, fail.New(fail.Usage, "the run predates progress tracking; finish or abort it", "no progress recorded for run %s", run)
 	}
@@ -125,7 +125,7 @@ func writeProgress(mainRoot string, p *Progress) error {
 	if err != nil {
 		return fmt.Errorf("garden progress: %w", err)
 	}
-	return fsutil.WriteAtomic(filepath.Join(RunDir(mainRoot, p.Run), progressFile), append(b, '\n'), 0o600) //nolint:wrapcheck // fsutil errors carry the path
+	return fsutil.WriteAtomic(filepath.Join(RunDir(mainRoot, p.Run), progressFile), append(b, '\n'), 0o600)
 }
 
 // appendHistory adds one line to the run history.

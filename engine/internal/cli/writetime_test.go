@@ -31,7 +31,7 @@ func lintInstance(t *testing.T) string {
 
 func git(t *testing.T, dir string, args ...string) {
 	t.Helper()
-	cmd := exec.Command("git", args...) //nolint:gosec,noctx // G204: test git setup
+	cmd := exec.Command("git", args...) //nolint:noctx // G204: test git setup
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com", "GIT_CONFIG_GLOBAL=/dev/null")
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -66,7 +66,7 @@ func TestCheckStagedInbox(t *testing.T) {
 
 // TestCheckUsesSessionOwnWork: `strata check` in a session with hook state
 // blocks only on the session's own work (docs/spec/14 §2).
-func TestCheckUsesSessionOwnWork(t *testing.T) { //nolint:paralleltest // sets STRATA_SESSION
+func TestCheckUsesSessionOwnWork(t *testing.T) {
 	dir := lintInstance(t)
 	const shard = "knowledge/testing/pytest/fresh-orphan.md"
 	testutil.WriteFile(t, dir, shard, "---\nid: fresh-orphan\ntitle: Fresh\nsummary: Nothing links here.\ntype: fact\ntags: [testing]\nstatus: active\ntrust: inferred\ncreated: 2026-11-07\nupdated: 2026-11-07\n---\nBody.\n")

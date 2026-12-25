@@ -71,7 +71,7 @@ func vectorInstance(t *testing.T, extraConfig string) string {
 
 const paraphrase = "Failures from the service come back as a structured JSON document describing what went wrong"
 
-func TestFileNewDenseDuplicate(t *testing.T) { //nolint:paralleltest // replaces the package-level model loader
+func TestFileNewDenseDuplicate(t *testing.T) {
 	t.Setenv(NowEnv, "2026-11-07T12:00:00Z")
 	m := &fixedModel{vec: angleVec(0)}
 	withModel(t, func() (denseModel, error) { return m, nil })
@@ -115,7 +115,7 @@ func TestFileNewDenseDuplicate(t *testing.T) { //nolint:paralleltest // replaces
 	}
 }
 
-func TestFileNewDenseThresholdConfig(t *testing.T) { //nolint:paralleltest // replaces the package-level model loader
+func TestFileNewDenseThresholdConfig(t *testing.T) {
 	t.Setenv(NowEnv, "2026-11-07T12:00:00Z")
 	withModel(t, func() (denseModel, error) { return &fixedModel{vec: angleVec(0)}, nil })
 	file := func(dir string) (string, int) {
@@ -139,7 +139,7 @@ func TestFileNewDenseThresholdConfig(t *testing.T) { //nolint:paralleltest // re
 
 // TestFileNewDenseDegrades: no model, a model that fails to load, or no
 // stored vectors all leave the lexical check, without a word on stderr.
-func TestFileNewDenseDegrades(t *testing.T) { //nolint:paralleltest // replaces the package-level model loader
+func TestFileNewDenseDegrades(t *testing.T) {
 	t.Setenv(NowEnv, "2026-11-07T12:00:00Z")
 	file := func(dir string) {
 		t.Helper()
@@ -160,7 +160,7 @@ func TestFileNewDenseDegrades(t *testing.T) { //nolint:paralleltest // replaces 
 	}
 }
 
-func TestCaptureNearestNeighbours(t *testing.T) { //nolint:paralleltest // replaces the package-level model loader
+func TestCaptureNearestNeighbours(t *testing.T) {
 	t.Setenv(NowEnv, "2026-11-07T12:00:00Z")
 	withModel(t, func() (denseModel, error) { return &fixedModel{vec: angleVec(0)}, nil })
 	dir := vectorInstance(t, "")
@@ -210,7 +210,7 @@ func TestGardenDismissCLI(t *testing.T) {
 
 // TestFileNewRelatedList: neighbours under the duplicate threshold and at or
 // above `[dupes] dense_advisory` are listed on stderr and do not block.
-func TestFileNewRelatedList(t *testing.T) { //nolint:paralleltest // replaces the package-level model loader
+func TestFileNewRelatedList(t *testing.T) {
 	t.Setenv(NowEnv, "2026-11-07T12:00:00Z")
 	withModel(t, func() (denseModel, error) { return &fixedModel{vec: angleVec(0)}, nil })
 	file := func(dir string, extra ...string) (string, string, int) {
