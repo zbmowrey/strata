@@ -26,7 +26,8 @@ tags, applies_to, shards, tests, owner`.
 
 Side-effect class = the **maximum** of any code path:
 `read-only` (stdout only) · `writes-local` (repo files matching declared `writes` globs,
-checked after each run) · `network` (declared hosts; prompts) · `destructive` (needs `--yes`).
+checked after each run) · `network` (declared hosts; prompts) · `destructive` (needs `--yes`;
+declares `writes` globs, or, when it changes only remote data, `network` hosts and no `writes`).
 
 Runtime: choose by purpose (D-041), passing `--runtime` to `strata new script`:
 **Rust** when latency or resource use is the priority · **Python** when data science,

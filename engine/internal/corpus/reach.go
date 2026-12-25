@@ -22,9 +22,10 @@ func Reach(kind Kind, role string) (wikilinks, shardRefs bool) {
 		return true, role == "project"
 	case Script:
 		return false, true
-	default:
-		return false, false
+	case Hub, Inbox, Question:
+		// These reach nothing.
 	}
+	return false, false
 }
 
 // SoleShardExempt reports whether `link/orphan` and `fix-orphan` exempt a

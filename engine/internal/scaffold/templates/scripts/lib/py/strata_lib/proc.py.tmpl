@@ -17,5 +17,11 @@ class Result:
 
 def run(argv: list[str], timeout: float = 60.0) -> Result:
     """Run argv; a non-zero exit is reported, not raised."""
-    done = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False)  # noqa: S603 -- explicit argv, no shell
+    done = subprocess.run(  # noqa: S603 -- explicit argv, no shell
+        argv,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=False,
+    )
     return Result(stdout=done.stdout, stderr=done.stderr, exit_code=done.returncode)

@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -46,6 +47,9 @@ func TestBenchProtocol(t *testing.T) { //nolint:paralleltest // swaps the packag
 	}
 	if saved := readFile(t, dir, ".strata/bench/protocol.json"); !strings.Contains(saved, `"id": "capture-correction"`) {
 		t.Fatalf("protocol.json: %s", saved)
+	}
+	if programPath("claude") != "claude" || !filepath.IsAbs(programPath("./claude")) {
+		t.Fatal("--claude: a bare name must stay, a relative path must become absolute")
 	}
 	if findPluginDir(t.TempDir()) != "" {
 		t.Fatal("plugin dir found in an empty tree")

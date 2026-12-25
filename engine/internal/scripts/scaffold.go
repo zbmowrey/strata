@@ -15,6 +15,8 @@ import (
 	"strings"
 	"text/template"
 
+	"github.com/pelletier/go-toml/v2"
+
 	"github.com/zbmowrey/strata/engine/internal/config"
 	"github.com/zbmowrey/strata/engine/internal/fail"
 	"github.com/zbmowrey/strata/engine/internal/fsutil"
@@ -123,8 +125,34 @@ func WriteLib(ctx context.Context, inst *config.Instance, runtimes []string) ([]
 			return nil, err
 		}
 		files[path.Join(sr, strings.TrimSuffix(module, ".tmpl"))] = mod
+		// "src" is pyright's own default, which extraPaths replaces.
+		if rt == RuntimePython && !configuresPyright(inst.Root) {
+			files["pyrightconfig.json"] = fmt.Appendf(nil, "{\n  \"extraPaths\": [\"src\", %q]\n}\n", path.Join(sr, tmplDir))
+		}
 	}
 	return writeNew(inst.Root, files)
+}
+
+// configuresPyright reports whether pyright already finds a configuration for
+// the repository, in it or in a directory above. Without one, pyright cannot
+// resolve strata_lib. An unreadable pyproject.toml counts as one.
+func configuresPyright(root string) bool {
+	for dir := root; ; dir = filepath.Dir(dir) {
+		if _, err := os.Stat(filepath.Join(dir, "pyrightconfig.json")); err == nil {
+			return true
+		}
+		if b, err := os.ReadFile(filepath.Join(dir, "pyproject.toml")); err == nil { //nolint:gosec // G304: a project file at or above the instance
+			var p struct {
+				Tool map[string]any `toml:"tool"`
+			}
+			if toml.Unmarshal(b, &p) != nil || p.Tool["pyright"] != nil || p.Tool["basedpyright"] != nil {
+				return true
+			}
+		}
+		if filepath.Dir(dir) == dir {
+			return false
+		}
+	}
 }
 
 // templateData resolves the Go module path (from an existing scripts/go.mod,
