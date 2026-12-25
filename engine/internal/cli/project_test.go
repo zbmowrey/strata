@@ -71,6 +71,27 @@ func TestProjectLifecycle(t *testing.T) {
 	cmd(0, "lint")
 }
 
+func TestProjectLogSeveralFlags(t *testing.T) {
+	t.Parallel()
+	dir := testutil.CopyFixture(t, "instance-basic")
+	out, errOut, code := run(t, "--root", dir, "project", "log", "ci-flake", "--tried", "alpha-line", "--learned", "beta-line")
+	if code != 0 {
+		t.Fatalf("code=%d stderr=%s", code, errOut)
+	}
+	if strings.Count(out, "\n") != 1 {
+		t.Fatalf("want the path once: %q", out)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "projects", "ci-flake", "log.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"alpha-line", "beta-line"} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("log.md missing %q:\n%s", want, raw)
+		}
+	}
+}
+
 func TestProjectErrors(t *testing.T) {
 	t.Parallel()
 	dir := testutil.CopyFixture(t, "instance-basic")
@@ -78,7 +99,6 @@ func TestProjectErrors(t *testing.T) {
 		{"project", "new", "Bad Slug", "x"},
 		{"project", "new", "ci-flake", "dup"},
 		{"project", "log", "ci-flake"},
-		{"project", "log", "ci-flake", "--tried", "a", "--failed", "b"},
 		{"project", "log", "nope-nope", "--note", "x"},
 		{"project", "show", "nope-nope"},
 		{"project", "pause", "_adhoc"},

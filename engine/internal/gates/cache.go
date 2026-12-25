@@ -12,6 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/zbmowrey/strata/engine/internal/finding"
 	"github.com/zbmowrey/strata/engine/internal/fsutil"
@@ -120,8 +121,25 @@ func (r *Runner) cachePath(key string) string {
 	return r.Inst.Path(filepath.FromSlash(CacheDir), key+".json")
 }
 
-func (r *Runner) cacheGet(key string) ([]finding.Finding, bool) {
-	raw, err := os.ReadFile(r.cachePath(key))
+// cacheGet returns the cached findings for key. A non-zero maxAge (the
+// gate's cache_max_age) makes an entry older than that a miss, so a gate
+// whose answer depends on outside data (an advisory database) re-runs.
+func (r *Runner) cacheGet(key string, maxAge time.Duration) ([]finding.Finding, bool) {
+	p := r.cachePath(key)
+	if maxAge > 0 {
+		fi, err := os.Stat(p)
+		if err != nil {
+			return nil, false
+		}
+		now := time.Now()
+		if r.Now != nil {
+			now = r.Now()
+		}
+		if now.Sub(fi.ModTime()) > maxAge {
+			return nil, false
+		}
+	}
+	raw, err := os.ReadFile(p) //nolint:gosec // G304: cache file under the instance
 	if err != nil {
 		return nil, false
 	}

@@ -27,6 +27,11 @@ const (
 	SideNetwork = "network"
 )
 
+// AliasKey normalises an alias for matching: surrounding whitespace dropped,
+// lowercased. The index stores aliases by it (the aliases table, read by
+// alias_owner) and strata-lint's alias/shared groups declarations by it.
+func AliasKey(alias string) string { return strings.ToLower(strings.TrimSpace(alias)) }
+
 // Rule ids.
 const (
 	RuleSyntax       = "frontmatter/syntax"

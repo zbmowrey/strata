@@ -275,6 +275,9 @@ func (a *app) printExplain(ctx context.Context, inst *config.Instance, e *gates.
 		fmt.Fprintf(&b, "rule: %s\n", e.Rule)
 	}
 	fmt.Fprintf(&b, "runs: %s (stages %s, %s scope, %s)\n", e.Command, strings.Join(g.Stages, ","), g.Scope, map[bool]string{true: "blocking", false: "advisory"}[g.IsBlocking()])
+	if e.RuleDoc != "" {
+		fmt.Fprintf(&b, "about: %s\n", e.RuleDoc)
+	}
 	if e.ToolDocs != "" {
 		fmt.Fprintf(&b, "tool docs: %s\n", e.ToolDocs)
 	}

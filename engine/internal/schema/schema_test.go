@@ -204,6 +204,20 @@ func TestManifestRules(t *testing.T) {
 			t.Errorf("%s: want %s, got %v", name, tc.rule, got)
 		}
 	}
+	// A destructive script with network hosts may change only remote data.
+	for name, tc := range map[string]struct {
+		extra string
+		want  bool // RuleWrites expected
+	}{
+		"destructive remote only": {"side_effect: destructive\nnetwork: [api.example.com]", false},
+		"destructive no hosts":    {"side_effect: destructive\nnetwork: []", true},
+		"writes-local with hosts": {"side_effect: writes-local\nnetwork: [api.example.com]", true},
+	} {
+		got := check(strings.Replace(manifest, "side_effect: read-only", tc.extra, 1))
+		if slices.Contains(got, RuleWrites) != tc.want || (!tc.want && len(got) != 0) {
+			t.Errorf("%s: RuleWrites want %v, got %v", name, tc.want, got)
+		}
+	}
 	// The justification rule follows the instance's default runtime.
 	py := strings.Replace(strings.Replace(manifest, "runtime: go", "runtime: python", 1), "main.go", "main.py", 1)
 	if got := check(py); !slices.Contains(got, RuleJustify) {

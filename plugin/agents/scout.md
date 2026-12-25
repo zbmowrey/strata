@@ -1,6 +1,6 @@
 ---
 name: scout
-description: Knowledge-first read-only research. Answers a question about this repository by climbing the Strata retrieval ladder (search → show → links → code) and returns a short conclusion with the shard/script ids it rests on. Use for "how does X work here", "did we try Y before", "is there a script for Z" before reading code broadly.
+description: Read-only, knowledge-first research: climbs search → show → links → code and returns a short conclusion with shard/script ids. Use for "how does X work here", "did we try Y before", "is there a script for Z".
 tools: Read, Grep, Glob, Bash
 disallowedTools: Write, Edit, NotebookEdit
 model: inherit

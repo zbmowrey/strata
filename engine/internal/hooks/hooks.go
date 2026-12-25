@@ -16,7 +16,7 @@ import (
 )
 
 // Events are the supported hook events (`strata hook <event>`).
-var Events = []string{"session-start", "pre-edit", "post-edit", "post-bash", "stop", "pre-compact"}
+var Events = []string{"session-start", "pre-edit", "post-edit", "pre-bash", "post-bash", "stop", "pre-compact"}
 
 // GateResult is the outcome of running a gate stage.
 type GateResult struct {
@@ -25,11 +25,15 @@ type GateResult struct {
 	Rules    map[string]int
 	Blocked  []Blocked // the blocking findings, for the lapse record
 	Blocking int
+	// NotYours are the findings that would block but sit in files another
+	// session changed last (GateRequest.NotYours): advisory here.
+	NotYours []Blocked
 }
 
-// Blocked is one blocking finding: its gate, rule and file.
+// Blocked is one blocking finding: its gate, rule and file, and for a
+// not-yours finding the session that changed the file.
 type Blocked struct {
-	Gate, Rule, File string
+	Gate, Rule, File, Session string
 }
 
 // GateRequest is one gate-stage run a hook asks for.
@@ -37,6 +41,9 @@ type GateRequest struct {
 	Stage string
 	Paths []string   // nil = the stage's default targets (changed files for stop)
 	Scope lint.Scope // own work for strata-lint's write-time rules (docs/spec/14 §2)
+	// NotYours maps files another session changed last to its id; their
+	// blocking findings become advisory (stop stage, docs/spec/06 §2.3).
+	NotYours map[string]string
 }
 
 // Gates runs a gate stage. Wired by the CLI to internal/gates.
@@ -141,6 +148,8 @@ func (h *handler) dispatch(event string) (outcome, error) {
 		return h.preEdit()
 	case "post-edit":
 		return h.postEdit()
+	case "pre-bash":
+		return h.preBash()
 	case "post-bash":
 		return h.postBash()
 	case "stop":

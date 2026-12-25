@@ -39,7 +39,8 @@ func (t *table) completeness(it *item, opt Options) []finding.Finding {
 		if f, ok := unfiled(it, opt); ok {
 			return []finding.Finding{f}
 		}
-	default:
+	case corpus.Hub, corpus.Question, corpus.Script, corpus.Playbook, corpus.Project:
+		// No write-time completeness rules.
 	}
 	return nil
 }
@@ -236,7 +237,7 @@ func staleHubs(items []*item, layout corpus.Layout, opt Options) []finding.Findi
 func staleFinding(sev, rel string) finding.Finding {
 	return finding.Finding{
 		Rule: RuleHubsStale, Severity: sev, File: rel, Line: 1, Col: 1,
-		Message: "hub differs from its regenerated form", FixHint: "run `strata hubs` (hubs are generated; never edit them by hand)",
+		Message: "hub differs from its regenerated form", FixHint: "run `strata hubs && git add " + path.Dir(rel) + "`, then retry the commit (hubs are generated; never edit them by hand)",
 	}
 }
 
@@ -264,7 +265,8 @@ func collectHubs(items []*item, layout corpus.Layout, opt Options) *hubModel {
 			if it.err == nil && !it.file.Private { // unparsable shards are schema lint's business
 				m.addShard(it, strings.TrimPrefix(it.file.Rel, k), sel)
 			}
-		default:
+		case corpus.Inbox, corpus.Question, corpus.Script, corpus.Playbook, corpus.Project:
+			// Not part of the hub model.
 		}
 	}
 	return m

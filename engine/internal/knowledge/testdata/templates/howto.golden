@@ -9,6 +9,6 @@ trust: inferred
 created: 2026-11-07
 updated: 2026-11-07
 ---
-<!-- fill: what this procedure achieves, in one sentence -->
+<!-- fill: what this procedure achieves, in one sentence · body budget ≤ 6144 bytes, ≤ 120 lines; run strata check --changed before commit -->
 
 1. <!-- fill: the first step (≤ 10 steps; a longer procedure is a playbook) -->

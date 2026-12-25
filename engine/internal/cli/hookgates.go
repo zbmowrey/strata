@@ -28,8 +28,9 @@ func runHookGates(ctx context.Context, inst *config.Instance, req hooks.GateRequ
 	if err != nil {
 		return hooks.GateResult{}, err
 	}
+	notYours := splitNotYours(rep, req.NotYours)
 	if !rep.Blocked() {
-		return hooks.GateResult{}, nil
+		return hooks.GateResult{NotYours: notYours}, nil
 	}
 	rules := map[string]int{}
 	blocked := make([]hooks.Blocked, 0, len(rep.Blocking))
@@ -37,5 +38,28 @@ func runHookGates(ctx context.Context, inst *config.Instance, req hooks.GateRequ
 		rules[f.Gate+"/"+f.Rule]++
 		blocked = append(blocked, hooks.Blocked{Gate: f.Gate, Rule: f.Rule, File: f.File})
 	}
-	return hooks.GateResult{Report: gates.Format(rep), Hash: gates.SetHash(rep.Blocking), Rules: rules, Blocked: blocked, Blocking: len(rep.Blocking)}, nil
+	return hooks.GateResult{Report: gates.Format(rep), Hash: gates.SetHash(rep.Blocking), Rules: rules, Blocked: blocked, Blocking: len(rep.Blocking), NotYours: notYours}, nil
+}
+
+// splitNotYours moves blocking findings in files another session changed
+// last (notYours: file → session) to the advisory list and returns them
+// (docs/spec/06-gates.md §2.3). A finding with no file, or in a file nobody
+// else holds a current claim on, keeps blocking.
+func splitNotYours(rep *gates.Report, notYours map[string]string) []hooks.Blocked {
+	if len(notYours) == 0 {
+		return nil
+	}
+	var moved []hooks.Blocked
+	own := rep.Blocking[:0:0]
+	for _, f := range rep.Blocking {
+		sess, ok := notYours[f.File]
+		if !ok || f.File == "" {
+			own = append(own, f)
+			continue
+		}
+		moved = append(moved, hooks.Blocked{Gate: f.Gate, Rule: f.Rule, File: f.File, Session: sess})
+		rep.Advisory = append(rep.Advisory, f)
+	}
+	rep.Blocking = own
+	return moved
 }

@@ -1,11 +1,13 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/zbmowrey/strata/engine/internal/config"
 	"github.com/zbmowrey/strata/engine/internal/fail"
 	"github.com/zbmowrey/strata/engine/internal/render"
 	"github.com/zbmowrey/strata/engine/internal/scripts"
@@ -72,7 +74,7 @@ func newRunCmd(a *app) *cobra.Command {
 
 func newScriptsCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{Use: "scripts", Short: "List, build and catalog scripts"}
-	cmd.AddCommand(newScriptsListCmd(a), newScriptsBuildCmd(a), newScriptsCatalogCmd(a))
+	cmd.AddCommand(newScriptsListCmd(a), newScriptsBuildCmd(a), newScriptsInstallCmd(a), newScriptsRollbackCmd(a), newScriptsCatalogCmd(a))
 	return cmd
 }
 
@@ -165,15 +167,7 @@ func newScriptsBuildCmd(a *app) *cobra.Command {
 				return err
 			}
 			for i := range targets {
-				res, err := scripts.Build(cmd.Context(), inst, &targets[i], force)
-				if err != nil {
-					return err
-				}
-				state := "cached"
-				if res.Built {
-					state = "built"
-				}
-				if err := a.printf("%s\t%s\n", res.ID, state); err != nil {
+				if err := a.buildOne(cmd.Context(), inst, &targets[i], force, all); err != nil {
 					return err
 				}
 			}
@@ -209,6 +203,94 @@ func buildTargets(list []scripts.Script, ids []string, all bool) ([]scripts.Scri
 		}
 	}
 	return out, nil
+}
+
+// buildOne builds one target and prints its state. Bulk (--all) skips pinned
+// scripts; naming one explicitly reaches Build, which refuses it.
+func (a *app) buildOne(ctx context.Context, inst *config.Instance, s *scripts.Script, force, bulk bool) error {
+	if s.Pinned() && bulk {
+		return a.printf("%s\tpinned (skipped; use scripts install)\n", s.ID)
+	}
+	res, err := scripts.Build(ctx, inst, s, force)
+	if err != nil {
+		return err
+	}
+	state := "cached"
+	if res.Built {
+		state = "built"
+	}
+	return a.printf("%s\t%s\n", res.ID, state)
+}
+
+func newScriptsInstallCmd(a *app) *cobra.Command {
+	var cand, sha string
+	cmd := &cobra.Command{
+		Use:   "install <id> --candidate DIR --sha256 HASH",
+		Short: "Install a verified candidate binary for a pinned (build: pinned) script",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			inst, s, err := a.pinnedTarget(args[0])
+			if err != nil {
+				return err
+			}
+			if cand == "" {
+				return fail.New(fail.Usage, "pass the candidate directory holding manifest.json", "--candidate is required")
+			}
+			res, err := scripts.Install(inst, s, cand, sha)
+			if err != nil {
+				return err
+			}
+			return a.printResult("installed", res)
+		},
+	}
+	cmd.Flags().StringVar(&cand, "candidate", "", "directory with the candidate's manifest.json and binary")
+	cmd.Flags().StringVar(&sha, "sha256", "", "expected binary sha256, taken from the candidate's verification (required)")
+	return cmd
+}
+
+func newScriptsRollbackCmd(a *app) *cobra.Command {
+	var sha string
+	cmd := &cobra.Command{
+		Use:   "rollback <id> [--sha256 HASH]",
+		Short: "Restore the previous (or a named retained) binary of a pinned script",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			inst, s, err := a.pinnedTarget(args[0])
+			if err != nil {
+				return err
+			}
+			res, err := scripts.Rollback(inst, s, sha)
+			if err != nil {
+				return err
+			}
+			return a.printResult("rolled-back", res)
+		},
+	}
+	cmd.Flags().StringVar(&sha, "sha256", "", "retained binary to restore (default: the recorded previous one)")
+	return cmd
+}
+
+func (a *app) pinnedTarget(id string) (*config.Instance, *scripts.Script, error) {
+	inst, err := a.instance()
+	if err != nil {
+		return nil, nil, err
+	}
+	s, err := scripts.Find(inst, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	return inst, s, nil
+}
+
+func (a *app) printResult(verb string, r scripts.InstallResult) error {
+	prev := r.Previous
+	if prev == "" {
+		prev = "none"
+	}
+	if r.Unchanged {
+		verb = "unchanged"
+	}
+	return a.printf("%s\t%s\t%s\tprevious=%s\n", r.ID, verb, r.SHA256, prev)
 }
 
 func newScriptsCatalogCmd(a *app) *cobra.Command {

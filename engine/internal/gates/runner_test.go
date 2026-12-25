@@ -157,6 +157,11 @@ severity = "warning"
 	if got := ids(rep.Blocking); !slices.Equal(got, []string{"crash", "sarif-error"}) {
 		t.Fatalf("only the tool failures block: %v", got)
 	}
+	for _, f := range rep.Blocking {
+		if f.FixHint != crashedHint(&Gate{ID: f.Gate}) {
+			t.Errorf("%s: hint %q", f.Gate, f.FixHint)
+		}
+	}
 }
 
 func TestCacheHit(t *testing.T) {
@@ -190,6 +195,54 @@ config_files = ["conf.yml"]
 	run()
 	if runs(t, counter) != 3 {
 		t.Fatal("config change did not invalidate the cache")
+	}
+}
+
+func TestCacheMaxAge(t *testing.T) {
+	t.Parallel()
+	inst, _ := repo(t, map[string]string{"a.txt": "BAD\n"})
+	bad, counter := countingGrep(t, "BAD")
+	cfg := cfgOf(t, `
+[[gate]]
+id = "bad"
+cmd = ["`+bad+`", "{targets}"]
+parser = "lines"
+cache_max_age = "24h"
+`)
+	r := &Runner{Inst: inst, Cfg: cfg}
+	run := func() string {
+		rep, err := r.Run(context.Background(), Request{Stage: StageStop, Files: []string{"a.txt"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rep.Gates[0].Status
+	}
+	run()
+	if st := run(); st != StatusCached || runs(t, counter) != 1 {
+		t.Fatalf("fresh entry should hit: %s runs=%d", st, runs(t, counter))
+	}
+	old := time.Now().Add(-25 * time.Hour)
+	ents, _ := filepath.Glob(filepath.Join(inst.Root, filepath.FromSlash(CacheDir), "bad-*.json"))
+	if len(ents) != 1 {
+		t.Fatalf("want one cache entry, got %v", ents)
+	}
+	if err := os.Chtimes(ents[0], old, old); err != nil {
+		t.Fatal(err)
+	}
+	if st := run(); st == StatusCached || runs(t, counter) != 2 {
+		t.Fatalf("entry older than cache_max_age must re-run the tool: %s runs=%d", st, runs(t, counter))
+	}
+	if st := run(); st != StatusCached || runs(t, counter) != 2 {
+		t.Fatalf("re-run result should be cached again: %s runs=%d", st, runs(t, counter))
+	}
+}
+
+func TestCacheMaxAgeInvalid(t *testing.T) {
+	t.Parallel()
+	g := &Gate{ID: "x", Cmd: []string{"true"}, CacheMaxAge: "soon"}
+	g.defaults()
+	if g.validate() == nil {
+		t.Fatal("invalid cache_max_age accepted")
 	}
 }
 

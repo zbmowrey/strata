@@ -1,0 +1,216 @@
+package hooks
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/zbmowrey/strata/engine/internal/fsutil"
+)
+
+// Claim is a file the session changed, with the file's fingerprint right
+// after that change. A claim is current while the fingerprint still matches:
+// then this session wrote the file last (docs/spec/06-gates.md §2.3).
+type Claim struct {
+	FP  string `json:"fp,omitempty"`
+	Via string `json:"via"` // edit (Edit/Write/MultiEdit/NotebookEdit) or bash (the pre/post-bash delta)
+}
+
+// Claim channels.
+const (
+	ViaEdit = "edit"
+	ViaBash = "bash"
+)
+
+// claim records path as changed by this session, fingerprint fp, via via.
+func (s *State) claim(path, fp, via string) {
+	if s.Files == nil {
+		s.Files = map[string]Claim{}
+	}
+	s.Files[path] = Claim{FP: fp, Via: via}
+}
+
+// claimed reports whether the session ever changed path: a file claim, or
+// the older edited and own-knowledge lists.
+func (s *State) claimed(path string) bool {
+	_, ok := s.Files[path]
+	return ok || slices.Contains(s.Edited, path) || slices.Contains(s.Knowledge, path)
+}
+
+// Fingerprint is a regular file's "size:mtime-ns", "" when it does not exist.
+func Fingerprint(root, rel string) string {
+	fi, err := os.Lstat(filepath.Join(root, filepath.FromSlash(rel)))
+	if err != nil || !fi.Mode().IsRegular() {
+		return ""
+	}
+	return fmt.Sprintf("%d:%d", fi.Size(), fi.ModTime().UnixNano())
+}
+
+// snapshot fingerprints every file that differs from HEAD or is untracked
+// and not ignored: the files the stop stage checks. git runs without
+// optional locks, so it never contends with another session's commit.
+func snapshot(ctx context.Context, root string) (map[string]string, error) {
+	cmd := exec.CommandContext(ctx, "git", "--no-optional-locks", "-C", root, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames") //nolint:gosec // G204: fixed git arguments
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("git status: %w", err)
+	}
+	snap := map[string]string{}
+	for _, e := range bytes.Split(out, []byte{0}) {
+		if len(e) <= 3 {
+			continue
+		}
+		rel := string(e[3:])
+		if fp := Fingerprint(root, rel); fp != "" {
+			snap[rel] = fp
+		}
+	}
+	return snap, nil
+}
+
+// snapPath is where pre-bash leaves a command's snapshot for post-bash.
+func snapPath(root, session, key string) string {
+	return filepath.Join(root, filepath.FromSlash(SessionDir), safeID.ReplaceAllString(session, "_")+".bash", safeID.ReplaceAllString(key, "_")+".json")
+}
+
+// bashKey pairs a command's pre-bash and post-bash calls: the tool use id,
+// else the command's hash.
+func (h *handler) bashKey() string {
+	if h.in.ToolUseID != "" {
+		return h.in.ToolUseID
+	}
+	return "cmd-" + CommandHash(h.in.BashCommand())
+}
+
+// preBash snapshots the changed files before a Bash command runs, so that
+// post-bash can attribute what the command changed to this session. Silent;
+// outside a git work tree it does nothing.
+func (h *handler) preBash() (outcome, error) {
+	if h.in.SessionID == "" {
+		return outcome{label: "skipped"}, nil
+	}
+	snap, err := snapshot(h.ctx, h.inst.Root)
+	if err != nil {
+		return outcome{label: "skipped"}, nil //nolint:nilerr // no git work tree: nothing to attribute, by design
+	}
+	b, err := json.Marshal(snap)
+	if err != nil {
+		return outcome{}, fmt.Errorf("pre-bash snapshot: %w", err)
+	}
+	p := snapPath(h.inst.Root, h.in.SessionID, h.bashKey())
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return outcome{}, fmt.Errorf("pre-bash snapshot: %w", err)
+	}
+	if err := fsutil.WriteAtomic(p, b, 0o600); err != nil {
+		return outcome{}, fmt.Errorf("pre-bash snapshot: %w", err)
+	}
+	return outcome{label: "ok"}, nil
+}
+
+// bashChanges returns the files whose fingerprint changed while the command
+// ran (new files included), with their fingerprint now. A file whose current
+// fingerprint is another session's edit claim was written by that session's
+// Edit during this command, not by it, and is left out. Without a snapshot
+// (pre-bash not wired, or it failed) nothing is attributed.
+func (h *handler) bashChanges() map[string]string {
+	if h.in.SessionID == "" {
+		return nil
+	}
+	p := snapPath(h.inst.Root, h.in.SessionID, h.bashKey())
+	raw, err := os.ReadFile(p) //nolint:gosec // G304: sanitized engine-owned path
+	if err != nil {
+		return nil
+	}
+	_ = os.Remove(p)
+	var before map[string]string
+	if json.Unmarshal(raw, &before) != nil {
+		return nil
+	}
+	after, err := snapshot(h.ctx, h.inst.Root)
+	if err != nil {
+		return nil
+	}
+	changed := map[string]string{}
+	for rel, fp := range after {
+		if before[rel] != fp {
+			changed[rel] = fp
+		}
+	}
+	if len(changed) > 0 {
+		eachOther(h.inst.Root, h.in.SessionID, func(_ string, s *State, _ os.FileInfo) {
+			for rel, c := range s.Files {
+				if c.Via == ViaEdit && c.FP != "" && changed[rel] == c.FP {
+					delete(changed, rel)
+				}
+			}
+		})
+	}
+	return changed
+}
+
+// eachOther calls fn for every other session's state, in file-name order.
+func eachOther(root, session string, fn func(id string, s *State, info os.FileInfo)) {
+	dir := filepath.Join(root, filepath.FromSlash(SessionDir))
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	self := filepath.Base(statePath(root, session))
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".json") || name == self {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, name)) //nolint:gosec // G304: engine-owned session directory
+		if err != nil {
+			continue
+		}
+		s := &State{}
+		if json.Unmarshal(raw, s) != nil {
+			continue
+		}
+		fn(strings.TrimSuffix(name, ".json"), s, info)
+	}
+}
+
+// NotYours maps each file another session changed last, and this session
+// never changed, to that session's id: the stop stage reports findings on
+// these files as advisory (docs/spec/06-gates.md §2.3). A claim counts while
+// it is current: its fingerprint still matches the file or, for a state
+// written before claims carried fingerprints, the file was last written no
+// later than that state was saved. A file nobody holds a current claim on
+// is absent, so its findings keep blocking every session.
+func NotYours(root, session string) map[string]string {
+	out := map[string]string{}
+	if session == "" {
+		return out
+	}
+	mine := loadState(root, session)
+	eachOther(root, session, func(id string, s *State, info os.FileInfo) {
+		for rel, c := range s.Files {
+			if c.FP != "" && c.FP == Fingerprint(root, rel) && !mine.claimed(rel) {
+				out[rel] = id
+			}
+		}
+		for _, rel := range append(slices.Clone(s.Edited), s.Knowledge...) {
+			if _, ok := s.Files[rel]; ok || mine.claimed(rel) {
+				continue
+			}
+			fi, err := os.Lstat(filepath.Join(root, filepath.FromSlash(rel)))
+			if err == nil && fi.Mode().IsRegular() && !fi.ModTime().After(info.ModTime()) {
+				out[rel] = id
+			}
+		}
+	})
+	return out
+}

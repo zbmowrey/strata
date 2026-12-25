@@ -1,6 +1,6 @@
 ---
 name: scribe
-description: Turns raw findings, inbox items, logs and project chronicles into well-formed Strata shards — one idea per shard, typed template filled, sources, tags, size limits, linked from a related shard, no duplicates — and files every inbox item with strata file. Use from any session to file several captures at once or distill a project before closing it, or when asked to write up something learned; the gardener uses it too.
+description: Turns raw findings, inbox items, logs and project chronicles into well-formed Strata shards and files each inbox item. Use to file several captures at once, distill a project, or write up something learned.
 tools: Read, Write, Edit, Glob, Grep, Bash, Skill
 skills: [strata:strata-capture]
 model: inherit

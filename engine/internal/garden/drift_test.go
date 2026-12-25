@@ -212,6 +212,58 @@ func TestSourceDriftByHash(t *testing.T) {
 	}
 }
 
+// TestSourceDriftFrontmatterOnly (R-83): a cited markdown file whose
+// frontmatter changed (a normalize reordering verified_at, a stamp) while
+// its body held is not drift, for a body hash, a raw-bytes hash recorded
+// before v0.1.42 and a source without a hash; a body change still drifts
+// under all three.
+func TestSourceDriftFrontmatterOnly(t *testing.T) {
+	t.Parallel()
+	repo := t.TempDir()
+	v1 := "---\nid: s\nverified_at: 2026-10-01\ntitle: S\n---\nreplicas: 2\n"
+	gitOn(t, repo, "2026-10-01", "init", "--quiet", "-b", "main")
+	testutil.WriteFile(t, repo, "fm.md", v1)
+	testutil.WriteFile(t, repo, "body.md", v1)
+	gitOn(t, repo, "2026-10-01", "add", "-A")
+	gitOn(t, repo, "2026-10-01", "commit", "--quiet", "-m", "v1")
+	// fm.md: only the frontmatter moves (key order, as normalize does, and a new key).
+	testutil.WriteFile(t, repo, "fm.md", "---\nid: s\ntitle: S\nverified_at: 2026-10-01\nupdated: 2026-11-03\n---\nreplicas: 2\n")
+	// body.md: the claim changes (the planted real drift).
+	testutil.WriteFile(t, repo, "body.md", "---\nid: s\nverified_at: 2026-10-01\ntitle: S\n---\nreplicas: 3\n")
+	gitOn(t, repo, "2026-11-03", "commit", "--quiet", "-am", "v2")
+
+	inst, err := config.Open(testutil.CopyFixture(t, "instance-basic"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := "knowledge/infra/drift/"
+	body := srcref.HashBytes([]byte("replicas: 2\n"))
+	full := srcref.HashBytes([]byte(v1))
+	for _, f := range []string{"fm", "body"} {
+		ref := filepath.Join(repo, f+".md")
+		testutil.WriteFile(t, inst.Root, k+f+"-bodyhash.md", hashShardDoc(f+"-bodyhash", [3]string{ref, "2026-10-01", body}))
+		testutil.WriteFile(t, inst.Root, k+f+"-legacy.md", hashShardDoc(f+"-legacy", [3]string{ref, "2026-10-01", full}))
+		testutil.WriteFile(t, inst.Root, k+f+"-date.md", driftShardDoc(f+"-date", [2]string{ref, "2026-10-01"}))
+		testutil.WriteFile(t, inst.Root, k+f+"-rev.md", hashShardDoc(f+"-rev", [3]string{repo + " main:" + f + ".md", "2026-10-01", full}))
+	}
+	got := driftTasks(t, inst)
+	for _, id := range []string{"fm-bodyhash", "fm-legacy", "fm-date", "fm-rev"} {
+		if tk, ok := got[id]; ok {
+			t.Errorf("%s: a frontmatter-only change must not drift: %v", id, tk.Evidence)
+		}
+	}
+	for id, via := range map[string]string{"body-bodyhash": viaHash, "body-legacy": viaHash, "body-date": viaGit, "body-rev": viaHash} {
+		tk, ok := got[id]
+		if !ok {
+			t.Errorf("%s: a body change must still drift", id)
+			continue
+		}
+		if s := driftSrc(t, tk); s["via"] != via {
+			t.Errorf("%s: via %v, want %s", id, s["via"], via)
+		}
+	}
+}
+
 // TestSourceDriftRefForms: "<path>@<sha>" is checked as the working-tree
 // file (not reported missing), and "<name>@<semver>:<path>" is a published
 // package version that never drifts and is never listed as unresolved.

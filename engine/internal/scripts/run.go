@@ -69,6 +69,11 @@ func Run(ctx context.Context, inst *config.Instance, s *Script, opt RunOptions) 
 	if err := preflight(s, opt); err != nil {
 		return res, err
 	}
+	if s.Pinned() && Compiled(s.Runtime) {
+		if _, err := PinnedBinary(inst, s, opt.Stderr); err != nil {
+			return RunResult{}, err
+		}
+	}
 	argv, extraEnv, err := command(ctx, inst, s, opt.Args)
 	if err != nil {
 		return res, err
@@ -147,6 +152,10 @@ func command(ctx context.Context, inst *config.Instance, s *Script, args []strin
 	sd := scriptsDir(inst)
 	switch s.Runtime {
 	case RuntimeGo, RuntimeRust:
+		if s.Pinned() { // Run already called PinnedBinary (warnings, missing-binary error); never compile here
+			argv = []string{BinPath(inst.Root, s.ID)}
+			break
+		}
 		b, err := Build(ctx, inst, s, false)
 		if err != nil {
 			return nil, nil, err

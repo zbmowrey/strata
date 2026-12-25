@@ -92,8 +92,18 @@ type ShowResult struct {
 var ErrNoSection = errors.New("no such section")
 
 // Show resolves and loads documents in the order requested (deduplicated,
-// first occurrence wins), then the link neighborhood, within the budget.
+// first occurrence wins), then the link neighborhood, within the budget. It
+// reads one snapshot of the index.
 func (s *Searcher) Show(ctx context.Context, root string, req ShowRequest) (*ShowResult, error) {
+	snap, done, err := s.snapshot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	return snap.show(ctx, root, req)
+}
+
+func (s *Searcher) show(ctx context.Context, root string, req ShowRequest) (*ShowResult, error) {
 	res := &ShowResult{}
 	seen := map[string]bool{}
 	var printed []string
@@ -169,9 +179,11 @@ func (s *Searcher) appendLinked(ctx context.Context, root string, depth int, pri
 	return nil
 }
 
-// resolveID finds the docs row for an id, alias, or id#section.
+// resolveID finds the docs row for an id, alias, or id#section. An id wins
+// over an alias; an alias several documents declare goes to its owner
+// (alias_owner: kind rank, then id).
 func (s *Searcher) resolveID(ctx context.Context, raw string) (rowid int64, section string, err error) {
-	q := "SELECT rowid FROM docs WHERE id = ? UNION ALL SELECT doc FROM aliases WHERE alias = lower(?) LIMIT 1"
+	q := "SELECT rowid FROM docs WHERE id = ? UNION ALL SELECT doc FROM alias_owner WHERE alias = lower(?) LIMIT 1"
 	if err = s.db().QueryRowContext(ctx, q, raw, raw).Scan(&rowid); err == nil {
 		return rowid, "", nil
 	}

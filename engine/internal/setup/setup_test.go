@@ -2,7 +2,9 @@ package setup
 
 import (
 	"context"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -255,5 +257,44 @@ func TestGitleaksDerivedAllowlist(t *testing.T) {
 	testutil.WriteFile(t, other, ".strata/gates.toml", "")
 	if _, err := Init(context.Background(), other, Options{Now: now}); err != nil || exists(filepath.Join(other, ".gitleaks.toml")) {
 		t.Fatalf("no gitleaks gate, no config: %v", err)
+	}
+}
+
+// A fresh instance gets a _typos.toml that keeps stamped source hashes out of
+// the typos gate while a real misspelling still fails; a repo with its own
+// typos config keeps it alone (R-75).
+func TestInitTyposConfigIgnoresSourceHashes(t *testing.T) {
+	t.Parallel()
+	dir := gitRepo(t)
+	if _, err := Init(context.Background(), dir, Options{Now: now, Version: "0.1.0"}); err != nil {
+		t.Fatal(err)
+	}
+	if cfg := read(t, dir, "_typos.toml"); !strings.Contains(cfg, "extend-ignore-re") {
+		t.Fatalf("_typos.toml:\n%s", cfg)
+	}
+	own := gitRepo(t)
+	testutil.WriteFile(t, own, "typos.toml", "[default]\n")
+	if _, err := Init(context.Background(), own, Options{Now: now, Version: "0.1.0"}); err != nil {
+		t.Fatal(err)
+	}
+	if exists(filepath.Join(own, "_typos.toml")) {
+		t.Fatal("_typos.toml created beside the repo's own typos.toml")
+	}
+	if _, err := exec.LookPath("typos"); err != nil {
+		t.Skip("typos not installed")
+	}
+	// 0xba and 0xdaa print as two short words typos corrects; both occur in
+	// real xxh3 hashes. The misspelling is built so this file stays clean.
+	lintMD := func(name, body string) ([]byte, error) {
+		testutil.WriteFile(t, dir, name, body)
+		return exec.CommandContext(t.Context(), "typos", "--force-exclude", "--format", "brief", filepath.Join(dir, name)).CombinedOutput()
+	}
+	sources := fmt.Sprintf("sources:\n  - { kind: file, ref: a.go, hash: \"xxh3:0123abcd4567ef89\" }\n"+
+		"  - { kind: file, ref: b.go, hash: \"xxh3:91%x3c2d5e6f7a8b\" }\n  - { kind: file, ref: c.go, hash: \"xxh3:1%x2b3c4d5e6f70\" }\n", 0xba, 0xdaa)
+	if out, err := lintMD("a.md", sources); err != nil {
+		t.Fatalf("typos flagged source hashes: %v\n%s", err, out)
+	}
+	if out, err := lintMD("b.md", string([]byte{'t', 'e', 'h'})+" hash xxh3:0123abcd4567ef89\n"); err == nil {
+		t.Fatalf("typos passed a real misspelling:\n%s", out)
 	}
 }

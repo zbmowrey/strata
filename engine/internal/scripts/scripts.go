@@ -59,6 +59,7 @@ type Script struct {
 	Tags          []string
 	Timeout       time.Duration
 	Deterministic bool
+	BuildMode     string // "" or "auto": rebuild on source change; "pinned": see pinned.go
 }
 
 // fromMeta builds a Script from a parsed manifest at rel (…/script.yaml).
@@ -69,7 +70,7 @@ func fromMeta(rel string, m *doc.Meta, scriptsRoot string) Script {
 		Status: m.String("status"), ReplacedBy: m.String("replaced_by"), Summary: m.String("summary"),
 		Usage: m.String("usage"), SideEffect: m.String("side_effect"), Writes: m.Strings("writes"),
 		NetworkHosts: m.Strings("network"), Requires: m.Strings("requires"), Env: m.Strings("env"),
-		Tags: m.Strings("tags"), Timeout: DefaultTimeout, Deterministic: m.String("deterministic") == "true",
+		Tags: m.Strings("tags"), Timeout: DefaultTimeout, Deterministic: m.String("deterministic") == "true", BuildMode: m.String("build"),
 	}
 	if s.ID == "" {
 		s.ID = path.Base(dir)

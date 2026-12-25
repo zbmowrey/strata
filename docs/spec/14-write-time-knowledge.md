@@ -78,6 +78,11 @@ Project close (05) has the **session** distill durable lessons with `strata file
   one with `.strata/templates/shard/<type>.md`, which is checked by `strata doctor`.
 - Placeholders are explicit markers (`<!-- fill: one-line claim -->`), which is what
   `shard/placeholder` detects.
+- The markers state the size limits before the author writes, read from `[knowledge]` in
+  config, never fixed in the template: the title and summary markers give `max_title` and
+  `max_summary`, and `new shard` (and `file --new`) adds the body budget (`max_body_bytes`,
+  `max_body_lines`) and a `strata check --changed` hint to the body's first remaining marker.
+  Filling that marker removes the note.
 - `strata new shard` writes `status: active` and `trust: inferred`. The placeholder and orphan
   rules, not a draft status, enforce completion. `draft` stays valid for deliberate unfinished
   work.
@@ -158,7 +163,9 @@ reverted. Instances with a remote keep the PR flow (D-011).
 - **Latency.** Similarity checks across the corpus run at stop and commit, not edit. The stop
   budget is ≤ 2 s.
 - **Parallel sessions in one tree.** The own-work set handles them; the fallback (uncommitted
-  files) can over-block. That happens only when session state is missing.
+  files) can over-block. That happens only when session state is missing. Findings of other gates
+  (manifests, code) in another session's files are advisory at `stop` since D-044
+  ([06](06-gates.md) §2.3).
 - **Thresholds.** Thresholds borrowed from the duplicate detector may misfire on short titles.
   `distinct_from` records a reviewed pair, so a pair is never flagged twice.
 
@@ -240,7 +247,7 @@ was taken each time.
     `file --new`, the item's text as body. Candidates are the live public shards (status active,
     draft or unset: the gardener's set, not only `active`). Template markers and placeholder titles
     are stripped before comparison, so unfinished shards never match through their template; negated
-    twins are excluded, as in the gardener. A blocked create exits 2 (the check acts as a gate);
+    twins are excluded unless their bodies match, as in the gardener. A blocked create exits 2 (the check acts as a gate);
     every candidate must be covered by `--distinct-from`, whose ids must name existing shards;
     `--force` lists the candidates as warnings.
 19. **`dup/candidate` scope.** Subjects and corpus are the live public shards (the private tier is
