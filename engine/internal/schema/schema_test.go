@@ -81,11 +81,18 @@ func TestShardRules(t *testing.T) {
 		"short id":             {"id: good-shard", "id: ab", RuleIDFormat},
 		"expires not a date":   {"occurrences: 2", "expires: soon", RuleDate},
 		"expires timestamp":    {"occurrences: 2", "expires: 2027-01-01T10:00:00Z", RuleDate},
+		"decision no scope":    {"type: fact", "type: decision", RuleDecisionPath},
 	}
 	for name, tc := range cases {
 		src := strings.Replace(good, tc.from, tc.to, 1)
 		if got := shard(t, src, "d/t/good-shard.md", k, false); !slices.Contains(got, tc.rule) {
 			t.Errorf("%s: want %s, got %v", name, tc.rule, got)
+		}
+	}
+	for _, scope := range []string{"applies_to: []", "applies_to: [\"~/code/other/**\"]"} {
+		src := strings.Replace(strings.Replace(good, "type: fact", "type: decision", 1), "occurrences: 2", scope, 1)
+		if got := shard(t, src, "d/t/good-shard.md", k, false); slices.Contains(got, RuleDecisionPath) {
+			t.Errorf("decision with %s: %v", scope, got)
 		}
 	}
 	if got := shard(t, strings.Replace(good, "occurrences: 2", "expires: 2027-03-31", 1), "d/t/good-shard.md", k, false); len(got) != 0 {
@@ -195,6 +202,20 @@ func TestManifestRules(t *testing.T) {
 	for name, tc := range cases {
 		if got := check(strings.Replace(manifest, tc.from, tc.to, 1)); !slices.Contains(got, tc.rule) {
 			t.Errorf("%s: want %s, got %v", name, tc.rule, got)
+		}
+	}
+	// A destructive script with network hosts may change only remote data.
+	for name, tc := range map[string]struct {
+		extra string
+		want  bool // RuleWrites expected
+	}{
+		"destructive remote only": {"side_effect: destructive\nnetwork: [api.example.com]", false},
+		"destructive no hosts":    {"side_effect: destructive\nnetwork: []", true},
+		"writes-local with hosts": {"side_effect: writes-local\nnetwork: [api.example.com]", true},
+	} {
+		got := check(strings.Replace(manifest, "side_effect: read-only", tc.extra, 1))
+		if slices.Contains(got, RuleWrites) != tc.want || (!tc.want && len(got) != 0) {
+			t.Errorf("%s: RuleWrites want %v, got %v", name, tc.want, got)
 		}
 	}
 	// The justification rule follows the instance's default runtime.

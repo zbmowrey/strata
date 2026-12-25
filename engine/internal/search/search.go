@@ -15,6 +15,7 @@ import (
 	"github.com/zbmowrey/strata/engine/internal/config"
 	"github.com/zbmowrey/strata/engine/internal/embed"
 	"github.com/zbmowrey/strata/engine/internal/fail"
+	"github.com/zbmowrey/strata/engine/internal/graph"
 	"github.com/zbmowrey/strata/engine/internal/index"
 )
 
@@ -66,6 +67,9 @@ type Explain struct {
 	// the factor on the final score (1 = not demoted) and why.
 	Scope    float64 `json:"scope,omitempty"`
 	ScopeWhy string  `json:"scope_why,omitempty"`
+	// ProjectRank is the rank among the records of the projects the query
+	// names (named.go; 0 = not in that list).
+	ProjectRank int `json:"project_rank,omitempty"`
 }
 
 // Hit is one ranked result.
@@ -131,6 +135,10 @@ type Searcher struct {
 	scopes *scopeSet
 	// gateMinDF overrides relaxGateMinDF when > 0 (tests on small fixtures).
 	gateMinDF int
+	tx        *sql.Tx // the read transaction of this request (snapshot)
+	// beforeRead, when set, runs before each read of the index (tests: commit
+	// a refresh at a chosen point of a request).
+	beforeRead func()
 }
 
 // New returns a Searcher over ix.
@@ -139,11 +147,43 @@ func New(ix *index.Index) *Searcher {
 	return &Searcher{ix: ix, cfg: cfg, scopes: compileScopes(cfg)}
 }
 
-// db returns the index connection (looked up per call: a rebuild replaces it).
-func (s *Searcher) db() *sql.DB { return s.ix.DB() }
+// db returns the request's snapshot, else the index connection (looked up per
+// call: a rebuild replaces it).
+func (s *Searcher) db() graph.Querier {
+	if s.beforeRead != nil {
+		s.beforeRead()
+	}
+	if s.tx != nil {
+		return s.tx
+	}
+	return s.ix.DB()
+}
 
-// Search executes req.
+// snapshot returns a Searcher that reads one committed state of the index,
+// and the function that ends it. A request runs several statements joined by
+// rowid, and re-indexing a file gives its documents new rowids: without one
+// snapshot, a refresh between two statements drops the document (know R-16 S-1).
+func (s *Searcher) snapshot(ctx context.Context) (*Searcher, func(), error) {
+	tx, err := s.ix.DB().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, nil, fmt.Errorf("index snapshot: %w", err)
+	}
+	snap := *s
+	snap.tx = tx
+	return &snap, func() { _ = tx.Rollback() }, nil
+}
+
+// Search executes req against one snapshot of the index.
 func (s *Searcher) Search(ctx context.Context, req Request) (*Result, error) {
+	snap, done, err := s.snapshot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	return snap.search(ctx, req)
+}
+
+func (s *Searcher) search(ctx context.Context, req Request) (*Result, error) {
 	start := time.Now()
 	if req.Limit <= 0 {
 		req.Limit = s.cfg.DefaultLimit

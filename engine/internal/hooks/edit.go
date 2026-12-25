@@ -21,7 +21,7 @@ import (
 )
 
 // GardenEnv marks a session started by the gardener (`strata garden`); such
-// sessions may not write the private tier (docs/spec/07-gardener.md §6).
+// sessions may not write the private tier (docs/spec/07-gardener.md §2).
 const GardenEnv = "STRATA_GARDEN"
 
 // generatedMarker identifies fully generated files by their first line.
@@ -35,8 +35,8 @@ var managedBlocks = []struct {
 }{
 	{scaffold.ClaudeMarkers, "strata upgrade"},
 	{scaffold.LocalMarkers, "strata init"},
-	{projects.GitignoreMarkers, "strata project sync"},
-	{knowledge.HubMarkers, "strata garden"},
+	{projects.GitignoreMarkers, "strata gitignore sync"},
+	{knowledge.HubMarkers, "strata hubs"},
 }
 
 // preEdit guards generated content and, once per path, surfaces the
@@ -45,7 +45,7 @@ func (h *handler) preEdit() (outcome, error) {
 	abs := h.in.EditPath()
 	rel, ok := h.rel(abs)
 	if !ok {
-		return outcome{label: "outside"}, nil
+		return h.outsideAdvisory(abs)
 	}
 	if msg := h.guard(abs, rel); msg != "" {
 		return outcome{stderr: msg + "\n", code: 2, label: "blocked"}, nil
@@ -67,18 +67,47 @@ func (h *handler) preEdit() (outcome, error) {
 	return outcome{stdout: additionalContext("PreToolUse", text), label: "advised"}, nil
 }
 
+// labelOutside marks a pre-edit outcome for a file outside the instance.
+const labelOutside = "outside"
+
+// outsideAdvisory surfaces, once per path, the documents whose ~/ applies_to
+// globs match a file outside the instance (a decision about another
+// repository). Nothing outside the instance is guarded.
+func (h *handler) outsideAdvisory(abs string) (outcome, error) {
+	if abs == "" || !filepath.IsAbs(abs) || !h.inst.Config.Hooks.PreEditContext {
+		return outcome{label: labelOutside}, nil
+	}
+	abs = filepath.ToSlash(filepath.Clean(abs))
+	first := false
+	if err := update(h.inst.Root, h.in.SessionID, func(s *State) { first = s.markEdited(abs) }); err != nil {
+		return outcome{}, err
+	}
+	if !first {
+		return outcome{label: labelOutside}, nil
+	}
+	text, err := h.advisory(abs)
+	if err != nil || text == "" {
+		return outcome{label: labelOutside}, err
+	}
+	return outcome{stdout: additionalContext("PreToolUse", text), label: "advised"}, nil
+}
+
 // guard returns a block message, or "" when the edit may proceed.
 func (h *handler) guard(abs, rel string) string {
 	private := h.inst.Config.Paths.Knowledge + "/_private/"
 	if h.gardener() && strings.HasPrefix(rel+"/", private) {
-		return "strata: gardener sessions may not write " + private + " (docs/spec/07-gardener.md §6)"
+		return "strata: gardener sessions may not write " + private + " (docs/spec/07-gardener.md §2); leave that file unchanged and report what it needs to the owner"
 	}
 	cur, err := os.ReadFile(abs) //nolint:gosec // G304: the path Claude is about to edit, inside the instance
 	if err != nil {
 		return "" // new file
 	}
 	if first, _, _ := bytes.Cut(cur, []byte("\n")); bytes.Contains(first, []byte(generatedMarker)) {
-		return fmt.Sprintf("strata: %s is generated — %s", rel, strings.TrimSpace(stripComment(string(first))))
+		header := strings.TrimSpace(stripComment(string(first)))
+		if strings.Contains(header, "script.yaml") { // the catalog header names no command
+			header += ", then run `strata scripts catalog`"
+		}
+		return fmt.Sprintf("strata: %s is generated — %s", rel, header)
 	}
 	e := h.in.Edit()
 	for _, b := range managedBlocks {
@@ -87,7 +116,7 @@ func (h *handler) guard(abs, rel string) string {
 			continue
 		}
 		if touchesBlock(cur, start, end, e) {
-			return fmt.Sprintf("strata: %s touches the managed block %s — edit outside the markers; regenerate with %#q", rel, b.m.BeginPrefix+"…", b.cmd)
+			return fmt.Sprintf("strata: %s touches the managed block %s — edit outside its begin and end markers (a Write must keep the block verbatim); regenerate with %#q", rel, b.m.BeginPrefix+"…", b.cmd)
 		}
 	}
 	return ""
@@ -166,7 +195,7 @@ func cmpOr(a, b string) string {
 func (h *handler) postEdit() (outcome, error) {
 	rel, ok := h.rel(h.in.EditPath())
 	if !ok {
-		return outcome{label: "outside"}, nil
+		return outcome{label: labelOutside}, nil
 	}
 	var reports []string
 	// With gates wired, knowledge lint runs as the strata-lint gate; the

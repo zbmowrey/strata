@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -185,6 +186,7 @@ func TestRunPolicies(t *testing.T) {
 	t.Parallel()
 	inst := gitInstance(t, map[string]string{
 		"nuke":     "side_effect: destructive\nwrites: [\"**\"]\nsummary: deletes everything\n---\necho boom\n",
+		"purge":    "side_effect: destructive\nnetwork: [api.example.com]\n---\necho purged\n",
 		"fetch":    "side_effect: network\nnetwork: [api.example.com]\n---\necho fetched\n",
 		"old":      "side_effect: read-only\nreplaced_by: fetch\n---\necho old\n",
 		"needy":    "side_effect: read-only\nrequires: [definitely-not-a-real-tool-xyz]\n---\necho\n",
@@ -201,6 +203,12 @@ func TestRunPolicies(t *testing.T) {
 	}
 	if _, out, _, err := run(t, inst, "nuke", RunOptions{Yes: true}); err != nil || out != "boom\n" {
 		t.Fatalf("destructive with --yes: %q %v", out, err)
+	}
+	if _, out, errOut, err := run(t, inst, "purge", RunOptions{}); fail.CodeOf(err) != fail.Usage || out != "" || !strings.Contains(errOut, "api.example.com") {
+		t.Fatalf("remote destructive without --yes: %q %q %v", out, errOut, err)
+	}
+	if _, out, _, err := run(t, inst, "purge", RunOptions{Yes: true}); err != nil || out != "purged\n" {
+		t.Fatalf("remote destructive with --yes: %q %v", out, err)
 	}
 	if _, out, errOut, err := run(t, inst, "fetch", RunOptions{}); err != nil || out != "fetched\n" || !strings.Contains(errOut, "api.example.com") {
 		t.Fatalf("network: %q %q %v", out, errOut, err)
@@ -374,6 +382,16 @@ func TestScaffoldLintLifecycle(t *testing.T) {
 	if err != nil || !slices.Contains(py, "scripts/pyproject.toml") || !slices.Contains(py, "scripts/lib/py/strata_lib/cli.py") {
 		t.Fatalf("python scaffold %v %v", py, err)
 	}
+	if got := readTestFile(t, dir, "pyrightconfig.json"); got != "{\n  \"extraPaths\": [\"src\", \"scripts/lib/py\"]\n}\n" {
+		t.Errorf("pyrightconfig.json = %q: py-types cannot resolve strata_lib", got)
+	}
+	for _, f := range py { // ruff format's default width, or py-fmt fails on a fresh scaffold
+		for i, line := range strings.Split(readTestFile(t, dir, f), "\n") {
+			if strings.HasSuffix(f, ".py") && len(line) > 88 && !strings.Contains(line, "# noqa") {
+				t.Errorf("%s:%d is %d wide", f, i+1, len(line))
+			}
+		}
+	}
 	fs := lintScript(t, inst, "parse-ast")
 	if !slices.ContainsFunc(fs, func(f finding.Finding) bool {
 		return f.Rule == "script/placeholder" && strings.Contains(f.Message, "runtime_justification")
@@ -498,5 +516,36 @@ func TestRustScaffoldBuildsAndRuns(t *testing.T) {
 	}
 	if res, err := Build(ctx, inst, s, false); err != nil || res.Built {
 		t.Fatalf("second build should be a cache hit: %+v %v", res, err)
+	}
+}
+
+func readTestFile(t *testing.T, root, rel string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestWriteLibKeepsPyrightConfiguration(t *testing.T) {
+	t.Parallel()
+	for _, c := range [][2]string{
+		{"pyrightconfig.json", "{}\n"},
+		{"../pyrightconfig.json", "{}\n"},
+		{"pyproject.toml", "[ tool.pyright ]\nstrict = [\"**\"]\n"},
+		{"pyproject.toml", "[tool]\npyright.strict = [\"**\"]\n"},
+		{"pyproject.toml", "[tool]\nbasedpyright = { strict = [\"**\"] }\n"},
+	} {
+		top := t.TempDir()
+		testutil.WriteFile(t, top, path.Join("repo", c[0]), c[1])
+		inst := &config.Instance{Root: filepath.Join(top, "repo"), Config: config.Default()}
+		written, err := WriteLib(t.Context(), inst, []string{RuntimePython})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if slices.Contains(written, "pyrightconfig.json") {
+			t.Errorf("%s %q: wrote a pyrightconfig.json over the repository's own configuration", c[0], c[1])
+		}
 	}
 }

@@ -157,6 +157,11 @@ severity = "warning"
 	if got := ids(rep.Blocking); !slices.Equal(got, []string{"crash", "sarif-error"}) {
 		t.Fatalf("only the tool failures block: %v", got)
 	}
+	for _, f := range rep.Blocking {
+		if f.FixHint != crashedHint(&Gate{ID: f.Gate}) {
+			t.Errorf("%s: hint %q", f.Gate, f.FixHint)
+		}
+	}
 }
 
 func TestCacheHit(t *testing.T) {

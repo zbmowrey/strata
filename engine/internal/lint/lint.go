@@ -164,9 +164,10 @@ func idOf(it *item) string {
 			return n
 		}
 		return path.Base(path.Dir(it.file.Rel))
-	default:
-		return ""
+	case corpus.Inbox, corpus.Project:
+		// Not addressed by id.
 	}
+	return ""
 }
 
 func selected(f corpus.File, opt Options) bool {
@@ -219,7 +220,7 @@ func check(items []*item, cfg config.Config, layout corpus.Layout, opt Options) 
 func validate(it *item, cfg config.Config, layout corpus.Layout) []finding.Finding {
 	f := it.file
 	if it.doc.Raw == nil && it.err != nil {
-		return []finding.Finding{{Rule: RuleRead, Severity: finding.Error, File: f.Rel, Line: 1, Col: 1, Message: it.err.Error()}}
+		return []finding.Finding{{Rule: RuleRead, Severity: finding.Error, File: f.Rel, Line: 1, Col: 1, Message: it.err.Error(), FixHint: "make the file readable, or remove it"}}
 	}
 	switch f.Kind {
 	case corpus.Shard:

@@ -7,16 +7,32 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"syscall"
 	"testing"
 )
 
-// EngineDir returns the absolute path of the engine module root.
-func EngineDir() string {
-	_, file, _, _ := runtime.Caller(0)
-	return filepath.Clean(filepath.Join(filepath.Dir(file), "..", ".."))
+// engineDir is found when the test binary starts, in its package's directory,
+// before any test can change directory. The path the compiler recorded would
+// not do: under -trimpath it names the module, not a place on disk.
+var engineDir = moduleRoot()
+
+func moduleRoot() string {
+	start, err := os.Getwd()
+	if err != nil {
+		panic(fmt.Sprintf("testutil: %v", err))
+	}
+	for dir := start; ; dir = filepath.Dir(dir) {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return dir
+		}
+		if dir == filepath.Dir(dir) {
+			panic("testutil: no go.mod above " + start)
+		}
+	}
 }
+
+// EngineDir returns the absolute path of the engine module root.
+func EngineDir() string { return engineDir }
 
 // Fixture returns the absolute path of engine/testdata/<name>.
 func Fixture(name string) string { return filepath.Join(EngineDir(), "testdata", name) }

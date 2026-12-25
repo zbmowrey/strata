@@ -56,7 +56,7 @@ inputs:  [{ name: --path, type: dir, default: ".", desc: "root to scan" }]
 outputs: [{ kind: stdout, format: "text|json", desc: "one finding per line / JSON array" }]
 exit_codes: { 0: no findings, 1: findings present, 2: usage or runtime error }
 side_effect: read-only       # read-only|writes-local|network|destructive
-writes: []                   # globs it may write (required unless read-only)
+writes: []                   # globs it may write (required for writes-local, and for destructive without network hosts)
 network: []                  # hosts it may contact (required if network)
 idempotent: true
 deterministic: true          # same inputs → same outputs (no time/random/network dependence)
@@ -81,6 +81,8 @@ Validated by `strata lint` against the compiled schema. The manifest is the sing
 | `writes-local` | Writes files inside the repo (declared `writes` globs) | auto-allowed | runs; post-run check that only declared globs changed (git status diff) — violation = error + telemetry |
 | `network` | Contacts declared hosts; may write locally | prompt (not allowlisted) | runs; prints hosts first |
 | `destructive` | Deletes/overwrites data, mutates external systems, irreversible | never allowlisted | requires `--yes`; prints a summary of what will happen first |
+
+A `destructive` script that changes only remote data lists those hosts in `network:` and may leave `writes` empty; with neither, lint fails (`script/writes`). The post-run write check covers `writes-local` only, so a destructive script's `writes` are declarations, not verified.
 
 A script's class is the **maximum** effect of any code path. Changing a script's class is a semantic change (→ new script or explicit user approval).
 
@@ -112,7 +114,7 @@ Gates per runtime are defined in [06-gates.md](06-gates.md) §4.
 - Any logic used by two scripts lives in `scripts/lib/<runtime>/`. Lint (`dupl` for Go, a jscpd-style duplicate detector across runtimes) flags duplicated blocks ≥ 50 tokens between scripts.
 - `lib/go` starter packages created by `strata init --scripts`: `cli` (flag parsing conventions, `--format text|json`, exit-code helpers), `out` (stable JSON/text writers), `repo` (repo root discovery, path safety), `exec` (safe subprocess with timeouts, no shell), `fsx` (atomic writes).
 - `lib/rust` (crate `strata_lib`, standard library only) mirrors them too: `cli`, `out` (a `Value` type with sorted-key JSON), `repo`, `exec` (argv + timeout) and `fsx`.
-- `lib/py/strata_lib` mirrors the same conventions (modules `cli`, `out`, `repo`, `proc` — named to avoid shadowing the `exec` builtin — and `fsx`); `strata run` puts `scripts/lib/py` on `PYTHONPATH`.
+- `lib/py/strata_lib` mirrors the same conventions (modules `cli`, `out`, `repo`, `proc` — named to avoid shadowing the `exec` builtin — and `fsx`); `strata run` puts `scripts/lib/py` on `PYTHONPATH`. With the Python lib, Strata writes a root `pyrightconfig.json` whose `extraPaths` names it, unless the repository already configures pyright.
 - Conventions all scripts follow: `--help` is generated from the manifest `usage`; `--format json` for machine output; errors on stderr; exit codes per manifest; no interactive prompts unless `destructive`; no network unless declared; never read secrets from files in the repo.
 
 ## 7. Running and building
@@ -123,6 +125,7 @@ Gates per runtime are defined in [06-gates.md](06-gates.md) §4.
 2. Enforce side-effect policy (§4).
 3. Go: use the cached binary at `.strata/bin/<id>` if its recorded source hash (script dir + `lib/go` + `go.sum`) is current; otherwise `go build` into the cache first (first run pays compile cost; subsequent runs start in ~5 ms). `strata scripts build [--all]` prebuilds.
 4. Rust: the same cache, keyed by the script crate (its `Cargo.toml`/`Cargo.lock`) + `lib/rust`; a miss runs `cargo build --release --bin <id>` with `CARGO_TARGET_DIR=.strata/cargo-target`, so shared dependencies compile once across scripts. `strata scripts build` prebuilds Go and Rust.
+5. **`build: pinned`** (optional manifest key; `auto` or absent = the behaviour above). A pinned script is never compiled by strata: `strata run` and `scripts build <id> [--force]` refuse to compile it, `scripts build --all` skips it, and a missing binary is an error. Only `strata scripts install <id> --candidate DIR --sha256 HASH` replaces its binary: the candidate's `manifest.json` (schema 1) must name exactly that hash, carry a source head and inputs digest, record a reproducible rebuild and no dirty inputs, and the binary (a regular, non-symlink file) must hash to it. The bytes hashed are the bytes written (atomic rename, then read back); the displaced binary is kept in `.strata/bin/.retained/<id>/<sha256>` (newest 5) and `strata scripts rollback <id> [--sha256 HASH]` restores it. `.strata/bin/<id>.install.json` records hash, size, mtime, provenance and the all-files SourceHash at install. `strata run` of a pinned script runs the installed binary and warns on stderr when the source tree changed since install (every file counts, tests included: over-reporting beats assuming what the compiler reads), when the binary no longer matches its record, or when there is no record. Any other `build:` value fails lint and is treated as pinned at run time. Install and rollback hold the script's build lock (exit 6 if it stays busy).
 5. Python: `uv run --project scripts python <entry>` (uv's cache makes warm starts fast).
 6. Apply `timeout`; stream stdout/stderr; propagate exit code.
 7. Emit `script_run` telemetry.

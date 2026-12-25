@@ -38,22 +38,45 @@ timeout = "120s"
 
 [[gate]]
 id = "py-audit"
-desc = "pip-audit over the uv lockfile"
+desc = "pip-audit over the uv lockfile (or the resolved pyproject.toml when there is none)"
 applies_to = ["**/uv.lock", "**/pyproject.toml"]
 stages = ["commit", "ci"]
 scope = "repo"
 module = "pyproject.toml"
-cmd = ["uvx", "pip-audit", "."]
+# uv resolves, pip-audit only looks the pins up: `pip-audit .` builds a venv, and
+# that venv's python aborts with some uv-managed interpreters. A stale lock
+# fails; a git or URL dependency has no pin to look up and is listed as skipped.
+cmd = ["sh", "-c", 'r=$(if [ -f uv.lock ]; then uv export --quiet --locked --all-packages --no-emit-local --no-hashes --format requirements-txt; else uv pip compile --quiet pyproject.toml; fi) && printf "%s\n" "$r" | uvx pip-audit -r /dev/stdin --no-deps --disable-pip']
 parser = "exitcode"
 timeout = "300s"
 
 [[gate]]
 id = "py-test"
-desc = "pytest with coverage"
+desc = "pytest, one process per Python script and one for everything else"
 applies_to = ["**/*.py"]
 exclude = ["**/.venv/**"]
 stages = ["stop", "commit", "ci"]
 scope = "repo"
-cmd = ["uv", "run", "pytest", "-q"]
+# Every script has its own `main` and `test_main`, which one pytest process
+# cannot hold twice. testpaths, not an argument, keeps the root's pytest
+# configuration. PYTHONPATH is what `strata run` sets. A run without tests
+# (exit 5) is fine as long as another run had some.
+cmd = ["sh", "-c", '''
+export PYTHONPATH="$PWD/scripts/lib/py${PYTHONPATH:+:$PYTHONPATH}"
+rc=0 ran=0
+t() {
+  uv run pytest -q "$@" && c=0 || c=$?
+  case $c in 0) ran=1 ;; 5) ;; *) rc=$c ;; esac
+}
+for m in scripts/*/*/script.yaml; do
+  d=${m%/script.yaml}
+  [ -n "$(find "$d" -name 'test_*.py' -o -name '*_test.py' 2>/dev/null)" ] || continue
+  t -o "testpaths='$d'"
+  set -- "$@" "--ignore=$d"
+done
+t "$@"
+[ $rc -ne 0 ] || [ $ran -eq 1 ] || rc=5
+exit $rc
+''']
 parser = "exitcode"
 timeout = "600s"

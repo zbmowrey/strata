@@ -389,7 +389,11 @@ func (a *app) printHitExplain(e *search.Explain, dense bool) error {
 	if !dense {
 		return nil
 	}
-	return a.printf("    lexical rank %s · dense rank %s cosine=%.4f · fused=%.4f\n", rankText(e.LexRank), rankText(e.DenseRank), e.Cosine, e.Fused)
+	named := ""
+	if e.ProjectRank > 0 {
+		named = fmt.Sprintf(" · named project rank %d", e.ProjectRank)
+	}
+	return a.printf("    lexical rank %s · dense rank %s cosine=%.4f%s · fused=%.4f\n", rankText(e.LexRank), rankText(e.DenseRank), e.Cosine, named, e.Fused)
 }
 
 // printHitDetail is --explain's per-hit block: the score breakdown and, with
@@ -418,7 +422,7 @@ func rankText(r int) string {
 	return strconv.Itoa(r)
 }
 
-// denseExplain describes the G5 gate decision.
+// denseExplain describes how the lexical list matched and the fusion weights.
 func denseExplain(d *search.Dense) string {
 	why := "a lexical hit matched every query term"
 	if d.Gate == search.GateRelaxed {
@@ -428,7 +432,7 @@ func denseExplain(d *search.Dense) string {
 		d.Gate, why, d.K, d.LexWeight, d.DenseWeight, d.Lexical, d.Candidates, d.Model, d.EmbedMS)
 }
 
-// explainHeader is --explain's preamble: the dense gate decision and the
+// explainHeader is --explain's preamble: how the lexical list matched and the
 // active search scopes.
 func (a *app) explainHeader(res *search.Result) error {
 	if res.Dense != nil {

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/zbmowrey/strata/engine/internal/config"
+	"github.com/zbmowrey/strata/engine/internal/fail"
 )
 
 var small = CorpusSpec{Shards: 60, Scripts: 4, Playbooks: 2, Links: 30, Seed: 7}
@@ -75,6 +76,34 @@ func TestRunPerfAndBaseline(t *testing.T) {
 	nb := NewBaseline(rs, time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC))
 	if nb.Date != "2026-01-02" || nb.P95["search"] != got["search"].P95 {
 		t.Fatalf("baseline %+v", nb)
+	}
+}
+
+// A corpus of LargeCorpus documents or more has its own budgets and rebuild
+// operation.
+func TestLargeCorpusBudgets(t *testing.T) {
+	t.Parallel()
+	for files, want := range map[int]string{LargeCorpus - 1: "rebuild-10k", LargeCorpus: "rebuild-100k"} {
+		op := rebuildOp(files)
+		if op != want || budgetsFor(files)[op] <= 0 {
+			t.Errorf("%d files: op %s, budget %v", files, op, budgetsFor(files)[op])
+		}
+	}
+	for _, name := range []string{"search", "freshness", "refresh-10-changed", "show-10"} {
+		if budgetsFor(LargeCorpus)[name] <= 0 {
+			t.Errorf("no 100k budget for %s", name)
+		}
+	}
+}
+
+// Baselines belong to the 10k corpus: a large one must not replace them.
+func TestLargeCorpusIsNotRecorded(t *testing.T) {
+	t.Parallel()
+	if err := recordable(LargeCorpus - 1); err != nil {
+		t.Errorf("a small corpus is refused: %v", err)
+	}
+	if err := recordable(LargeCorpus); fail.CodeOf(err) != fail.Usage {
+		t.Errorf("a large corpus: %v", err)
 	}
 }
 

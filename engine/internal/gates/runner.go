@@ -44,7 +44,8 @@ type Runner struct {
 	Ratchet bool // shrink baselines when baselined findings disappear
 	NoCache bool
 
-	tree treeCache // per-Run snapshot of the working tree (tree.go)
+	scanLock string    // overrides userScanLock, so that tests wait for no real scan
+	tree     treeCache // per-Run snapshot of the working tree (tree.go)
 }
 
 // Request selects what to run.
@@ -164,6 +165,18 @@ const (
 	ruleCrashed     = "tool-failed"
 )
 
+const builtinCrashedHint = "the built-in check did not run; fix the error it reports, then run `strata check`"
+
+// baselineHint is the fix for a baseline file that cannot be read or saved.
+func baselineHint(g *Gate) string {
+	return "restore the " + g.ID + " baseline file from git, or make it readable and writable; do not record it again to get past this"
+}
+
+// crashedHint is the fix for a gate whose tool failed without findings.
+func crashedHint(g *Gate) string {
+	return "the gate failed with no finding to read; fix what its output reports, or its tool or configuration (`strata gates explain " + g.ID + "` describes the gate)"
+}
+
 // runGate runs one gate over the request's files.
 func (r *Runner) runGate(ctx context.Context, g *Gate, req Request) GateResult {
 	start := time.Now()
@@ -208,7 +221,7 @@ func (r *Runner) builtin(g *Gate, req Request, files []string) (string, []findin
 	}
 	rep, err := lint.Run(r.Inst, lint.Options{Paths: files, Stage: req.Stage, Scope: req.Scope})
 	if err != nil {
-		return StatusError, []finding.Finding{{Rule: ruleCrashed, Severity: finding.Error, Message: err.Error()}}
+		return StatusError, []finding.Finding{{Rule: ruleCrashed, Severity: finding.Error, Message: err.Error(), FixHint: builtinCrashedHint}}
 	}
 	return StatusPass, rep.Findings
 }
@@ -246,7 +259,7 @@ func (r *Runner) execute(ctx context.Context, g *Gate, req Request, files []stri
 			return StatusCached, c
 		}
 	}
-	status, fs := r.invoke(ctx, g, argv)
+	status, fs := r.runTool(ctx, g, argv)
 	if fixing && status == StatusPass {
 		status = StatusFixed
 	}
@@ -256,8 +269,16 @@ func (r *Runner) execute(ctx context.Context, g *Gate, req Request, files []stri
 	return status, fs
 }
 
+// child says how to start a gate's tool. The zero value is the gate's own
+// workdir, strata's environment and normal priority.
+type child struct {
+	dir      string        // absolute working directory
+	throttle bool          // low priority and a bounded number of threads
+	stderr   *bytes.Buffer // when set, also receives the tool's stderr
+}
+
 // invoke runs the tool and parses its output.
-func (r *Runner) invoke(ctx context.Context, g *Gate, argv []string) (string, []finding.Finding) {
+func (r *Runner) invoke(ctx context.Context, g *Gate, argv []string, how child) (string, []finding.Finding) {
 	if _, err := exec.LookPath(argv[0]); err != nil {
 		return StatusMissing, []finding.Finding{{
 			Rule: ruleToolMissing, Severity: finding.Warning,
@@ -267,12 +288,24 @@ func (r *Runner) invoke(ctx context.Context, g *Gate, argv []string) (string, []
 	timeout, _ := config.ParseDuration(g.Timeout)
 	cctx, cancel := context.WithTimeout(ctx, timeout.D())
 	defer cancel()
+	if how.throttle {
+		argv = lowPriority(argv)
+	}
 	cmd := exec.CommandContext(cctx, argv[0], argv[1:]...) //nolint:gosec // G204: argv comes from the instance's own gates.toml
 	cmd.Dir = filepath.Join(r.Inst.Root, filepath.FromSlash(g.Workdir))
+	if how.dir != "" {
+		cmd.Dir = how.dir
+	}
+	if how.throttle {
+		cmd.Env = boundedThreads(os.Environ())
+	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	cmd.WaitDelay = time.Second
 	err := cmd.Run()
+	if how.stderr != nil {
+		how.stderr.Write(stderr.Bytes())
+	}
 	if cctx.Err() != nil && errors.Is(cctx.Err(), context.DeadlineExceeded) {
 		return StatusTimeout, []finding.Finding{{Rule: ruleTimeout, Severity: finding.Warning, Message: "gate timed out after " + g.Timeout}}
 	}
@@ -281,7 +314,7 @@ func (r *Runner) invoke(ctx context.Context, g *Gate, argv []string) (string, []
 	if errors.As(err, &ee) {
 		out.Exit = ee.ExitCode()
 	} else if err != nil {
-		return StatusError, []finding.Finding{{Rule: ruleCrashed, Severity: finding.Error, Message: err.Error()}}
+		return StatusError, []finding.Finding{{Rule: ruleCrashed, Severity: finding.Error, Message: err.Error(), FixHint: crashedHint(g)}}
 	}
 	fs, perr := ParseOutput(g.Parser, out, g)
 	// A non-zero exit that explains itself with no finding is a tool failure
@@ -289,7 +322,7 @@ func (r *Runner) invoke(ctx context.Context, g *Gate, argv []string) (string, []
 	// SARIF): fail closed rather than report a pass.
 	if out.Exit != 0 && (perr != nil || (len(fs) == 0 && g.Parser != ParserExitcode)) {
 		o, _ := parseExitcode(out, g)
-		o[0].Rule, o[0].Severity = ruleCrashed, finding.Error
+		o[0].Rule, o[0].Severity, o[0].FixHint = ruleCrashed, finding.Error, crashedHint(g)
 		return StatusError, o
 	}
 	return StatusPass, fs
@@ -363,7 +396,7 @@ func (r *Runner) baseline(g *Gate, stage string, files []string, fs []finding.Fi
 	bpath := r.Inst.Path(filepath.FromSlash(g.Baseline))
 	b, err := LoadBaseline(bpath, g.ID)
 	if err != nil {
-		return append(fs, finding.Finding{Gate: g.ID, Rule: "baseline", Severity: finding.Warning, File: g.Baseline, Message: err.Error()}), 0
+		return append(fs, finding.Finding{Gate: g.ID, Rule: "baseline", Severity: finding.Warning, File: g.Baseline, Message: err.Error(), FixHint: baselineHint(g)}), 0
 	}
 	covered := coverage(g, files)
 	fresh, n, stale := b.apply(fs, NewFingerprinter(r.Inst.Root), covered)
@@ -372,7 +405,7 @@ func (r *Runner) baseline(g *Gate, stage string, files []string, fs []finding.Fi
 	// turns pyright's type errors into import errors), not that the debt was paid.
 	if r.Ratchet && stage != StageEdit && len(fresh) == 0 && b.shrink(stale) {
 		if err := b.Save(bpath); err != nil {
-			fresh = append(fresh, finding.Finding{Gate: g.ID, Rule: "baseline", Severity: finding.Warning, File: g.Baseline, Message: err.Error()})
+			fresh = append(fresh, finding.Finding{Gate: g.ID, Rule: "baseline", Severity: finding.Warning, File: g.Baseline, Message: err.Error(), FixHint: baselineHint(g)})
 		}
 	}
 	return fresh, n

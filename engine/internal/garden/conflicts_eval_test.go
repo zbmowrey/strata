@@ -39,7 +39,9 @@ func (s fixShard) record(id, topic string, tags []string) *index.Record {
 
 // TestConflictFixture is the planted-contradiction evaluation (pre-set
 // targets: at least 90% of planted contradictions planned, at most 20% of
-// the topic-similar non-contradictions).
+// the topic-similar non-contradictions). The review- pairs are the 40 of know's
+// ERG-1732, half of them synonyms or non-contradictions chosen to be hard; they are
+// counted apart, against the rule's own figures when they were added.
 func TestConflictFixture(t *testing.T) {
 	t.Parallel()
 	raw, err := os.ReadFile("testdata/conflicts.json")
@@ -50,9 +52,13 @@ func TestConflictFixture(t *testing.T) {
 	if err := json.Unmarshal(raw, &fx); err != nil {
 		t.Fatal(err)
 	}
-	var pos, posHit, neg, negHit int
+	var planted, review conflictTally
 	for _, p := range fx.Pairs {
 		func() {
+			n := &planted
+			if strings.HasPrefix(p.Name, "review-") {
+				n = &review
+			}
 			// A per-pair topic keeps pairs from meeting each other.
 			topic := p.Topic + "-" + p.Name
 			cfg := config.Default()
@@ -64,26 +70,32 @@ func TestConflictFixture(t *testing.T) {
 			}
 			planned := len(r.plan.Tasks) > 0
 			if p.Contradiction {
-				pos++
+				n.pos++
 				if planned {
-					posHit++
+					n.posHit++
 				} else {
 					t.Logf("missed planted contradiction %s (%s)", p.Name, p.Shape)
 				}
 				return
 			}
-			neg++
+			n.neg++
 			if planned {
-				negHit++
+				n.negHit++
 				t.Logf("planned non-contradiction %s (%s): %v", p.Name, p.Shape, r.plan.Tasks[0].Evidence)
 			}
 		}()
 	}
-	t.Logf("planted contradictions planned: %d/%d; non-contradictions planned: %d/%d", posHit, pos, negHit, neg)
-	if posHit*10 < pos*9 {
-		t.Errorf("recall %d/%d is under the 90%% target", posHit, pos)
+	t.Logf("planned: planted %+v, review %+v", planted, review)
+	if planted.posHit*10 < planted.pos*9 {
+		t.Errorf("recall %d/%d is under the 90%% target", planted.posHit, planted.pos)
 	}
-	if negHit*5 > neg {
-		t.Errorf("%d/%d non-contradictions planned, over the 20%% target", negHit, neg)
+	if planted.negHit*5 > planted.neg {
+		t.Errorf("%d/%d non-contradictions planned, over the 20%% target", planted.negHit, planted.neg)
+	}
+	if review.posHit < 10 || review.negHit > 6 {
+		t.Errorf("review pairs: %d/%d contradictions (want at least 10), %d/%d non-contradictions (want at most 6)", review.posHit, review.pos, review.negHit, review.neg)
 	}
 }
+
+// conflictTally counts the pairs of a fixture and those the garden plans.
+type conflictTally struct{ pos, posHit, neg, negHit int }

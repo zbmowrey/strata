@@ -31,7 +31,7 @@ verified_at: 2026-11-07                # optional; last time the claim was confi
 review_after: 180d                     # optional; duration; defaults by type (§7)
 expires: 2027-03-31                    # optional; YYYY-MM-DD after which the claim no longer holds (§7); not a re-check date
 verify: { script: check-fixture-teardown, args: ["--all"] }  # optional; script that re-verifies the claim
-applies_to: ["tests/**/conftest.py"]   # optional; globs of code this shard is about (drives `strata context` and the pre-edit advisory)
+applies_to: ["tests/**/conftest.py"]   # optional; globs of code this shard is about (drives `strata context` and the pre-edit advisory); ~/ globs name code in another repository; a `decision` without it draws a lint warning, and `applies_to: []` records that it governs no path
 scripts: [find-leaked-fixtures]        # optional; scripts that implement/enforce this
 gates: [semgrep:fixture-teardown]      # optional; gates that enforce this
 supersedes: [old-fixture-advice]       # optional
