@@ -47,6 +47,66 @@ func TestParseFileRef(t *testing.T) {
 	}
 }
 
+// TestParseSpaces: a "#heading" may hold spaces, colons and brackets; a path
+// that itself holds a space resolves only when a file of that name exists.
+func TestParseSpaces(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	repo := filepath.Join(home, "code", "app")
+	testutil.WriteFile(t, repo, ".git/HEAD", "ref: refs/heads/main\n")
+	testutil.WriteFile(t, repo, "Makefile", "all:\n")
+	root := filepath.Join(home, "inst")
+	testutil.WriteFile(t, root, "docs/My notes.md", "a\n")
+	testutil.WriteFile(t, root, "docs/some dir/a.md", "a\n")
+	a, app := Ref{Path: root + "/docs/a.md"}, Ref{Path: repo + "/docs/a.md"}
+	for _, tc := range []struct {
+		ref  string
+		want Ref
+		ok   bool
+	}{
+		// docs/a.md does not exist: a deleted file must still be reported.
+		{"docs/a.md#Some heading", a, true},
+		{"~/code/app/docs/a.md#Some heading", app, true},
+		{"docs/a.md#Userland: busybox", a, true},
+		{"docs/a.md#Setup step:two", a, true},
+		{"docs/a.md#6. Books (Reader)", a, true},
+		{"docs/a.md#Stack one (id 7) (Ports, names)", a, true},
+		{"docs/a.md#Imports (2026-11-17): cause and fix", a, true},
+		{"docs/a.md#Issue #12 and later", a, true},
+		{"docs/a.md:12#Some heading", a, true},
+		// No extension: the file must exist.
+		{"~/code/app/Makefile#The all target", Ref{Path: repo + "/Makefile"}, true},
+		{"~/code/app/Makefile@f509f54#The all target", Ref{Path: repo + "/Makefile"}, true},
+		{"~/code/app/Justfile#The all target", Ref{}, false},
+		// Pinned to a commit, at a rev, in a package version.
+		{"~/code/app/docs/a.md@f509f54#Some heading", app, true},
+		{"~/code/app@f509f54:docs/a.md#Some heading: two", app, true},
+		{"~/code/app 2080a8f:docs/a.md#Some heading", app, true},
+		{"~/code/app origin/main:docs/a.md#Some heading: two (b)", Ref{Repo: repo, Rev: "origin/main", Path: "docs/a.md"}, true},
+		{"laravel-rust@0.1.4:docs/a.md#Some heading", Ref{Pkg: "laravel-rust@0.1.4", Path: "docs/a.md"}, true},
+		// A directory whose name holds a "#" keeps the "<dir> <rev>:<path>" form.
+		{"~/code/c# main:src/a.cs", Ref{Repo: home + "/code/c#", Rev: "main", Path: "src/a.cs"}, true},
+		// A path with a space: only a file that exists.
+		{"docs/My notes.md", Ref{Path: root + "/docs/My notes.md"}, true},
+		{"docs/My notes.md:3 (intro)", Ref{Path: root + "/docs/My notes.md"}, true},
+		{"docs/My notes.md#Some heading", Ref{Path: root + "/docs/My notes.md"}, true},
+		{"docs/Gone notes.md", Ref{}, false},
+		{"docs/Gone notes.md#Some heading", Ref{}, false},
+		{"docs/some dir", Ref{}, false},
+		// Free text and URLs.
+		{"docs/a.md and docs/b.md#Some heading", Ref{}, false},
+		{"~/code/app#12 merged", Ref{}, false},
+		{"app PR #12: ports", Ref{}, false},
+		{"https://example.com/a.pdf#page 16", Ref{}, false},
+		{"#Some heading", Ref{}, false},
+	} {
+		got, ok := Parse(tc.ref, root, home)
+		if ok != tc.ok || got != tc.want {
+			t.Errorf("Parse(%q) = %+v, %v; want %+v, %v", tc.ref, got, ok, tc.want, tc.ok)
+		}
+	}
+}
+
 // TestParsePathAtSha: "<path>@<sha>" reads the working-tree file when the
 // path lies inside a git work tree; anything else keeps the plain-path
 // reading (the "@…" stays part of the path).

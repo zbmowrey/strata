@@ -63,10 +63,11 @@ var (
 // "<path>@<sha>" is read the same way when <path> lies inside a git work
 // tree and no file is literally named so. "<name>@<semver>:<path>" is a
 // file in a published package version (Ref.Pkg) unless a directory of that
-// name exists under root. Those two forms stat the file system; nothing
-// else here does.
-// A trailing " (…)" annotation, a "#anchor" and a ":N"/":N-M" line suffix
-// are stripped. ok is false for refs it cannot resolve to one file: globs
+// name exists under root. A path that holds a space resolves only when a file
+// of that name exists. Those three forms, and an anchor with a space after a
+// path without an extension, stat the file system; nothing else here does.
+// A trailing " (…)" annotation, a "#anchor" (which may hold spaces) and a
+// ":N"/":N-M" line suffix are stripped. ok is false for refs it cannot resolve to one file: globs
 // and brace lists (see Prober.Expand), placeholders and free text.
 func Parse(ref, root, home string) (Ref, bool) {
 	s := stripAnnotation(ref)
@@ -93,7 +94,10 @@ func parse(s, root, home string) (Ref, bool) {
 	if m := atSha.FindStringSubmatch(s); m != nil {
 		return workTreeRef(m[1], m[3], root, home)
 	}
-	if dir, rest, spaced := strings.Cut(s, " "); spaced {
+	if dir, rest, spaced := strings.Cut(s, " "); spaced && !spacedAnchor(s, root, home) {
+		if r, ok := spacedPath(s, root, home); ok {
+			return r, true
+		}
 		return parseRevRef(dir, rest, root, home)
 	}
 	if r, ok := pkgRef(s, root); ok {
@@ -113,6 +117,42 @@ func parse(s, root, home string) (Ref, bool) {
 		}
 	}
 	return Ref{Path: abs}, true
+}
+
+// spacedAnchor reports whether the first space of s lies in its "#anchor"
+// ("docs/a.md#Some heading"). The text before the "#" must then be a path: it
+// holds no space, and it names a file on disk or has a file extension, so that
+// a deleted file is still reported. "repo#12 merged" and a "<dir>" that holds
+// a "#" are neither.
+func spacedAnchor(s, root, home string) bool {
+	head, _, ok := strings.Cut(s, "#")
+	if !ok || strings.ContainsAny(head, " \t") || strings.Contains(head, "://") {
+		return false
+	}
+	p := stripLocator(head)
+	if m := pathAtSha.FindStringSubmatch(p); m != nil {
+		p = m[1]
+	}
+	if filepath.Ext(p) != "" {
+		return true
+	}
+	abs, ok := expandPath(p, root, home)
+	return ok && isFile(abs)
+}
+
+// spacedPath resolves a path that holds a space only when a file of that name
+// exists: otherwise nothing tells it from free text.
+func spacedPath(s, root, home string) (Ref, bool) {
+	abs, ok := expandPath(stripLocator(s), root, home)
+	if !ok || !isFile(abs) {
+		return Ref{}, false
+	}
+	return Ref{Path: abs}, true
+}
+
+func isFile(p string) bool {
+	fi, err := os.Stat(p)
+	return err == nil && fi.Mode().IsRegular()
 }
 
 // pkgRef reads "<name>@<semver>:<path>" as a file in a published package
