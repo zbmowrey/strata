@@ -21,7 +21,7 @@ func gitOn(t *testing.T, dir, date string, args ...string) {
 	cmd := exec.CommandContext(context.Background(), "git", args...)
 	cmd.Dir = dir
 	stamp := date + "T12:00:00"
-	cmd.Env = append(gitenv.Clean(os.Environ()), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t",
+	cmd.Env = append(gitenv.Clean(os.Environ()), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t",
 		"GIT_COMMITTER_EMAIL=t@example.com", "GIT_AUTHOR_DATE="+stamp, "GIT_COMMITTER_DATE="+stamp)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("git %v: %v\n%s", args, err, out)
@@ -97,8 +97,8 @@ func TestSourceDrift(t *testing.T) {
 	if _, ok := got["drift-rev"]; ok {
 		t.Error("a change on the at date itself is not drift")
 	}
-	if _, ok := got["drift-glob"]; ok {
-		t.Error("glob refs are skipped, never flagged")
+	if s := driftSrc(t, got["drift-glob"]); s["via"] != viaGit || s["last_change"] != "2026-11-03" || s["files"] != 1 {
+		t.Errorf("a glob drifts when a file it matches does: %v", s)
 	}
 	if s := driftSrc(t, got["drift-local"]); s["via"] != viaMtime || s["last_change"] != "2026-11-02" {
 		t.Errorf("non-git file should drift by mtime: %v", s)

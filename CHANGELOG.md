@@ -42,6 +42,12 @@ Claude Code plugin are versioned together.
 
 ### Fixed
 
+- **A source that cites files with a glob or a brace list can now drift.** The garden skipped refs such as
+  `infra/*/values.yaml` or `infra/{tube,shelf}/tls.yaml`, so a note that rests on them was never planned for
+  re-verification through them. It now checks the files they name as one set (at most 64), by date or by hash, and the
+  evidence names the files that changed. `strata sources stamp` records one hash for the set. A ref that still cannot be
+  resolved is listed as `unresolved`, as before. On a copy of know, 22 of its 34 such refs (20 notes) become
+  checkable and the plan gains 6 flagged notes (176 to 182). The search marker does not check these refs.
 - **`strata init --no-hooks` is remembered.** A new `config.toml` stores the choice as `[hooks] wire = false`, and
   `init`, `upgrade`, `doctor --fix` and the gardener no longer add the hooks or the permission allowlist. For an instance
   set up earlier with `--no-hooks`, add that key by hand: `init --no-hooks` warns but does not edit an existing `config.toml`.

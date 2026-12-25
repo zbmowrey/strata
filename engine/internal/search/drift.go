@@ -13,8 +13,8 @@ import (
 // file is marked drifted. Only the hits being returned are checked, each
 // file costs one stat while its size and mtime match the index's
 // source-stat cache, and nothing here changes a score or the order.
-// "<dir> <rev>:<path>" refs need git and missing files may only mean
-// another machine: both are left to the garden's reverify-drift.
+// "<dir> <rev>:<path>" refs need git, globs and brace lists a listing, and missing files may only mean
+// another machine: all are left to the garden's reverify-drift.
 
 // hashedSource is a file source with a recorded content hash.
 type hashedSource struct {
