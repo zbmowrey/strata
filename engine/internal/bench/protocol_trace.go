@@ -166,6 +166,9 @@ const shellReaders = `(?:[^\s()]*/)?(?:cat|bat|head|tail|less|more|nl|sed|awk|gr
 var (
 	reShellReader = regexp.MustCompile(`^` + shellReaders)
 	reSubstReader = regexp.MustCompile(`\$\(\s*` + shellReaders)
+	// reQuoted is what reSubstReader must not look at: splitCommands takes the
+	// substitutions out of double quotes, and the rest is plain text.
+	reQuoted = regexp.MustCompile(`(?s)\\.|'[^']*'|"(?:\\.|[^"\\])*"`)
 	// reShellLead is what may stand before the program: a group or loop
 	// keyword, an assignment, or a wrapper.
 	reShellLead = regexp.MustCompile(`^(?:[({\s]+|(?:!|do|then|else|if|elif|while|until|time|command|sudo|env)\s+|timeout\s+(?:-\S+\s+)*\S+\s+|[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|\S*)\s+)+`)
@@ -187,7 +190,7 @@ func (c shellCmd) reads() bool {
 	if arg := reXargs.ReplaceAllString(text, ""); arg != text {
 		return reShellReader.MatchString(arg)
 	}
-	return !c.piped && reShellReader.MatchString(text) || reSubstReader.MatchString(c.text)
+	return !c.piped && reShellReader.MatchString(text) || reSubstReader.MatchString(reQuoted.ReplaceAllString(c.text, ""))
 }
 
 // reShellToken matches one piece of a shell line: an escaped character, a
@@ -216,7 +219,7 @@ func splitCommands(line string) []shellCmd {
 			piped = tok == "|"
 		case tok[0] != '#':
 			b.WriteString(tok)
-			if _, sub, ok := strings.Cut(tok, "$("); ok && tok[0] == '"' {
+			if _, sub, ok := strings.Cut(strings.ReplaceAll(tok, `\$(`, ""), "$("); ok && tok[0] == '"' {
 				if end := strings.LastIndexByte(sub, ')'); end >= 0 {
 					out = append(out, splitCommands(sub[:end])...)
 				}

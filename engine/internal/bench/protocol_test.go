@@ -269,6 +269,8 @@ func TestFirstOfSeesShellReads(t *testing.T) {
 		{[]string{`echo "$(strata search hang)"; cat a.py`}, true},
 		{[]string{"ls |\n  head -20", search}, true},
 		{[]string{`echo "$(cat a.py)"; ` + search}, false},
+		{[]string{`strata capture 'never use $(grep foo) here'`, search}, true},
+		{[]string{`strata search "why \$(cat x) hangs"`}, true},
 		{[]string{"x=$(cat a.py)", search}, false},
 		{[]string{"if ! grep -q pool a.py; then ls; fi", search}, false},
 		{[]string{"timeout 5 cat a.py", search}, false},
