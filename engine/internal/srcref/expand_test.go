@@ -48,6 +48,7 @@ func TestExpand(t *testing.T) {
 	root := t.TempDir()
 	testutil.WriteFile(t, root, "notes/a.txt", "a\n")
 	testutil.WriteFile(t, root, "notes/b.txt", "b\n")
+	testutil.WriteFile(t, root, "plans/My plan.md", "p\n")
 	for i := range MaxSetFiles + 1 {
 		testutil.WriteFile(t, root, fmt.Sprintf("many/%d.txt", i), "x\n")
 	}
@@ -71,6 +72,10 @@ func TestExpand(t *testing.T) {
 		{"notes/*.txt", nil, []string{"notes/a.txt", "notes/b.txt"}},
 		{"notes/{a,gone}.txt", nil, []string{"notes/a.txt", "notes/gone.txt"}},
 		{"notes/**", nil, []string{"notes/a.txt", "notes/b.txt"}},
+		{"~/app/docs/*.md#Some heading: two", nil, []string{"~/app/docs/x.md", "~/app/docs/y.md"}},
+		{"~/app/docs/{x,y}.md#Some heading (b)", nil, []string{"~/app/docs/x.md", "~/app/docs/y.md"}},
+		{"plans/{My plan,gone}.md", nil, []string{"plans/My plan.md", "plans/gone.md"}},
+		{"plans/{My plan,My gone}.md", ErrUnresolvable, nil}, // a path with a space must exist
 		{"many/*.txt", ErrTooMany, nil},
 		{"many/{1,2,3,4,5,6,7,8,9}{1,2,3,4,5,6,7,8,9}.txt", ErrTooMany, nil},
 		{"~/app/docs/*.nope", ErrUnresolvable, nil},

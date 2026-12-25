@@ -50,6 +50,9 @@ var (
 	// pathAtSha is "<path>@<sha>": a path inside a git checkout, pinned to
 	// a commit, with no colon.
 	pathAtSha = regexp.MustCompile(`^(.+)@([0-9a-f]{7,40})$`)
+	// issueNumber is an anchor that opens with a bare number: "12 merged",
+	// but not "6. Books" or "2026-11-16: notes".
+	issueNumber = regexp.MustCompile(`^\d+([\s,:;)]|$)`)
 	// pkgVersion is "<name>@<semver>:<path>": the name holds no path
 	// separator, the version is MAJOR.MINOR.PATCH with an optional
 	// pre-release or build suffix.
@@ -63,9 +66,10 @@ var (
 // "<path>@<sha>" is read the same way when <path> lies inside a git work
 // tree and no file is literally named so. "<name>@<semver>:<path>" is a
 // file in a published package version (Ref.Pkg) unless a directory of that
-// name exists under root. A path that holds a space resolves only when a file
-// of that name exists. Those three forms, and an anchor with a space after a
-// path without an extension, stat the file system; nothing else here does.
+// name exists under root. A plain path that holds a space ("<path>" or
+// "<path>@<sha>") resolves only when a file of that name exists. Those three
+// forms, and an anchor with a space, stat the file system; nothing else here
+// does.
 // A trailing " (…)" annotation, a "#anchor" (which may hold spaces) and a
 // ":N"/":N-M" line suffix are stripped. ok is false for refs it cannot resolve to one file: globs
 // and brace lists (see Prober.Expand), placeholders and free text.
@@ -122,18 +126,22 @@ func parse(s, root, home string) (Ref, bool) {
 // spacedAnchor reports whether the first space of s lies in its "#anchor"
 // ("docs/a.md#Some heading"). The text before the "#" must then be a path: it
 // holds no space, and it names a file on disk or has a file extension, so that
-// a deleted file is still reported. "repo#12 merged" and a "<dir>" that holds
-// a "#" are neither.
+// a deleted file is still reported. The extension is not enough before a bare
+// number, which is an issue or pull request ("next.js#12 merged").
 func spacedAnchor(s, root, home string) bool {
-	head, _, ok := strings.Cut(s, "#")
+	head, anchor, ok := strings.Cut(s, "#")
 	if !ok || strings.ContainsAny(head, " \t") || strings.Contains(head, "://") {
 		return false
+	}
+	dir, _, _ := strings.Cut(s, " ")
+	if abs, ok := expandPath(dir, root, home); ok && isDir(abs) {
+		return false // "<dir> <rev>:<path>" with a "#" in the directory's name
 	}
 	p := stripLocator(head)
 	if m := pathAtSha.FindStringSubmatch(p); m != nil {
 		p = m[1]
 	}
-	if filepath.Ext(p) != "" {
+	if filepath.Ext(p) != "" && !issueNumber.MatchString(anchor) {
 		return true
 	}
 	abs, ok := expandPath(p, root, home)
@@ -143,11 +151,21 @@ func spacedAnchor(s, root, home string) bool {
 // spacedPath resolves a path that holds a space only when a file of that name
 // exists: otherwise nothing tells it from free text.
 func spacedPath(s, root, home string) (Ref, bool) {
-	abs, ok := expandPath(stripLocator(s), root, home)
-	if !ok || !isFile(abs) {
-		return Ref{}, false
+	p := stripLocator(s)
+	if abs, ok := expandPath(p, root, home); ok && isFile(abs) {
+		return Ref{Path: abs}, true
 	}
-	return Ref{Path: abs}, true
+	if m := pathAtSha.FindStringSubmatch(p); m != nil {
+		if abs, ok := expandPath(m[1], root, home); ok && isFile(abs) && inWorkTree(abs) {
+			return Ref{Path: abs}, true
+		}
+	}
+	return Ref{}, false
+}
+
+func isDir(p string) bool {
+	fi, err := os.Stat(p)
+	return err == nil && fi.IsDir()
 }
 
 func isFile(p string) bool {

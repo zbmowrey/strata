@@ -55,6 +55,9 @@ func TestParseSpaces(t *testing.T) {
 	repo := filepath.Join(home, "code", "app")
 	testutil.WriteFile(t, repo, ".git/HEAD", "ref: refs/heads/main\n")
 	testutil.WriteFile(t, repo, "Makefile", "all:\n")
+	testutil.WriteFile(t, repo, "docs/My notes.md", "a\n")
+	testutil.WriteFile(t, home, "code/asp.net#/src/a.cs", "a\n")
+	testutil.WriteFile(t, home, "code/next.js", "a file\n")
 	root := filepath.Join(home, "inst")
 	testutil.WriteFile(t, root, "docs/My notes.md", "a\n")
 	testutil.WriteFile(t, root, "docs/some dir/a.md", "a\n")
@@ -86,7 +89,11 @@ func TestParseSpaces(t *testing.T) {
 		{"laravel-rust@0.1.4:docs/a.md#Some heading", Ref{Pkg: "laravel-rust@0.1.4", Path: "docs/a.md"}, true},
 		// A directory whose name holds a "#" keeps the "<dir> <rev>:<path>" form.
 		{"~/code/c# main:src/a.cs", Ref{Repo: home + "/code/c#", Rev: "main", Path: "src/a.cs"}, true},
+		{"~/code/asp.net# main:src/a.cs", Ref{Repo: home + "/code/asp.net#", Rev: "main", Path: "src/a.cs"}, true},
 		// A path with a space: only a file that exists.
+		{"~/code/app/docs/My notes.md@f509f54", Ref{Path: repo + "/docs/My notes.md"}, true},
+		{"~/code/app/docs/Gone notes.md@f509f54", Ref{}, false},
+		{"docs/My notes.md@f509f54", Ref{}, false}, // not in a git work tree
 		{"docs/My notes.md", Ref{Path: root + "/docs/My notes.md"}, true},
 		{"docs/My notes.md:3 (intro)", Ref{Path: root + "/docs/My notes.md"}, true},
 		{"docs/My notes.md#Some heading", Ref{Path: root + "/docs/My notes.md"}, true},
@@ -96,6 +103,9 @@ func TestParseSpaces(t *testing.T) {
 		// Free text and URLs.
 		{"docs/a.md and docs/b.md#Some heading", Ref{}, false},
 		{"~/code/app#12 merged", Ref{}, false},
+		{"vercel/next.js#123 fixes routing", Ref{}, false},
+		{"app.v2#12, merged", Ref{}, false},
+		{"~/code/next.js#123 is a heading", Ref{Path: home + "/code/next.js"}, true}, // the file exists
 		{"app PR #12: ports", Ref{}, false},
 		{"https://example.com/a.pdf#page 16", Ref{}, false},
 		{"#Some heading", Ref{}, false},
