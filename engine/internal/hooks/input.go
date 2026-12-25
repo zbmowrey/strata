@@ -38,11 +38,21 @@ type Input struct {
 type EditInput struct {
 	FilePath     string `json:"file_path"`
 	NotebookPath string `json:"notebook_path"`
-	OldString    string `json:"old_string"`
-	Content      string `json:"content"`
-	Edits        []struct {
-		OldString string `json:"old_string"`
-	} `json:"edits"`
+	EditStep
+	Content string     `json:"content"`
+	Edits   []EditStep `json:"edits"`
+}
+
+// EditStep is one replacement of an Edit or MultiEdit.
+type EditStep struct {
+	OldString  string `json:"old_string"`
+	NewString  string `json:"new_string"`
+	ReplaceAll bool   `json:"replace_all"`
+}
+
+// isWrite reports a Write: the content replaces the file.
+func (e EditInput) isWrite() bool {
+	return e.Content != "" || (e.OldString == "" && len(e.Edits) == 0)
 }
 
 // BashInput is the Bash tool_input.

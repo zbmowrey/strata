@@ -48,7 +48,7 @@ func (h *handler) preEdit() (outcome, error) {
 		return h.outsideAdvisory(abs)
 	}
 	if msg := h.guard(abs, rel); msg != "" {
-		return outcome{stderr: msg + "\n", code: 2, label: "blocked"}, nil
+		return outcome{stderr: msg + "\n", code: 2, label: labelBlocked}, nil
 	}
 	if !h.inst.Config.Hooks.PreEditContext {
 		return outcome{label: "ok"}, nil
@@ -67,8 +67,12 @@ func (h *handler) preEdit() (outcome, error) {
 	return outcome{stdout: additionalContext("PreToolUse", text), label: "advised"}, nil
 }
 
-// labelOutside marks a pre-edit outcome for a file outside the instance.
-const labelOutside = "outside"
+// labelOutside marks a pre-edit outcome for a file outside the instance,
+// labelBlocked one that refused the action.
+const (
+	labelOutside = "outside"
+	labelBlocked = "blocked"
+)
 
 // outsideAdvisory surfaces, once per path, the documents whose ~/ applies_to
 // globs match a file outside the instance (a decision about another
@@ -100,14 +104,10 @@ func (h *handler) guard(abs, rel string) string {
 	}
 	cur, err := os.ReadFile(abs) //nolint:gosec // G304: the path Claude is about to edit, inside the instance
 	if err != nil {
-		return "" // new file
+		return h.ownerGuard(rel, nil) // new file
 	}
-	if first, _, _ := bytes.Cut(cur, []byte("\n")); bytes.Contains(first, []byte(generatedMarker)) {
-		header := strings.TrimSpace(stripComment(string(first)))
-		if strings.Contains(header, "script.yaml") { // the catalog header names no command
-			header += ", then run `strata scripts catalog`"
-		}
-		return fmt.Sprintf("strata: %s is generated — %s", rel, header)
+	if msg := generatedMessage(rel, cur); msg != "" {
+		return msg
 	}
 	e := h.in.Edit()
 	for _, b := range managedBlocks {
@@ -119,7 +119,21 @@ func (h *handler) guard(abs, rel string) string {
 			return fmt.Sprintf("strata: %s touches the managed block %s — edit outside its begin and end markers (a Write must keep the block verbatim); regenerate with %#q", rel, b.m.BeginPrefix+"…", b.cmd)
 		}
 	}
-	return ""
+	return h.ownerGuard(rel, cur)
+}
+
+// generatedMessage is the block message for a fully generated file ("" for
+// any other).
+func generatedMessage(rel string, cur []byte) string {
+	first, _, _ := bytes.Cut(cur, []byte("\n"))
+	if !bytes.Contains(first, []byte(generatedMarker)) {
+		return ""
+	}
+	header := strings.TrimSpace(stripComment(string(first)))
+	if strings.Contains(header, "script.yaml") { // the catalog header names no command
+		header += ", then run `strata scripts catalog`"
+	}
+	return fmt.Sprintf("strata: %s is generated — %s", rel, header)
 }
 
 // gardener reports a gardener session: STRATA_GARDEN=1, or an instance
@@ -135,7 +149,7 @@ func stripComment(s string) string {
 
 // touchesBlock reports whether an edit changes bytes inside [start,end).
 func touchesBlock(cur []byte, start, end int, e EditInput) bool {
-	if e.Content != "" || (e.OldString == "" && len(e.Edits) == 0) {
+	if e.isWrite() {
 		// Write replaces the file: allowed only if the block survives verbatim.
 		return e.Content != "" && !strings.Contains(e.Content, string(cur[start:end]))
 	}
@@ -241,7 +255,7 @@ func (h *handler) postEdit() (outcome, error) {
 	if !strings.Contains(msg, "Fix these") {
 		msg += "Fix these, then continue.\n"
 	}
-	return outcome{stderr: msg, code: 2, label: "blocked"}, nil
+	return outcome{stderr: msg, code: 2, label: labelBlocked}, nil
 }
 
 func errorsOnly(r *lint.Report) []finding.Finding {

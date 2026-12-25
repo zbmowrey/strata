@@ -92,6 +92,9 @@ func (h *handler) bashKey() string {
 // post-bash can attribute what the command changed to this session. Silent;
 // outside a git work tree it does nothing.
 func (h *handler) preBash() (outcome, error) {
+	if msg := h.bashGuard(); msg != "" {
+		return outcome{stderr: msg + "\n", code: 2, label: labelBlocked}, nil
+	}
 	if h.in.SessionID == "" {
 		return outcome{label: "skipped"}, nil
 	}

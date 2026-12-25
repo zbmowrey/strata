@@ -228,6 +228,8 @@ Shard [[x]] (user-stated) says A; script `y` output shows B. Which is correct?
 
 `strata questions ask "<question>" [--blocking <ids>] [--option "<choice>"]…` writes the file; each `--option` becomes a numbered line under `## Options` (with none, the section says to answer in your own words). `strata questions list` shows open questions; the SessionStart summary shows the count; the plugin status line shows the count; garden PR bodies list newly raised ones. When answered, the gardener applies the answer and records it as a `trust: user-stated` source.
 
+**The owner's own answer** (D-045). `strata questions answer <id> --owner` shows the question and reads the answer from the terminal, then asks whether agents may change the files listed under `blocking`. It writes `answered_by: owner` and `allows_edit: true|false`. It is refused without a terminal and inside a coding agent's session (Claude Code and Codex mark theirs in the environment). Only such an answer, with leave given, lets an edit past `[hooks] owner_guard` ([08](08-claude-integration.md) §4.2); `strata questions apply <id>` ends the leave. An answer an agent wrote down for the owner, without `--owner`, counts as before for everything else. To ask about a file that is not a document, put its path under `--blocking`: `--blocking .strata/gates.toml`.
+
 ### 8.3 Archive (`knowledge/_archive/`)
 
 Mirrors the domain tree. Archived shards keep their ids (links still resolve; `show` marks them archived). Search excludes them unless `--archived` or `status:archived`.

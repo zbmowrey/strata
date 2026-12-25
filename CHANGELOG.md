@@ -8,6 +8,10 @@ Claude Code plugin are versioned together.
 
 ### Added
 
+- **`[hooks] owner_guard` (off by default) holds three rules by a hook.** Agents may not edit a `trust: user-stated`
+  document, switch off a gate in `.strata/gates.toml`, or write a generated file through Bash. The first two are
+  allowed when the owner answered a question that names the file. The owner answers with the new
+  `strata questions answer <id> --owner`, which needs a terminal and refuses to run in an agent's session (D-045).
 - **`strata related --suggest` lists pairs of notes that should probably be linked,** best first, with both titles and
   a score. It mixes shared links and tags with the stored embeddings, the ranking know's R-33 tested: a blind judge
   accepted 26 of 50 pairs, so an agent decides on each one. It only lists and never writes a link.
