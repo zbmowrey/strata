@@ -24,6 +24,17 @@ type Ref struct {
 	Repo, Rev, Path, Pkg string
 }
 
+// String is r as a source ref: a path, or "<dir> <rev>:<path>".
+func (r Ref) String() string {
+	switch {
+	case r.Versioned():
+		return r.Pkg + ":" + r.Path
+	case r.Rev != "":
+		return r.Repo + " " + r.Rev + ":" + r.Path
+	}
+	return r.Path
+}
+
 // Versioned reports whether r names a file in a published package version
 // ("<name>@<semver>:<path>"). Such a file never changes, so it has no
 // content hash to record and is never drifted or missing.
