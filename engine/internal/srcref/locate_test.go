@@ -84,3 +84,42 @@ func TestLocate(t *testing.T) {
 	gitOn(t, linked, day, "merge", "--quiet", "-m", "merge", "origin/main")
 	gone(linked, "keep.md")
 }
+
+// TestLocateStaysGone: a ref is left as it is when the checkout itself accounts
+// for the file, although another place holds one of the same name.
+func TestLocateStaysGone(t *testing.T) {
+	t.Parallel()
+	const day = "2026-10-01"
+	base := t.TempDir()
+	up, clone, linked := filepath.Join(base, "up"), filepath.Join(base, "clone"), filepath.Join(base, "linked")
+	gitOn(t, base, day, "init", "--quiet", "-b", "main", up)
+	testutil.WriteFile(t, up, "keep.md", "keep\n")
+	gitOn(t, up, day, "add", "-A")
+	gitOn(t, up, day, "commit", "--quiet", "-m", "v1")
+	gitOn(t, base, day, "clone", "--quiet", up, clone)
+	gitOn(t, clone, day, "worktree", "add", "--quiet", "-b", "garden", linked)
+
+	// A dangling link of the worktree, where the main work tree has an untracked file.
+	testutil.WriteFile(t, clone, "link.md", "untracked\n")
+	if err := os.Symlink("nowhere.md", filepath.Join(linked, "link.md")); err != nil {
+		t.Fatal(err)
+	}
+	// A file that the branch and the default branch each added, removed from the checkout.
+	testutil.WriteFile(t, up, "both.md", "theirs\n")
+	gitOn(t, up, day, "add", "-A")
+	gitOn(t, up, day, "commit", "--quiet", "-m", "v2")
+	gitOn(t, clone, day, "fetch", "--quiet")
+	testutil.WriteFile(t, linked, "both.md", "ours\n")
+	gitOn(t, linked, day, "add", "both.md")
+	gitOn(t, linked, day, "commit", "--quiet", "-m", "ours")
+	if err := os.Remove(filepath.Join(linked, "both.md")); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, rel := range []string{"link.md", "both.md"} {
+		ref := Ref{Path: filepath.Join(linked, rel)}
+		if got := NewProber().Locate(context.Background(), ref); got != ref {
+			t.Errorf("%s: %+v, want it unchanged", rel, got)
+		}
+	}
+}

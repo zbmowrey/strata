@@ -38,7 +38,17 @@ func TestConflictsRecordCodes(t *testing.T) {
 	if n := planned(t, series[:minSeries-1]...); n == 0 {
 		t.Error("a prefix with few numbers was taken for a series of records")
 	}
+	// Codes written as one word are codes too, also when one leaves out the prefix.
+	for _, join := range []string{"L-%03d/L-%03d", "L-%03d/%03d", "L-%03d..L-%03d", "L-%03d–L-%03d", "L-%03d+L-%03d"} {
+		a, b := fmt.Sprintf(join, 1, 2), fmt.Sprintf(join, 3, 4)
+		if n := planned(t, append([]string{"The evidence grade recorded for " + a + " C", "The evidence grade recorded for " + b + " C"}, series...)...); n != 0 {
+			t.Errorf("grades of %s and %s: %d conflicts, want 0", a, b, n)
+		}
+	}
 	for name, pair := range map[string][2]string{
+		"joined family":  {"Nightly database backups are encrypted with AES-128/AES-192", "Nightly database backups are encrypted with AES-256/AES-512"},
+		"joined cited":   {"The API request timeout is 60 seconds (L-001/L-002)", "The API request timeout is 90 seconds (L-003/L-004)"},
+		"code and value": {"The replay cache of the lab runs on L-001/v2", "The replay cache of the lab runs on L-001/v3"},
 		"small family":   {"Nightly database backups are encrypted with AES-128", "Nightly database backups are encrypted with AES-256"},
 		"cited value":    {"The API request timeout is 60 seconds (L-001)", "The API request timeout is 90 seconds (L-002)"},
 		"cited polarity": {"Webhook retries are enabled by default (L-001)", "Webhook retries are disabled by default (L-002)"},
