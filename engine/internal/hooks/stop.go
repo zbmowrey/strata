@@ -37,7 +37,7 @@ func (h *handler) stop() (outcome, error) {
 	}
 	out.stderr = note + out.stderr
 	if out.label == "abandoned" {
-		_ = h.tel.Emit("gate", map[string]any{"stage": "stop", "result": "abandoned", "blocking": gr.Blocking, "rules": ruleList(gr.Rules)})
+		_ = h.tel.Emit("gate", map[string]any{"stage": stop, "result": "abandoned", "blocking": gr.Blocking, "rules": ruleList(gr.Rules)})
 		out.stderr += h.recordLapse(gr)
 	}
 	return out, nil

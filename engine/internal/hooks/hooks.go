@@ -16,7 +16,7 @@ import (
 )
 
 // Events are the supported hook events (`strata hook <event>`).
-var Events = []string{"session-start", "pre-edit", "post-edit", "pre-bash", "post-bash", "stop", "pre-compact"}
+var Events = []string{"session-start", preEdit, "post-edit", "pre-bash", "post-bash", stop, "pre-compact"}
 
 // GateResult is the outcome of running a gate stage.
 type GateResult struct {
@@ -95,7 +95,14 @@ func Run(ctx context.Context, event string, stdin io.Reader, env Env) (code int)
 		return warn(env, event, err)
 	}
 	inst, err := instanceFor(in, env)
+	if err == nil && inst.FormatErr != nil {
+		h := &handler{ctx: ctx, in: in, inst: inst, env: env, tel: telemetry.New(inst, env.Now)}
+		return h.otherFormat(event)
+	}
 	if err != nil {
+		if fail.CodeOf(err) == fail.Format {
+			return formatNotice(env, event, err)
+		}
 		if fail.CodeOf(err) == fail.NotInstance {
 			return 0 // hooks outside an instance are a no-op
 		}
@@ -123,13 +130,13 @@ func warn(env Env, event string, err error) int {
 
 func instanceFor(in *Input, env Env) (*config.Instance, error) {
 	if env.Root != "" {
-		return config.Open(env.Root, "")
+		return config.OpenAnyFormat(env.Root, "")
 	}
 	cwd := in.CWD
 	if cwd == "" {
 		return nil, fail.New(fail.NotInstance, "", "hook payload has no cwd")
 	}
-	return config.Open("", cwd)
+	return config.OpenAnyFormat("", cwd)
 }
 
 type handler struct {
@@ -144,7 +151,7 @@ func (h *handler) dispatch(event string) (outcome, error) {
 	switch event {
 	case "session-start":
 		return h.sessionStart()
-	case "pre-edit":
+	case preEdit:
 		return h.preEdit()
 	case "post-edit":
 		return h.postEdit()
@@ -152,7 +159,7 @@ func (h *handler) dispatch(event string) (outcome, error) {
 		return h.preBash()
 	case "post-bash":
 		return h.postBash()
-	case "stop":
+	case stop:
 		return h.stop()
 	case "pre-compact":
 		return h.preCompact()

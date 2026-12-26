@@ -77,8 +77,8 @@ func Sync(ctx context.Context, inst *config.Instance, m config.Module, update bo
 		}
 		return nil, fmt.Errorf("module %s: %w", m.Name, err)
 	}
-	if pin.Date, err = p.date(ctx, pin.Commit); err != nil {
-		return nil, err
+	if pin.Date, err = p.usable(ctx, pin.Commit); err != nil {
+		return nil, fmt.Errorf("module %s: %w", m.Name, err)
 	}
 	files, err := p.granted(ctx, tip, pin.Commit, m.Paths, now, then)
 	if err != nil {
@@ -224,6 +224,17 @@ func (p provider) commit(ctx context.Context, ref string) (string, error) {
 func (p provider) date(ctx context.Context, commit string) (string, error) {
 	out, err := p.git(ctx, nil, "show", "-s", "--no-show-signature", "--encoding=UTF-8", "--format=%cs", "--end-of-options", commit)
 	return strings.TrimSpace(string(out)), err
+}
+
+// usable returns the date of a commit whose notes this release can read. The
+// copy does not carry the provider's format number, so it is checked here.
+func (p provider) usable(ctx context.Context, commit string) (string, error) {
+	if raw, err := p.git(ctx, nil, "cat-file", "blob", commit+":"+config.Dir+"/"+config.FormatFile); err == nil {
+		if err := config.ParseFormat(raw); err != nil {
+			return "", err
+		}
+	}
+	return p.date(ctx, commit)
 }
 
 func (p provider) behind(ctx context.Context, from, to string) int {
