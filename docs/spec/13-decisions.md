@@ -4,7 +4,7 @@ Decisions made during design (2026-11-07). Each is binding for the build unless 
 
 | ID | Decision | Made by |
 |---|---|---|
-| D-001 | **Per-repository, drop-in.** No global store. Multi-repo use is via a hub repo that federates read-only (panopticon pattern). | user |
+| D-001 | **Per-repository, drop-in.** No global store. Multi-repo use is via a hub repo that federates read-only (panopticon pattern). *(Note 2026-12-26, ERG-2753, not the owner's words: modules ([15](15-modules.md)) replace the federating hub; fleet search and `[federation]` are removed, PR #131.)* | user |
 | D-002 | **Go engine; performance-first runtimes.** *(Script and tooling half superseded by D-041; the engine stays Go.)* Go for the engine and default scripts (typed, compiler-checked, maintainable). Python only with written justification (library ecosystem). Rust for truly latency-critical paths. TypeScript only where JS is required (plugin). | user |
 | D-003 | **No CGO.** Pure-Go SQLite (`modernc.org/sqlite`) for static cross-compiled binaries. | design |
 | D-004 | **No daemon in v1.** Short-lived CLI with per-call freshness check meets the latency budget; a daemon adds lifecycle complexity. Revisit only if budgets can't be met. | design |
