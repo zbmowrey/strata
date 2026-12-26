@@ -7,7 +7,10 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // defaultRev is the remote's default branch as last fetched.
@@ -36,7 +39,7 @@ func (p *Prober) Locate(ctx context.Context, ref Ref) Ref {
 	if err != nil {
 		return ref
 	}
-	rel := path.Join(at.prefix, filepath.ToSlash(below))
+	rel := gitName(path.Join(at.prefix, filepath.ToSlash(below)))
 	if file, ok := p.untrackedInMain(ctx, at.top, rel); ok {
 		return Ref{Path: file}
 	}
@@ -44,6 +47,15 @@ func (p *Prober) Locate(ctx context.Context, ref Ref) Ref {
 		return ref
 	}
 	return Ref{Repo: at.top, Rev: defaultRev, Path: rel}
+}
+
+// gitName spells a path as git lists it: on macOS git composes accented letters
+// (core.precomposeunicode), which a name read from disk may hold decomposed.
+func gitName(rel string) string {
+	if runtime.GOOS == "darwin" {
+		return norm.NFC.String(rel)
+	}
+	return rel
 }
 
 // ahead is a repository's default branch next to its HEAD.

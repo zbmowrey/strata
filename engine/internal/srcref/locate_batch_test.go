@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -123,5 +124,83 @@ func TestLocateReadded(t *testing.T) {
 	}
 	if set, err = p.Expand(ctx, "k*t.md", clone, ""); err != nil || len(set.Gone) != 1 {
 		t.Errorf("glob of a file the branch deleted: %+v, %v; want it gone", set, err)
+	}
+}
+
+// TestLocateReaddedByMerge: the default branch's own line decides. A file that
+// two merged pull requests dropped and brought back is there; one that a merged
+// branch dropped and restored within itself was on the default branch all along.
+func TestLocateReaddedByMerge(t *testing.T) {
+	t.Parallel()
+	const day = "2026-10-01"
+	base := t.TempDir()
+	up, clone := filepath.Join(base, "up"), filepath.Join(base, "clone")
+	gitOn(t, base, day, "init", "--quiet", "-b", "main", up)
+	testutil.WriteFile(t, up, "keep.md", "keep\n")
+	testutil.WriteFile(t, up, "back.md", "v1\n")
+	testutil.WriteFile(t, up, "within.md", "v1\n")
+	gitOn(t, up, day, "add", "-A")
+	gitOn(t, up, day, "commit", "--quiet", "-m", "v1")
+	gitOn(t, base, day, "clone", "--quiet", up, clone)
+	gitOn(t, clone, day, "rm", "--quiet", "back.md", "within.md")
+	gitOn(t, clone, day, "commit", "--quiet", "-m", "drop both")
+
+	drop := func(f string) {
+		gitOn(t, up, day, "rm", "--quiet", f)
+		gitOn(t, up, day, "commit", "--quiet", "-m", "drop "+f)
+	}
+	restore := func(f string) {
+		testutil.WriteFile(t, up, f, "again\n")
+		gitOn(t, up, day, "add", f)
+		gitOn(t, up, day, "commit", "--quiet", "-m", "restore "+f)
+	}
+	for i, change := range []func(){
+		func() { drop("back.md") },
+		func() { restore("back.md") },
+		func() { drop("within.md"); restore("within.md") },
+	} {
+		branch := fmt.Sprintf("pr-%d", i)
+		gitOn(t, up, day, "checkout", "--quiet", "-b", branch)
+		change()
+		gitOn(t, up, day, "checkout", "--quiet", "main")
+		gitOn(t, up, day, "merge", "--quiet", "--no-ff", "-m", "merge "+branch, branch)
+	}
+	gitOn(t, clone, day, "fetch", "--quiet")
+
+	p := NewProber()
+	if got := p.Locate(context.Background(), Ref{Path: filepath.Join(clone, "back.md")}); got.Rev != defaultRev {
+		t.Errorf("dropped and restored by two merges: %+v, want it at %s", got, defaultRev)
+	}
+	ref := Ref{Path: filepath.Join(clone, "within.md")}
+	if got := p.Locate(context.Background(), ref); got != ref {
+		t.Errorf("dropped and restored within one merge: %+v, want it unchanged", got)
+	}
+}
+
+// TestLocateDecomposedName: on macOS a name with a decomposed accent is the
+// composed one that git tracks.
+func TestLocateDecomposedName(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "darwin" {
+		t.Skip("git composes names on macOS only")
+	}
+	const (
+		day        = "2026-10-01"
+		composed   = "\xc3\xa9.md"
+		decomposed = "e\xcc\x81.md"
+	)
+	base := t.TempDir()
+	repo, linked := filepath.Join(base, "repo"), filepath.Join(base, "linked")
+	gitOn(t, base, day, "init", "--quiet", "-b", "main", repo)
+	testutil.WriteFile(t, repo, "keep.md", "keep\n")
+	testutil.WriteFile(t, repo, composed, "x\n")
+	gitOn(t, repo, day, "add", "-A")
+	gitOn(t, repo, day, "commit", "--quiet", "-m", "v1")
+	gitOn(t, repo, day, "worktree", "add", "--quiet", "-b", "garden", linked)
+	gitOn(t, linked, day, "rm", "--quiet", composed)
+	gitOn(t, linked, day, "commit", "--quiet", "-m", "drop")
+	ref := Ref{Path: filepath.Join(linked, decomposed)}
+	if got := NewProber().Locate(context.Background(), ref); got != ref {
+		t.Errorf("%+v, want it unchanged: the main work tree tracks the file", got)
 	}
 }

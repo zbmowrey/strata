@@ -65,8 +65,8 @@ Claude Code plugin are versioned together.
 ### Fixed
 
 - **The garden's file check is quick after many deletions, and stops misreading two rare cases.** Files deleted in the
-  garden's commit but still in a main checkout that is not up to date cost several git calls each; git is now asked once
-  per repository. A file, or the only match of a glob, that `origin` deleted and added again is read there instead of
+  garden's commit but still in a main checkout that is not up to date cost several git calls each; git now lists each
+  repository once. A file, or the only match of a glob, that `origin` deleted and added again is read there instead of
   being called missing. A hashed source whose file was replaced by a folder of the same name is flagged with
   `via: directory`; it was only listed as unresolved.
 - **A garden run can follow the two-reader rule.** The gardener had no way to start a subagent, so every drifted note was
