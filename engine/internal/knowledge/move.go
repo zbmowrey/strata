@@ -11,6 +11,7 @@ import (
 	"github.com/zbmowrey/strata/engine/internal/doc"
 	"github.com/zbmowrey/strata/engine/internal/fail"
 	"github.com/zbmowrey/strata/engine/internal/lint"
+	"github.com/zbmowrey/strata/engine/internal/schema"
 )
 
 // keyUpdated is bumped on every content change.
@@ -21,7 +22,7 @@ const (
 
 // refKeys are frontmatter list keys that hold document ids, by kind.
 var refKeys = map[corpus.Kind][]string{
-	corpus.Shard:    {"supersedes", "superseded_by"},
+	corpus.Shard:    {"supersedes", "superseded_by", "compatible_with", schema.KeyDistinctFrom, schema.KeyLinkDeclined},
 	corpus.Script:   {"shards"},
 	corpus.Playbook: {"shards"},
 	corpus.Project:  {"shards"},
@@ -118,7 +119,11 @@ func rewriteOne(f corpus.File, raw []byte, oldID, newID string) ([]byte, error) 
 		rendered := newID
 		if _, isList := v.([]any); isList {
 			ids := slices.Clone(m.Strings(key))
-			ids[slices.Index(ids, oldID)] = newID
+			for i, id := range ids {
+				if id == oldID {
+					ids[i] = newID
+				}
+			}
 			rendered = Value(ids)
 		}
 		if f.Kind == corpus.Script {
