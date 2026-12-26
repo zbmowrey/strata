@@ -180,11 +180,38 @@ func (t *table) refs(it *item) []finding.Finding {
 			if id == "" || id == "null" || len(r.space[id]) > 0 {
 				continue
 			}
-			line, col := it.meta.Pos(r.key)
-			out = append(out, finding.Finding{
-				Rule: RuleRef, Severity: finding.Warning, File: it.file.Rel, Line: max(line, 1), Col: max(col, 1),
-				Message: fmt.Sprintf("%s: %q does not resolve", r.key, id),
-			})
+			out = append(out, badRef(it, r.key, id, "does not resolve"))
+		}
+	}
+	return append(out, t.linkDeclined(it)...)
+}
+
+func badRef(it *item, key, id, problem string) finding.Finding {
+	line, col := it.meta.Pos(key)
+	return finding.Finding{
+		Rule: RuleRef, Severity: finding.Warning, File: it.file.Rel, Line: max(line, 1), Col: max(col, 1),
+		Message: fmt.Sprintf("%s: %q %s", key, id, problem),
+	}
+}
+
+// linkDeclined checks link_declined. An alias is fine, unlike in the other
+// lists: `related --suggest` follows a renamed shard.
+func (t *table) linkDeclined(it *item) []finding.Finding {
+	if it.file.Kind != corpus.Shard {
+		return nil
+	}
+	var out []finding.Finding
+	for _, id := range it.meta.Strings(schema.KeyLinkDeclined) {
+		target := id
+		if canon, isAlias := t.aliases[id]; isAlias && len(t.knowledge[id]) == 0 {
+			target = canon
+		}
+		switch {
+		case id == "" || id == "null":
+		case target == it.id:
+			out = append(out, badRef(it, schema.KeyLinkDeclined, id, "is this shard itself"))
+		case len(t.knowledge[target]) == 0:
+			out = append(out, badRef(it, schema.KeyLinkDeclined, id, "does not resolve"))
 		}
 	}
 	return out

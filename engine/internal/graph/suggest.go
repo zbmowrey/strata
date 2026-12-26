@@ -7,6 +7,8 @@ import (
 	"math"
 	"slices"
 	"strings"
+
+	"github.com/zbmowrey/strata/engine/internal/schema"
 )
 
 // The ranking know R-33 measured (docs/spec/03-search.md §6.3).
@@ -34,7 +36,7 @@ type scoredPair struct {
 
 // Suggest ranks the unlinked pairs of live public shards by the fusion of
 // Adamic-Adar over links and tags with the cosine of vecs (by shard id), and
-// skips siblings. noVec counts the shards that vecs lacks. limit 0 means all.
+// skips siblings and pairs either note lists in link_declined. noVec counts the shards that vecs lacks. limit 0 means all.
 func (g *Graph) Suggest(ctx context.Context, vecs map[string][]float32, limit int) (out []Suggestion, noVec int, err error) {
 	var ids, titles []string
 	var unit [][]float64
@@ -54,8 +56,12 @@ func (g *Graph) Suggest(ctx context.Context, vecs map[string][]float32, limit in
 	if err != nil {
 		return nil, 0, err
 	}
+	declined, err := g.declined(ctx, index)
+	if err != nil {
+		return nil, 0, err
+	}
 	for _, p := range fuse(best(len(ids), 1e9, linked, adamicAdar(nbr)), best(len(ids), 1e6, linked, cosine(unit))) {
-		if sibling(ids[p.a], ids[p.b]) {
+		if declined[p.pair] || sibling(ids[p.a], ids[p.b]) { // after ranking: the other scores do not move
 			continue
 		}
 		out = append(out, Suggestion{A: ids[p.a], ATitle: titles[p.a], B: ids[p.b], BTitle: titles[p.b], Score: roundTo(p.score, 1e6)})
@@ -110,6 +116,23 @@ func (g *Graph) neighbors(ctx context.Context, index map[string]int) (nbr [][]in
 		nbr[i] = slices.Compact(ns)
 	}
 	return nbr, linked, nil
+}
+
+// declined returns the pairs of index that either note turned down in
+// link_declined, by id or by an alias of the other note.
+func (g *Graph) declined(ctx context.Context, index map[string]int) (map[pair]bool, error) {
+	out := map[pair]bool{}
+	err := g.each(ctx, `SELECT s.id, coalesce(t.id, a.id, ''), '' FROM docs s JOIN json_each(s.meta_json, '$.`+schema.KeyLinkDeclined+`') l
+		LEFT JOIN docs t ON t.id = l.value
+		LEFT JOIN docs a ON a.rowid = (SELECT doc FROM alias_owner WHERE alias = lower(l.value))
+		WHERE s.kind = 'shard'`, func(src, dst, _ string) {
+		i, okSrc := index[src]
+		j, okDst := index[dst]
+		if okSrc && okDst {
+			out[pair{min(i, j), max(i, j)}] = true
+		}
+	})
+	return out, err
 }
 
 // each calls fn with each row of a query that selects three strings.

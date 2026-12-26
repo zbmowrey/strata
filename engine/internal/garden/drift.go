@@ -65,8 +65,8 @@ type driftProbe struct {
 }
 
 const (
-	driftAction     = "the cited file changed after this shard was written: have two readers, blind to each other, check every claim in the shard; bump the source's at only if both find all of them true, else correct the shard and leave the at"
-	driftHashAction = "the cited file's content changed since the source's at (its hash differs): have two readers, blind to each other, check every claim in the shard; record the new hash with `strata sources stamp <id>` only if both find all of them true, else correct the shard and do not stamp it"
+	driftAction     = "the cited file changed after this shard was written: have two readers, blind to each other, check every claim in the shard; bump the source's at and verified_at only if both find all of them true, else correct the shard, or raise a question if it is user-stated, and leave both dates"
+	driftHashAction = "the cited file's content changed since the source's at (its hash differs): have two readers, blind to each other, check every claim in the shard; record the new hash with `strata sources stamp <id>` and bump verified_at only if both find all of them true, else correct the shard, or raise a question if it is user-stated, and do not stamp it"
 	// driftDirNote is added when a source's via is "directory".
 	driftDirNote = "; where via is directory, a folder of the same name replaced the cited file: cite the file in it that now holds the content"
 )
