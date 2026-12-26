@@ -47,6 +47,26 @@ func pair(t *testing.T, export string) (inst *config.Instance, provider string) 
 	return inst, provider
 }
 
+// The copy does not carry the provider's format number, so sync checks it.
+func TestSyncRefusesANewerFormat(t *testing.T) {
+	t.Parallel()
+	inst, provider := pair(t, opsExport)
+	if _, err := Sync(t.Context(), inst, inst.Config.Modules[0], false); err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteFile(t, provider, ".strata/format", "2\n")
+	commit(t, provider)
+	if _, err := Sync(t.Context(), inst, inst.Config.Modules[0], true); fail.CodeOf(err) != fail.Format {
+		t.Fatalf("update: %v", err)
+	}
+	if _, err := Open(inst, "pool"); err != nil { // the copy at the old pin is kept
+		t.Fatalf("open: %v", err)
+	}
+	if _, err := Sync(t.Context(), inst, inst.Config.Modules[0], false); err != nil {
+		t.Fatalf("sync at the old pin: %v", err)
+	}
+}
+
 const opsExport = "[export]\npaths = [\"knowledge/ops/**\"]\n"
 
 func TestSyncCopiesBytesAndRepairs(t *testing.T) {
