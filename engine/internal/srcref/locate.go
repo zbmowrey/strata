@@ -18,7 +18,7 @@ const defaultRev = "origin/HEAD"
 // (a linked worktree, such as the garden's, never has those), or one on the
 // remote's default branch that the checked-out branch does not have yet. Any
 // other ref is returned as it is, and so is a file that the branch or the
-// checkout deleted.
+// checkout deleted, unless the default branch deleted it too and added it again.
 func (p *Prober) Locate(ctx context.Context, ref Ref) Ref {
 	if ref.Rev != "" || ref.Versioned() {
 		return ref
@@ -28,41 +28,114 @@ func (p *Prober) Locate(ctx context.Context, ref Ref) Ref {
 		return ref
 	}
 	dir := existingDir(ref.Path)
-	top := p.top(ctx, dir)
-	if top == "" {
-		return ref
-	}
-	prefix, err := p.git(ctx, dir, "rev-parse", "--show-prefix")
-	if err != nil {
+	at := p.place(ctx, dir)
+	if at.top == "" {
 		return ref
 	}
 	below, err := filepath.Rel(dir, ref.Path)
 	if err != nil {
 		return ref
 	}
-	rel := path.Join(prefix, filepath.ToSlash(below))
-	if file, ok := p.untrackedInMain(ctx, top, rel); ok {
+	rel := path.Join(at.prefix, filepath.ToSlash(below))
+	if file, ok := p.untrackedInMain(ctx, at.top, rel); ok {
 		return Ref{Path: file}
 	}
-	if !p.revOK(ctx, top, defaultRev) || !p.newOnDefault(ctx, top, rel) {
+	if !p.onDefault(ctx, at.top, rel) {
 		return ref
 	}
-	return Ref{Repo: top, Rev: defaultRev, Path: rel}
+	return Ref{Repo: at.top, Rev: defaultRev, Path: rel}
 }
 
-// newOnDefault reports whether rel came to the default branch after HEAD left
-// it. When HEAD or the merge base has the file, the checkout or its branch
-// deleted it.
-func (p *Prober) newOnDefault(ctx context.Context, top, rel string) bool {
-	base, err := p.git(ctx, top, "merge-base", defaultRev, "HEAD")
-	if err != nil {
+// ahead is a repository's default branch next to its HEAD.
+type ahead struct {
+	base                string // their merge base
+	atHead, atBase, now pathSet
+}
+
+// onDefault reports whether the default branch has rel for the checkout to
+// catch up with: it came there after HEAD left the branch. When HEAD or the
+// merge base has the file, the checkout or its branch deleted it, and the
+// default branch counts only if it did so too and then added the file again.
+func (p *Prober) onDefault(ctx context.Context, top, rel string) bool {
+	a := p.defaults.get(top, func() *ahead { return p.readAhead(ctx, top) })
+	if a == nil || !a.now[rel] || a.atHead[rel] {
 		return false
 	}
-	has := func(rev string) bool {
-		_, err := p.git(ctx, top, "cat-file", "-e", rev+":"+rel)
-		return err == nil
+	return !a.atBase[rel] || p.dropped.get(top, func() pathSet { return p.deletedSince(ctx, top, a.base) })[rel]
+}
+
+func (p *Prober) readAhead(ctx context.Context, top string) *ahead {
+	if !p.revOK(ctx, top, defaultRev) {
+		return nil
 	}
-	return has(defaultRev) && !has(base) && !has("HEAD")
+	base, err := p.git(ctx, top, "merge-base", defaultRev, "HEAD")
+	if err != nil {
+		return nil
+	}
+	a := &ahead{base: base}
+	for rev, set := range map[string]*pathSet{"HEAD": &a.atHead, base: &a.atBase, defaultRev: &a.now} {
+		if *set, err = p.tree(ctx, top, rev); err != nil {
+			return nil
+		}
+	}
+	return a
+}
+
+// deletedSince lists what commits on the default branch deleted after base.
+// Only the branch's own line counts: a merged side branch may lack a file that
+// the default branch had all along.
+func (p *Prober) deletedSince(ctx context.Context, top, base string) pathSet {
+	out, err := p.gitRaw(ctx, top, "log", "-m", "--first-parent", "--diff-filter=D", "--no-renames", "--name-only", "-z", "--format=",
+		base+".."+defaultRev, "--")
+	if err != nil {
+		return nil
+	}
+	set := pathSet{}
+	for f := range strings.FieldsFuncSeq(string(out), func(r rune) bool { return r == 0 || r == '\n' }) {
+		set[f] = true
+	}
+	return set
+}
+
+// pathSet holds the files of a tree or an index and the directories above them.
+type pathSet map[string]bool
+
+func (s pathSet) add(name string) {
+	for ; name != "." && !s[name]; name = path.Dir(name) {
+		s[name] = true
+	}
+}
+
+// tree lists what rev holds. A submodule is not in it: its files are not here.
+func (p *Prober) tree(ctx context.Context, top, rev string) (pathSet, error) {
+	out, err := p.gitRaw(ctx, top, "ls-tree", "-r", "-z", "--full-tree", rev)
+	if err != nil {
+		return nil, err
+	}
+	set := pathSet{}
+	for entry := range strings.SplitSeq(string(out), "\x00") {
+		if meta, name, ok := strings.Cut(entry, "\t"); ok && !strings.Contains(meta, " commit ") {
+			set.add(name)
+		}
+	}
+	return set, nil
+}
+
+// index lists what git tracks in the work tree root, or nil when it cannot.
+func (p *Prober) index(ctx context.Context, root string) pathSet {
+	return p.indexes.get(root, func() pathSet {
+		out, err := p.gitRaw(ctx, root, "ls-files", "-z")
+		if err != nil {
+			return nil
+		}
+		set := pathSet{}
+		for name := range strings.SplitSeq(string(out), "\x00") {
+			if name != "" {
+				set.add(name)
+			}
+		}
+		return set
+	})
 }
 
 // untrackedInMain finds rel in the main work tree of the linked worktree top,
@@ -77,19 +150,25 @@ func (p *Prober) untrackedInMain(ctx context.Context, top, rel string) (string, 
 	if _, err := os.Stat(file); err != nil {
 		return "", false
 	}
-	tracked, err := p.git(ctx, root, "--literal-pathspecs", "ls-files", "--", rel)
-	return file, err == nil && strings.TrimSpace(tracked) == ""
+	tracked := p.index(ctx, root)
+	return file, tracked != nil && !tracked[rel]
 }
 
 // mainWorkTree returns the main work tree of the linked worktree top. ok is
 // false when top is not a linked worktree, or belongs to a bare repository.
 func (p *Prober) mainWorkTree(ctx context.Context, top string) (root string, ok bool) {
-	common, err := p.git(ctx, top, "rev-parse", "--path-format=absolute", "--git-common-dir")
-	if err != nil || filepath.Base(common) != ".git" {
-		return "", false
-	}
-	root = filepath.Dir(common)
-	return root, root != top && p.top(ctx, root) == root
+	root = p.mains.get(top, func() string {
+		common, err := p.git(ctx, top, "rev-parse", "--path-format=absolute", "--git-common-dir")
+		if err != nil || filepath.Base(common) != ".git" {
+			return ""
+		}
+		root := filepath.Dir(common)
+		if root == top || p.top(ctx, root) != root {
+			return ""
+		}
+		return root
+	})
+	return root, root != ""
 }
 
 // existingDir returns the closest directory above file that exists.

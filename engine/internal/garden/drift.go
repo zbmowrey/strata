@@ -24,11 +24,13 @@ const (
 	viaMtime   = srcref.ViaMtime
 	viaMissing = srcref.ViaMissing
 	viaHash    = srcref.ViaHash
+	viaDir     = srcref.ViaDirectory
 
 	driftWorkers = 8
 	// driftNames bounds the changed files that one glob source's evidence names.
 	driftNames = 10
 	evRef      = "ref"
+	evVia      = "via"
 )
 
 // driftSource is one file source of one shard. hash is its recorded
@@ -65,6 +67,8 @@ type driftProbe struct {
 const (
 	driftAction     = "the cited file changed after this shard was written: have two readers, blind to each other, check every claim in the shard; bump the source's at only if both find all of them true, else correct the shard and leave the at"
 	driftHashAction = "the cited file's content changed since the source's at (its hash differs): have two readers, blind to each other, check every claim in the shard; record the new hash with `strata sources stamp <id>` only if both find all of them true, else correct the shard and do not stamp it"
+	// driftDirNote is added when a source's via is "directory".
+	driftDirNote = "; where via is directory, a folder of the same name replaced the cited file: cite the file in it that now holds the content"
 )
 
 // drift: active shards citing a file whose content hash differs from the
@@ -88,13 +92,16 @@ func (r *run) drift() error {
 		if len(unresolved) > 0 {
 			ev["unresolved"] = unresolved
 		}
-		action := driftAction
+		action, note := driftAction, ""
 		for _, d := range drifted {
-			if d["via"] == viaHash {
+			switch d[evVia] {
+			case viaHash:
 				action = driftHashAction
+			case viaDir:
+				note = driftDirNote
 			}
 		}
-		r.add(newTask(ReverifyDrift, Medium, action, []string{sh.id}, ev))
+		r.add(newTask(ReverifyDrift, Medium, action+note, []string{sh.id}, ev))
 	}
 	return nil
 }
@@ -197,25 +204,28 @@ func sourceEvidence(s driftSource, probes map[srcref.Ref]driftProbe, bodySame fu
 	if p.file != s.file {
 		e["read"] = p.file.String()
 	}
-	if e["via"] != viaMissing && bodySame != nil && bodySame(s) {
+	if e[evVia] != viaMissing && bodySame != nil && bodySame(s) {
 		return nil, resolved
 	}
 	return e, resolved
 }
 
 // hashDrift is the rule for a source with a recorded hash: the file is
-// gone, or its content hash differs. resolved is false when the content
-// could not be read (or the ref is a directory, which has no hash).
+// gone, a directory took its place (a hash is only ever recorded for files), or
+// its content hash differs. resolved is false when the content could not be
+// read.
 func hashDrift(s driftSource, c srcref.Content) (e map[string]any, resolved bool) {
 	switch {
-	case c.Unresolved || c.Dir:
+	case c.Unresolved:
 		return nil, false
+	case c.Dir:
+		return map[string]any{evRef: s.ref, "at": s.at, evVia: viaDir}, true
 	case c.Missing:
-		return map[string]any{evRef: s.ref, "at": s.at, "via": viaMissing}, true
+		return map[string]any{evRef: s.ref, "at": s.at, evVia: viaMissing}, true
 	case c.Matches(s.hash):
 		return nil, true
 	}
-	return map[string]any{evRef: s.ref, "at": s.at, "via": viaHash, "hash": s.hash, "current": c.Hash}, true
+	return map[string]any{evRef: s.ref, "at": s.at, evVia: viaHash, "hash": s.hash, "current": c.Hash}, true
 }
 
 // dateDrift is the rule for a source without a hash: the file is gone, or
@@ -227,7 +237,7 @@ func dateDrift(s driftSource, c srcref.Change) (e map[string]any, resolved bool)
 	if c.Via != viaMissing && c.Date <= s.at {
 		return nil, true
 	}
-	e = map[string]any{evRef: s.ref, "at": s.at, "via": c.Via}
+	e = map[string]any{evRef: s.ref, "at": s.at, evVia: c.Via}
 	if c.Date != "" {
 		e["last_change"] = c.Date
 	}
