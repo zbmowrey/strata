@@ -9,7 +9,7 @@ A shard is **one idea**: one fact, one gotcha, one decision, one standard, one p
 - Path: `knowledge/<domain>/<topic>/<id>.md`. `domain` and `topic` are **derived from the path**, never stored in frontmatter (no drift). One level of `topic` is required; deeper nesting is allowed but discouraged.
 - **Filename stem is the id.** Ids are globally unique across `knowledge/` (lint-enforced). This is what makes `[[id]]` resolve identically in Strata and in Obsidian.
 - Id format: lowercase kebab-case, `^[a-z0-9]+(-[a-z0-9]+)*$`, 3–64 chars, descriptive (`pytest-fixture-teardown`, not `note-17`).
-- Moving a shard between folders never changes its id. Renaming an id uses `strata mv <old> <new>`, which rewrites every inbound link and adds `<old>` to `aliases`.
+- Moving a shard between folders never changes its id. Renaming an id uses `strata mv <old> <new>`, which rewrites every inbound link and every frontmatter key that holds shard ids (`departs_from` entries included, §2.4) and adds `<old>` to `aliases`. It does not touch a file path in `sources` or the arguments of a `verify` script.
 
 ## 2. Frontmatter schema
 

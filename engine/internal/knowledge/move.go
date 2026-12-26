@@ -20,7 +20,8 @@ const (
 	keyStatus  = "status"
 )
 
-// refKeys are frontmatter list keys that hold document ids, by kind.
+// refKeys are frontmatter list keys that hold document ids, by kind. The one
+// mapping keyed by id, departs_from, is renameDeparture's.
 var refKeys = map[corpus.Kind][]string{
 	corpus.Shard:    {"supersedes", "superseded_by", "compatible_with", schema.KeyDistinctFrom, schema.KeyLinkDeclined},
 	corpus.Script:   {"shards"},
@@ -103,6 +104,7 @@ func rewriteOne(f corpus.File, raw []byte, oldID, newID string) ([]byte, error) 
 	if f.Kind != corpus.Script {
 		d, _ := doc.Parse(f.Rel, raw)
 		out = lint.RewriteLinks(d, func(t string) (string, bool) { return newID, t == oldID })
+		out = renameDeparture(out, oldID, newID)
 	}
 	for _, key := range refKeys[f.Kind] {
 		var m *doc.Meta
