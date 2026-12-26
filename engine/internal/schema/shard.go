@@ -26,7 +26,7 @@ var (
 var ShardKeys = []string{
 	"id", "title", "summary", "type", KeyTags, KeyAliases, "status", "trust", "created", "updated",
 	"sources", "verified_at", "review_after", KeyExpires, "verify", "applies_to", "scripts", "gates",
-	"supersedes", "superseded_by", "compatible_with", KeyDistinctFrom, KeyDepartsFrom, "occurrences", "sensitive",
+	"supersedes", "superseded_by", "compatible_with", KeyDistinctFrom, KeyLinkDeclined, KeyDepartsFrom, "occurrences", "sensitive",
 }
 
 // FillMarker opens an explicit template placeholder, `<!-- fill: … -->`
@@ -37,6 +37,11 @@ const FillMarker = "<!-- fill:"
 // not to duplicate it (docs/spec/14 §6): it silences dup/candidate and the
 // gardener's merge-duplicates for the pair.
 const KeyDistinctFrom = "distinct_from"
+
+// KeyLinkDeclined lists shards read side by side with this one and found to
+// need no link (docs/spec/03 §6.3): it hides the pair from `strata related
+// --suggest` and does nothing else.
+const KeyLinkDeclined = "link_declined"
 
 // KeyExpires is the date after which a shard's claim no longer holds
 // (docs/spec/02 §2, §7): the gardener archives it, search de-ranks it. Unlike
@@ -76,7 +81,7 @@ func Shard(in ShardInput, k config.Knowledge) []finding.Finding {
 	}
 	c.duration("review_after")
 	c.dateOnly(KeyExpires)
-	for _, key := range []string{KeyTags, KeyAliases, "scripts", "gates", "supersedes", "compatible_with", KeyDistinctFrom} {
+	for _, key := range []string{KeyTags, KeyAliases, "scripts", "gates", "supersedes", "compatible_with", KeyDistinctFrom, KeyLinkDeclined} {
 		c.list(key)
 	}
 	if v, ok := c.meta.Get(KeyTags); ok && isList(v) && len(c.meta.Strings(KeyTags)) == 0 {

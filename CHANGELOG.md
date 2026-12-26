@@ -8,6 +8,10 @@ Claude Code plugin are versioned together.
 
 ### Added
 
+- **`link_declined: [id]` keeps a turned-down pair out of `strata related --suggest`.** Put it on either of the two notes
+  after reading both; the pair comes back when the key goes, and a renamed note is followed through its alias. It
+  changes nothing else: not search, not the duplicate or conflict checks. The key is optional, so the note format stays
+  1; an older release only warns about an unknown key and lists the pair again.
 - **An older Strata stops at notes of a newer format.** `.strata/format` holds the format number of an instance's notes;
   no file means format 1, so nothing changes for an existing instance. When the number is newer than the release knows,
   or damaged, every command that uses the notes exits with the new code 8 and says which number it found, which it
@@ -70,6 +74,11 @@ Claude Code plugin are versioned together.
 
 ### Fixed
 
+- **The garden plan, its manual and the spec now give one rule for re-checking a note.** The plan's text for
+  `reverify-stale` without a verify script still said "bump `verified_at` or correct it"; it now asks for two readers
+  blind to each other, as the manual does. The texts for both re-check tasks say that a wrong `user-stated` note becomes
+  a question. The spec's list of what a headless gardener may run was missing `Agent(strata:scout)` and six `strata`
+  commands; the list itself did not change.
 - **The garden's file check is quick after many deletions, and stops misreading two rare cases.** Files deleted in the
   garden's commit but still in a main checkout that is not up to date cost several git calls each; git now lists each
   repository once. A file, or the only match of a glob, that `origin` deleted and added again is read there instead of

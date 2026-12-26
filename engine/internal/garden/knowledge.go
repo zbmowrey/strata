@@ -133,10 +133,10 @@ func (r *run) stale() error {
 			continue
 		}
 		ev := map[string]any{evPath: rec.Src, "since": dateOnly(base), "review_after_days": rec.ReviewAfterDays, "trust": rec.Trust}
-		action := "re-check against sources and code; bump verified_at or correct it"
+		action := "have two readers, blind to each other, check every claim in the shard; bump verified_at only if both find all of them true, else correct the shard, or raise a question if it is user-stated, and leave the date"
 		if v, ok := rec.Meta["verify"].(map[string]any); ok && v["script"] != nil {
 			ev["verify_script"] = v["script"]
-			action = "run the verify script; bump verified_at on success, open a correction on failure"
+			action = "run the verify script; bump verified_at if it passes, else correct the shard, or raise a question if it is user-stated, and leave the date"
 		}
 		r.add(newTask(ReverifyStale, Low, action, []string{rec.ID}, ev))
 	}

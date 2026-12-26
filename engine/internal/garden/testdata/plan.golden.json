@@ -534,7 +534,7 @@
       "type": "reverify-drift",
       "class": "validation",
       "risk": "medium",
-      "suggested_action": "the cited file changed after this shard was written: have two readers, blind to each other, check every claim in the shard; bump the source's at only if both find all of them true, else correct the shard and leave the at",
+      "suggested_action": "the cited file changed after this shard was written: have two readers, blind to each other, check every claim in the shard; bump the source's at and verified_at only if both find all of them true, else correct the shard, or raise a question if it is user-stated, and leave both dates",
       "targets": [
         "k8s-old-ingress"
       ]
@@ -550,7 +550,7 @@
       "type": "reverify-stale",
       "class": "validation",
       "risk": "low",
-      "suggested_action": "re-check against sources and code; bump verified_at or correct it",
+      "suggested_action": "have two readers, blind to each other, check every claim in the shard; bump verified_at only if both find all of them true, else correct the shard, or raise a question if it is user-stated, and leave the date",
       "targets": [
         "k8s-old-ingress"
       ]
@@ -566,7 +566,7 @@
       "type": "reverify-stale",
       "class": "validation",
       "risk": "low",
-      "suggested_action": "re-check against sources and code; bump verified_at or correct it",
+      "suggested_action": "have two readers, blind to each other, check every claim in the shard; bump verified_at only if both find all of them true, else correct the shard, or raise a question if it is user-stated, and leave the date",
       "targets": [
         "postgres-vacuum-settings"
       ]
@@ -582,7 +582,7 @@
       "type": "reverify-stale",
       "class": "validation",
       "risk": "low",
-      "suggested_action": "re-check against sources and code; bump verified_at or correct it",
+      "suggested_action": "have two readers, blind to each other, check every claim in the shard; bump verified_at only if both find all of them true, else correct the shard, or raise a question if it is user-stated, and leave the date",
       "targets": [
         "pytest-everything"
       ]

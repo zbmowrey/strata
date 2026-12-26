@@ -37,6 +37,7 @@ gates: [semgrep:fixture-teardown]      # optional; gates that enforce this
 supersedes: [old-fixture-advice]       # optional
 compatible_with: [fixture-scope-advice] # optional; shards reviewed side by side with this one and found not to contradict it (suppresses resolve-conflict for the pair)
 distinct_from: [fixture-teardown-order] # optional; shards reviewed side by side with this one and found not to duplicate it (suppresses dup/candidate and merge-duplicates for the pair)
+link_declined: [fixture-naming]        # optional; shards read side by side with this one and found to need no link (hides the pair from `strata related --suggest`, nothing else; 03 §6.3)
 departs_from:                          # optional; general shards this one breaks on purpose (§2.4)
   db-fixture-scope-default: { reason: contract, what: "fixtures here are module-scoped; the session rule does not hold" }
 superseded_by: null                    # set when status=superseded

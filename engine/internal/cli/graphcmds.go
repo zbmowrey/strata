@@ -28,7 +28,8 @@ func newRelatedCmd(a *app) *cobra.Command {
 		Short: "Neighbors in the link graph and by shared tags; --suggest: likely missing links",
 		Long: `Neighbors of a document in the link graph and by shared tags.
 With --suggest and no id: pairs of notes that should probably be linked, best first.
-About half deserve a link, so read both notes and decide. Nothing is written.`,
+About half deserve a link, so read both notes and decide. Nothing is written.
+A pair that needs no link: add link_declined: [<other id>] to either note, and it is not listed again.`,
 		Args: func(cmd *cobra.Command, args []string) error {
 			if suggest {
 				return cobra.NoArgs(cmd, args)

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -386,5 +387,35 @@ func TestDuplicatesDistinctFrom(t *testing.T) {
 	testutil.WriteFile(t, inst.Root, rel, strings.Replace(string(raw), "sources:", "distinct_from: [postgres-connection-pool]\nsources:", 1))
 	if got := merges(); slices.Contains(got, pair) {
 		t.Fatalf("distinct_from did not resolve the pair: %v", got)
+	}
+}
+
+// TestLinkDeclinedHidesNoTask: link_declined says only that a pair needs no
+// link, so a duplicate or a contradiction in the same pair is still planned.
+func TestLinkDeclinedHidesNoTask(t *testing.T) {
+	t.Parallel()
+	inst := seeded(t)
+	pairs := func() []Task {
+		t.Helper()
+		p, err := Run(context.Background(), inst, Options{Now: now, Plan: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.DeleteFunc(p.Tasks, func(tk Task) bool { return tk.Type != MergeDuplicates && tk.Type != ResolveConflict })
+	}
+	before := pairs()
+	if len(before) < 2 {
+		t.Fatalf("seeded duplicate and conflict not planned: %v", before)
+	}
+	for id, other := range map[string]string{"pg-connection-pool-size": "postgres-connection-pool", "pg-pool-per-worker": "pg-pool-reuse"} {
+		rel := "knowledge/database/postgres/" + id + ".md"
+		raw, err := os.ReadFile(filepath.Join(inst.Root, filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		testutil.WriteFile(t, inst.Root, rel, strings.Replace(string(raw), "\nsources:", "\nlink_declined: ["+other+"]\nsources:", 1))
+	}
+	if after := pairs(); !reflect.DeepEqual(after, before) {
+		t.Errorf("tasks changed:\n%v\nwant\n%v", after, before)
 	}
 }
