@@ -74,6 +74,11 @@ Claude Code plugin are versioned together.
 
 ### Fixed
 
+- **`strata mv` rewrites every list that names the renamed note.** It left the old id in `distinct_from`,
+  `compatible_with` and `link_declined`, so a reviewed pair was forgotten and `strata lint` warned about an id that
+  does not resolve. `departs_from` is still not rewritten; `strata lint` reports it as an error that names the new id.
+- **`strata doctor` wraps a long line instead of cutting it.** The end of a message, such as "a newer release is
+  needed", and the fix after it were lost on a narrow terminal. The JSON output is unchanged.
 - **The garden plan, its manual and the spec now give one rule for re-checking a note.** The plan's text for
   `reverify-stale` without a verify script still said "bump `verified_at` or correct it"; it now asks for two readers
   blind to each other, as the manual does. The texts for both re-check tasks say that a wrong `user-stated` note becomes

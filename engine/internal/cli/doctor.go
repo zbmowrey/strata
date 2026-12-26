@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"strings"
+
 	"github.com/spf13/cobra"
 
 	"github.com/zbmowrey/strata/engine/internal/config"
@@ -42,6 +44,9 @@ func newDoctorCmd(a *app) *cobra.Command {
 	return cmd
 }
 
+// doctorNameWidth is the column of check names in the line format.
+const doctorNameWidth = 18
+
 func (a *app) printDoctor(checks []doctor.Check, format string) error {
 	if format == fmtJSON {
 		return render.JSON(a.io.Out, map[string]any{"v": 1, "status": doctor.Worst(checks), "checks": checks})
@@ -52,13 +57,39 @@ func (a *app) printDoctor(checks []doctor.Check, format string) error {
 		if c.Fixed {
 			mark = "✓"
 		}
-		line := mark + " " + render.Pad(c.Name, 18) + " " + c.Message
+		head := mark + " " + render.PadKeep(c.Name, doctorNameWidth) + " "
+		text := c.Message
 		if c.Fix != "" && !c.Fixed {
-			line += " → " + c.Fix
+			text += " → " + c.Fix
 		}
-		if err := a.printf("%s\n", render.Truncate(line, w)); err != nil {
+		if err := a.printf("%s\n", wrapUnder(head, text, w)); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// wrapUnder puts text after head and wraps it at spaces to width runes, with
+// the next lines indented to where text starts. Nothing is dropped: a word
+// longer than a line, such as a path, stays whole on a line of its own.
+func wrapUnder(head, text string, width int) string {
+	indent := strings.Repeat(" ", render.Runes(head))
+	var b strings.Builder
+	b.WriteString(head)
+	col := render.Runes(head)
+	for i, word := range strings.Fields(text) {
+		n := render.Runes(word)
+		switch {
+		case i == 0:
+		case col+1+n > width:
+			b.WriteString("\n" + indent)
+			col = len(indent)
+		default:
+			b.WriteString(" ")
+			col++
+		}
+		b.WriteString(word)
+		col += n
+	}
+	return b.String()
 }
