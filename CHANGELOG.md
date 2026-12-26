@@ -69,6 +69,8 @@ Claude Code plugin are versioned together.
   repository once. A file, or the only match of a glob, that `origin` deleted and added again is read there instead of
   being called missing. A hashed source whose file was replaced by a folder of the same name is flagged with
   `via: directory`; it was only listed as unresolved.
+- The `strata-garden` skill's `reverify-drift` row says what `via: directory` means and what the gardener does: cite
+  the file inside the folder that holds the content.
 - **A garden run can follow the two-reader rule.** The gardener had no way to start a subagent, so every drifted note was
   skipped with "needs two readers". It may now start `strata:scout`, the read-only agent, and no other kind in a headless
   run. The plan's text for `reverify-drift`, and the manual for `reverify-stale` without a verify script, ask for the same check.
