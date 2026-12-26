@@ -97,7 +97,11 @@ func newEmbedStatusCmd(a *app) *cobra.Command {
 				return err
 			}
 			st := embedStatus{Status: embed.Stat(dir, embed.Files)}
-			if inst, err := a.instance(); err == nil {
+			inst, err := a.instance()
+			if fail.CodeOf(err) == fail.Format {
+				return err
+			}
+			if err == nil {
 				st.Instance, st.Dense = true, inst.Config.Search.Dense
 				if st.Vectors, st.Eligible, err = vectorCounts(cmd.Context(), inst); err != nil {
 					return err
@@ -154,6 +158,9 @@ func newEmbedIndexCmd(a *app) *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			format, err := a.formatOr("line", "line", fmtJSON)
 			if err != nil {
+				return err
+			}
+			if _, err := a.instance(); err != nil { // before the model: no model must not hide it
 				return err
 			}
 			m, err := openDenseModel()

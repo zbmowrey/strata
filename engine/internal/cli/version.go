@@ -21,6 +21,7 @@ func newVersionCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			defer a.warnFormat()
 			info := version.Get()
 			if format == fmtJSON {
 				return json.NewEncoder(a.io.Out).Encode(struct {
