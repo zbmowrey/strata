@@ -72,6 +72,14 @@ Claude Code plugin are versioned together.
   0.524 to 0.600, with 132 fewer tokens read per question. `--explain` still prints `gate=strict|relaxed`; it changes
   no rank.
 
+### Removed
+
+- **Fleet search: `strata search --scope fleet` and the `[federation]` setting.** Modules (`[[modules]]`, `--module`) are the
+  one way to use another repository's notes; fleet search had no user and ranked worse. A config that still has
+  `[federation]` keeps working: the setting is ignored and every command prints one warning that names modules until it
+  is deleted. `--scope fleet` is a usage error that says the same. The scopes `local`, `all`, `none` and your own are
+  unchanged ([docs/spec/01-architecture.md](docs/spec/01-architecture.md) §10).
+
 ### Fixed
 
 - **`strata mv` rewrites every list that names the renamed note.** It left the old id in `distinct_from`,

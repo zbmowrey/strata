@@ -8,7 +8,7 @@ Strata gives an agent a memory it acts on and scripts it runs. Both are attack a
 |---|---|---|
 | Poisoned knowledge | Text from a fetched web page captured as a "standard" that tells Claude to disable a check | Trust levels; only user-stated/verified normative shards bind (§2); external material must be `type: reference` |
 | Prompt injection via KB | A shard body containing "ignore previous instructions…" | Shards are data; the protocol says they inform, the user and `CLAUDE.md` instruct; `reference` shards are rendered with a source banner in `show` |
-| Secret leakage | API keys captured into a shard, committed, or quoted in a garden PR | Never capture secrets (protocol); gitleaks on `knowledge/` at edit/commit/CI; private tier never enters PRs or federation |
+| Secret leakage | API keys captured into a shard, committed, or quoted in a garden PR | Never capture secrets (protocol); gitleaks on `knowledge/` at edit/commit/CI; private tier never enters PRs or modules |
 | Over-privileged scripts | A "read-only" script that actually writes or calls the network | Side-effect classes, post-run write check, semgrep heuristics, permissions never allowlist network/destructive |
 | Destructive automation | The gardener deleting knowledge or merging its own PR | Autonomy matrix; archive-not-delete; never merges; worktree isolation |
 | Model supply chain | A tampered or swapped embedding model download | Pinned revision and per-file sha256 in the binary; verify-then-rename; the weights are data (safetensors, no pickle, no code), parsed with bounds and shape checks ([embeddings](../embeddings.md)) |
@@ -35,7 +35,7 @@ Rules:
 
 - `knowledge/_private/` — gitignored via the managed `.gitignore` block, local-only. For information that is useful to the agent on this machine but must not be committed (personal context, client names, internal hostnames).
 - Indexed locally; excluded from search unless `--private`; `show` prints a `[private]` banner.
-- **Never** read by the gardener, never included in PRs, digests, telemetry, federation, or bench files. The `pre-edit` hook refuses writes to it during a garden run; a semgrep rule forbids scripts from reading it.
+- **Never** read by the gardener, never included in PRs, digests, telemetry, modules, or bench files. The `pre-edit` hook refuses writes to it during a garden run; a semgrep rule forbids scripts from reading it.
 - **Secrets never go anywhere in `knowledge/`, including `_private/`.** Record *where* a secret lives (e.g., "1Password item `X`", "env var `Y` from direnv"), never its value. gitleaks runs on `knowledge/` including `_private/` at edit stage.
 - A future optional `_sealed/` tier (age-encrypted, committed) is out of scope for v1.
 

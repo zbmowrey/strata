@@ -2,6 +2,7 @@ package search
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -15,7 +16,7 @@ import (
 // Search scopes (docs/spec/03-search.md §4a): an instance declares sets of
 // documents about one subject; a member ranks lower unless the request is
 // about that subject. Not to be confused with Scope (the private/archived
-// switches) or `--scope fleet`.
+// switches).
 
 // Explicit scope names with their own meaning (Activate.Names).
 const (
@@ -375,4 +376,14 @@ func (st *scopeState) hints(hits []Hit, limit int) []DemotedScope {
 		}
 	}
 	return out
+}
+
+// ExpandHome expands a leading ~/ in p.
+func ExpandHome(p string) string {
+	if rest, ok := strings.CutPrefix(p, "~/"); ok {
+		if home, err := os.UserHomeDir(); err == nil {
+			return filepath.Join(home, rest)
+		}
+	}
+	return p
 }

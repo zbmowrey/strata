@@ -186,64 +186,10 @@ func TestPrivateArchivedScope(t *testing.T) {
 	}
 }
 
-func TestFleet(t *testing.T) {
+func TestExpandHome(t *testing.T) {
 	t.Parallel()
-	hub := t.TempDir()
-	member := testutil.CopyFixture(t, "instance-basic")
-	testutil.WriteFile(t, hub, ".strata/config.toml", "[federation]\nmembers = [{ name = \"api\", path = \""+member+"\" }, { name = \"gone\", path = \"/nonexistent\" }]\n")
-	testutil.WriteFile(t, hub, "knowledge/hub/deploy/hub-deploy-notes.md", "---\nid: hub-deploy-notes\ntitle: Fleet deploy notes\nsummary: deploy everywhere\ntype: fact\ntags: [deploy]\nstatus: active\ntrust: inferred\ncreated: 2026-01-01\nupdated: 2026-01-01\n---\ndeploy\n")
-	inst, err := config.Open(hub, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	ix, _, err := index.Open(context.Background(), inst, index.Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = ix.Close() }()
-	parsed, _ := Parse("deploy")
-	res, err := Fleet(context.Background(), inst, ix, Request{Query: parsed, Limit: 30, Scope: Scope{Today: today}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := strings.Join(ids(res.Hits), ",")
-	if !strings.Contains(got, "api:") || !strings.Contains(got, "hub-deploy-notes") || len(res.Suggestions) != 1 {
-		t.Fatalf("fleet: %s %v", got, res.Suggestions)
-	}
 	if ExpandHome("~/x") == "~/x" || ExpandHome("/abs") != "/abs" {
 		t.Fatal("ExpandHome")
-	}
-}
-
-// TestFleetNeverReturnsMemberPrivate: --private reaches the hub's own private
-// tier but never a member's (spec 11 §3).
-func TestFleetNeverReturnsMemberPrivate(t *testing.T) {
-	t.Parallel()
-	doc := func(id string) string {
-		return "---\nid: " + id + "\ntitle: Zebrafish ledger " + id + "\nsummary: zebrafish ledger\ntype: fact\ntags: [zebrafish]\nstatus: active\ntrust: inferred\ncreated: 2026-01-01\nupdated: 2026-01-01\n---\nzebrafish\n"
-	}
-	member := testutil.CopyFixture(t, "instance-basic")
-	testutil.WriteFile(t, member, "knowledge/_private/member-secret.md", doc("member-secret"))
-	hub := t.TempDir()
-	testutil.WriteFile(t, hub, ".strata/config.toml", "[federation]\nmembers = [{ name = \"api\", path = \""+member+"\" }]\n")
-	testutil.WriteFile(t, hub, "knowledge/_private/hub-secret.md", doc("hub-secret"))
-	inst, err := config.Open(hub, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	ix, _, err := index.Open(context.Background(), inst, index.Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = ix.Close() }()
-	parsed, _ := Parse("zebrafish")
-	res, err := Fleet(context.Background(), inst, ix, Request{Query: parsed, Limit: 30, Scope: Scope{Today: today, Private: true}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := strings.Join(ids(res.Hits), ",")
-	if !strings.Contains(got, "hub-secret") || strings.Contains(got, "member-secret") {
-		t.Fatalf("fleet --private: %s", got)
 	}
 }
 

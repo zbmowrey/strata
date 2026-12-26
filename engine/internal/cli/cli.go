@@ -53,6 +53,9 @@ type globals struct {
 type app struct {
 	io Streams
 	g  globals
+	// saidRemoved: the warning about a removed setting is printed once, though
+	// a command may open the instance more than once.
+	saidRemoved bool
 }
 
 // Output format names.

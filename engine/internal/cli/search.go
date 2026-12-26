@@ -65,7 +65,7 @@ or path: filter on it, or --scope <name> activate it; --scope all turns the demo
 	} {
 		fl.StringVar(p, name, "", name+" filter (same syntax as the inline "+name+": filter)")
 	}
-	fl.StringVar(&f.scope, "scope", "local", "local | fleet (where to search), and/or search scopes to activate, comma-separated: a search.scopes name, all (no scope demotion) or none")
+	fl.StringVar(&f.scope, "scope", "local", "search scopes to activate, comma-separated: a search.scopes name, all (no scope demotion) or none; local (the default) activates no scope by name")
 	fl.StringArrayVar(&f.also, "also", nil, "another wording of the same question, merged round-robin (repeatable, max 4)")
 	fl.StringSliceVar(&f.modules, "module", nil, "search these modules instead ([[modules]] names; local = this repository, all = every module); results are listed per store")
 	fl.IntVar(&f.limit, "limit", 0, "maximum results (default from config, max 200)")
@@ -124,7 +124,9 @@ func (a *app) runSearch(ctx context.Context, raw string, f searchFlags) error {
 	if len(q.Groups) == 0 && len(q.Filters) == 0 {
 		return fail.New(fail.Usage, "pass search terms or filters", "empty query")
 	}
-	f.scope, f.scopeNames = splitScope(f.scope)
+	if f.scopeNames, err = splitScope(f.scope); err != nil {
+		return err
+	}
 	alsos, err := parseAlso(f.also, q.Filters)
 	if err != nil {
 		return err
@@ -137,20 +139,20 @@ func (a *app) runSearch(ctx context.Context, raw string, f searchFlags) error {
 	return a.printSearch(res, format, f.explain)
 }
 
-// splitScope separates --scope's values into where to search (local or
-// fleet; the last one given, default local) and the search scopes named.
-func splitScope(v string) (where string, names []string) {
-	where = "local"
+// splitScope returns the search scopes --scope names. local, the default,
+// names none; the removed fleet search is a usage error.
+func splitScope(v string) ([]string, error) {
+	var names []string
 	for _, s := range strings.Split(v, ",") {
 		switch s = strings.TrimSpace(s); s {
-		case "":
-		case "local", "fleet":
-			where = s
+		case "", "local":
+		case config.RemovedScope:
+			return nil, fail.New(fail.Usage, config.UseModules, "--scope %s was removed", s)
 		default:
 			names = append(names, s)
 		}
 	}
-	return where, names
+	return names, nil
 }
 
 // checkScopeNames rejects a --scope name the instance does not configure.
@@ -162,7 +164,7 @@ func checkScopeNames(names []string, cfg config.Search) error {
 	}
 	for _, n := range names {
 		if !slices.Contains(known, n) {
-			return fail.New(fail.Usage, "use --scope local|fleet or a search scope: "+strings.Join(known, ", "), "unknown scope %q", n)
+			return fail.New(fail.Usage, "use --scope local or a search scope: "+strings.Join(known, ", "), "unknown scope %q", n)
 		}
 	}
 	return nil
@@ -232,13 +234,10 @@ func (a *app) execSearch(ctx context.Context, raw string, q search.Query, alsos 
 		})
 	}
 	if len(f.modules) > 0 {
-		if f.scope == "fleet" {
-			return nil, nil, fail.New(fail.Usage, "use one of them", "--module and --scope fleet are exclusive")
-		}
 		res, err := a.searchModules(ctx, inst, reqs, f.modules)
 		return res, inst, err
 	}
-	run, done, err := a.searchRunner(ctx, inst, f.scope)
+	run, done, err := a.searchRunner(ctx, inst)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -271,10 +270,10 @@ func runAll(run func(search.Request) (*search.Result, error), reqs []search.Requ
 }
 
 // searchRunner opens the index once and returns a function that runs one
-// request against it (full scan when the index is unavailable, fleet when
-// asked, else the shipped pipeline), plus its cleanup. Every path searches
+// request against it (full scan when the index is unavailable, else the
+// shipped pipeline), plus its cleanup. Every path searches
 // with the instance's synonyms.
-func (a *app) searchRunner(ctx context.Context, inst *config.Instance, scope string) (func(search.Request) (*search.Result, error), func(), error) {
+func (a *app) searchRunner(ctx context.Context, inst *config.Instance) (func(search.Request) (*search.Result, error), func(), error) {
 	_, ix, err := a.openIndex(ctx)
 	if err != nil {
 		// A lock is retryable, and an index of another schema version must
@@ -287,13 +286,6 @@ func (a *app) searchRunner(ctx context.Context, inst *config.Instance, scope str
 		return a.withSynonyms(inst, func(req search.Request) (*search.Result, error) { return search.Fallback(ctx, inst, req) }, func() {})
 	}
 	closeIx := func() { _ = ix.Close() }
-	if scope == "fleet" {
-		run, done, err := a.withSynonyms(inst, func(req search.Request) (*search.Result, error) { return search.Fleet(ctx, inst, ix, req) }, closeIx)
-		if err != nil {
-			closeIx()
-		}
-		return run, done, err
-	}
 	p, err := a.openPipeline(ctx, ix, denseInline)
 	if err != nil {
 		closeIx()
@@ -309,7 +301,7 @@ func (a *app) searchRunner(ctx context.Context, inst *config.Instance, scope str
 	}, func() { p.Close(); closeIx() }, nil
 }
 
-// withSynonyms wraps a runner outside the pipeline (full scan, fleet) so its
+// withSynonyms wraps a runner outside the pipeline (the full scan) so its
 // requests carry the instance's synonyms.
 func (a *app) withSynonyms(inst *config.Instance, run func(search.Request) (*search.Result, error), done func()) (func(search.Request) (*search.Result, error), func(), error) {
 	syn, err := search.LoadSynonyms(inst.Path(inst.Config.Search.Synonyms))

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -27,20 +28,19 @@ const (
 
 // Config is the instance configuration.
 type Config struct {
-	Federation Federation `toml:"federation"`
-	Modules    []Module   `toml:"modules"`
-	Export     Export     `toml:"export"`
-	Engine     Engine     `toml:"engine"`
-	Hooks      Hooks      `toml:"hooks"`
-	Garden     Garden     `toml:"garden"`
-	Telemetry  Telemetry  `toml:"telemetry"`
-	Search     Search     `toml:"search"`
-	Paths      Paths      `toml:"paths"`
-	Projects   Projects   `toml:"projects"`
-	Gates      Gates      `toml:"gates"`
-	Scripts    Scripts    `toml:"scripts"`
-	Knowledge  Knowledge  `toml:"knowledge"`
-	Dupes      Dupes      `toml:"dupes"`
+	Modules   []Module  `toml:"modules"`
+	Export    Export    `toml:"export"`
+	Engine    Engine    `toml:"engine"`
+	Hooks     Hooks     `toml:"hooks"`
+	Garden    Garden    `toml:"garden"`
+	Telemetry Telemetry `toml:"telemetry"`
+	Search    Search    `toml:"search"`
+	Paths     Paths     `toml:"paths"`
+	Projects  Projects  `toml:"projects"`
+	Gates     Gates     `toml:"gates"`
+	Scripts   Scripts   `toml:"scripts"`
+	Knowledge Knowledge `toml:"knowledge"`
+	Dupes     Dupes     `toml:"dupes"`
 }
 
 // Dupes configures duplicate detection beyond the fixed lexical rules
@@ -176,7 +176,18 @@ type SearchScope struct {
 
 // ReservedScopeNames cannot name a search scope: `strata search --scope`
 // gives them their own meaning.
-var ReservedScopeNames = []string{"local", "fleet", "all", "none"}
+var ReservedScopeNames = []string{"local", RemovedScope, "all", "none"}
+
+// RemovedScope is the --scope value of the removed fleet search. It stays
+// reserved, so the usage error that names modules is never ambiguous.
+const RemovedScope = "fleet"
+
+// UseModules says what replaced fleet search (docs/spec/15-modules.md).
+const UseModules = "declare the other repository under [[modules]] and search it with --module <name>"
+
+// FederationRemoved is the one warning for a config that still has
+// [federation]: the setting is ignored, everything else works.
+const FederationRemoved = "config.toml: [federation] was removed and is ignored; delete it, and to use another repository's notes " + UseModules
 
 var scopeNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 
@@ -324,17 +335,6 @@ type Telemetry struct {
 	Retention    Duration `toml:"retention"`
 	Enabled      bool     `toml:"enabled"`
 	StoreQueries bool     `toml:"store_queries"`
-}
-
-// Federation lists member instances of a hub repository.
-type Federation struct {
-	Members []Member `toml:"members"`
-}
-
-// Member is one federated instance.
-type Member struct {
-	Name string `toml:"name"`
-	Path string `toml:"path"`
 }
 
 // Module declares another repository's notes as a read-only module of this
@@ -535,16 +535,28 @@ func Parse(raw []byte) (Config, []string, error) {
 			}
 			return Config{}, nil, fmt.Errorf("config.toml: %w", err)
 		}
-		for _, e := range strict.Errors {
-			warnings = append(warnings, "unknown config key: "+strings.Join(e.Key(), "."))
-		}
-		sort.Strings(warnings)
+		warnings = unknownKeys(strict)
 	}
 	cfg.Garden.defaultChecks()
 	if err := cfg.Validate(); err != nil {
 		return Config{}, nil, err
 	}
 	return cfg, warnings, nil
+}
+
+// unknownKeys words one warning per key the config does not have, and one for
+// the whole of a removed [federation].
+func unknownKeys(strict *toml.StrictMissingError) []string {
+	warnings := make([]string, 0, len(strict.Errors))
+	for _, e := range strict.Errors {
+		w := "unknown config key: " + strings.Join(e.Key(), ".")
+		if e.Key()[0] == "federation" {
+			w = FederationRemoved
+		}
+		warnings = append(warnings, w)
+	}
+	sort.Strings(warnings)
+	return slices.Compact(warnings)
 }
 
 // ParseExport reads only what decides an export: the knowledge directory and
