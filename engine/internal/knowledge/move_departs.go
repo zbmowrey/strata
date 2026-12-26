@@ -33,15 +33,21 @@ func renameDeparture(raw []byte, oldID, newID string) []byte {
 		}
 	}
 	want[schema.KeyDepartsFrom] = renamed
+	return replaceOne(raw, d.Frontmatter, oldID, newID, want)
+}
 
-	end := bytes.Index(raw, d.Frontmatter) + len(d.Frontmatter)
+// replaceOne replaces the one place in the frontmatter fm of raw that spells
+// from and that, written as to, makes the frontmatter parse to want. raw is
+// returned unchanged when there is no such place.
+func replaceOne(raw, fm []byte, from, to string, want map[string]any) []byte {
+	end := bytes.Index(raw, fm) + len(fm)
 	for at := 0; ; at++ {
-		i := bytes.Index(raw[at:end], []byte(oldID))
+		i := bytes.Index(raw[at:end], []byte(from))
 		if i < 0 {
 			return raw
 		}
 		at += i
-		out := bytes.Join([][]byte{raw[:at], raw[at+len(oldID):]}, []byte(newID))
+		out := bytes.Join([][]byte{raw[:at], raw[at+len(from):]}, []byte(to))
 		if m, err := metaOf(out); err == nil && reflect.DeepEqual(m.Map(), want) {
 			return out
 		}

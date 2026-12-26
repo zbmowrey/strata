@@ -70,7 +70,7 @@ func (s *Store) Move(oldID, newID string) ([]string, error) {
 	if err := os.Remove(s.abs(src.Rel)); err != nil {
 		return nil, fmt.Errorf("mv: remove %s: %w", src.Rel, err)
 	}
-	changed, err := s.rewriteRefs(oldID, newID)
+	changed, err := s.rewriteRefs(rename{oldID: oldID, newID: newID, oldRel: src.Rel, newRel: dst})
 	if err != nil {
 		return nil, err
 	}
@@ -79,16 +79,19 @@ func (s *Store) Move(oldID, newID string) ([]string, error) {
 	return slices.Compact(changed), nil
 }
 
-// rewriteRefs rewrites wikilinks and id-list references from old to new
-// across the corpus (except the private tier is included: it is local).
-func (s *Store) rewriteRefs(oldID, newID string) ([]string, error) {
+// rename is one shard's move: its id and its instance-relative path.
+type rename struct{ oldID, newID, oldRel, newRel string }
+
+// rewriteRefs rewrites wikilinks, id references and source paths from old to
+// new across the corpus (except the private tier is included: it is local).
+func (s *Store) rewriteRefs(r rename) ([]string, error) {
 	fs, err := s.files()
 	if err != nil {
 		return nil, err
 	}
 	var changed []string
 	for _, f := range fs {
-		ok, err := s.edit(f.Rel, func(raw []byte) ([]byte, error) { return rewriteOne(f, raw, oldID, newID) })
+		ok, err := s.edit(f.Rel, func(raw []byte) ([]byte, error) { return rewriteOne(f, raw, r) })
 		if err != nil {
 			return nil, err
 		}
@@ -99,12 +102,14 @@ func (s *Store) rewriteRefs(oldID, newID string) ([]string, error) {
 	return changed, nil
 }
 
-func rewriteOne(f corpus.File, raw []byte, oldID, newID string) ([]byte, error) {
+func rewriteOne(f corpus.File, raw []byte, r rename) ([]byte, error) {
+	oldID, newID := r.oldID, r.newID
 	out := raw
 	if f.Kind != corpus.Script {
 		d, _ := doc.Parse(f.Rel, raw)
 		out = lint.RewriteLinks(d, func(t string) (string, bool) { return newID, t == oldID })
 		out = renameDeparture(out, oldID, newID)
+		out = renameSources(out, r.oldRel, r.newRel)
 	}
 	for _, key := range refKeys[f.Kind] {
 		var m *doc.Meta
