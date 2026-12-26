@@ -251,3 +251,24 @@ Procedures that need judgment live as Claude Code skills in `.claude/skills/<nam
 ## 11. Commands (summary; full reference in 09)
 
 `strata new shard <domain>/<topic>/<id>` · `strata capture` · `strata file <item>` · `strata mv` · `strata supersede <old> <new>` · `strata archive <id>` · `strata lint [--fix]` · `strata hubs` · `strata questions list|show|answer` · `strata map`.
+
+## 12. Format version and stability
+
+The rules below are in force since 2026-12-25 (D-046). The format of that day is **format 1**.
+
+**The number.** `.strata/format` holds one whole number for the whole instance, not one per note. No file means format 1, so an instance needs none until its notes are migrated. Anything else in the file (nothing, a word, `0`, a merge conflict) is an error, never format 1. The index has its own number ([03](03-search.md)); it is rebuilt on a mismatch and needs no policy.
+
+**A newer number stops the program.** A release that finds a higher number than it knows neither writes nor reads the notes: every command that opens the instance, search, show, lint and the index refresh included, exits 8 ([09](09-cli.md) §2) and names the number found, the number it knows and that a newer release is needed. Reading stops too because an older release would index renamed fields as empty and answer from that. The same holds for a damaged number, for another instance searched through federation, and for a module, whose number `strata modules sync` reads at the pinned commit.
+
+- `strata version`, `strata help` and `strata doctor` still work and name the mismatch. Doctor runs no other check of the notes then, and `--fix` changes nothing.
+- Hooks write nothing and run no gates. The refusals of the pre-edit and pre-bash hooks stay; no other edit is blocked. Session start tells the model, pre-edit and stop tell the user, and every hook says it on stderr. The git pre-commit hook runs `strata check`, so it refuses the commit.
+- `[engine] min_version` is no substitute: only `strata doctor` compares it.
+
+**What is breaking.** A change is breaking if a value that one release uses can no longer be found, or means something else, when the release before or after it reads the same note: renaming or removing a key the engine reads, making an optional key required, removing an allowed value, changing what a value or a default means. Not breaking: a new optional key; a new allowed value (older releases reject it by name, so the changelog says which release it needs); a stricter check that only warns, or is baselined, for notes nobody touched.
+
+**A breaking change is an exception.** It needs the owner's decision, the next format number and, from 1.0 on, a new major version. It also needs:
+
+1. **A migration both ways,** forward and back, in the release that brings the format. It changes only what the format needs (no reformatting, no new `updated`). The way back works from the migrated notes alone; a change that cannot be undone that way keeps the old value under another key until the window closes. It checks every note before it writes the first, refuses what it would have to guess, and can be repeated. Before release it goes forward and back on a copy of the largest instance without loss; on a live instance it is one commit of its own.
+2. **A window.** The new release reads the old and the new format, writes the new one only in migrated instances, and lint warns about old forms there. The window closes on conditions, not on a date: every instance is migrated, no open branch or worktree holds the old form, and each instance has had a release with the warning. After that an old form is an error that names the migration command. The changelog of the closing release names the form it drops.
+
+No format 2 exists, so neither a migration command nor a window is built.

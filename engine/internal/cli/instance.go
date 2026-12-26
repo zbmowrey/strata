@@ -5,16 +5,19 @@ import (
 	"os"
 
 	"github.com/zbmowrey/strata/engine/internal/config"
+	"github.com/zbmowrey/strata/engine/internal/fail"
 	"github.com/zbmowrey/strata/engine/internal/garden"
 )
 
 // instance opens the instance selected by --root or discovered from cwd.
-func (a *app) instance() (*config.Instance, error) {
+func (a *app) instance() (*config.Instance, error) { return a.open(config.Open) }
+
+func (a *app) open(how func(root, cwd string) (*config.Instance, error)) (*config.Instance, error) {
 	cwd, err := os.Getwd()
 	if err != nil {
 		return nil, fmt.Errorf("working directory: %w", err)
 	}
-	inst, err := config.Open(a.g.root, cwd)
+	inst, err := how(a.g.root, cwd)
 	if err != nil {
 		return nil, err
 	}
@@ -25,10 +28,25 @@ func (a *app) instance() (*config.Instance, error) {
 	}
 	// Any command run in a garden worktree is progress for its run. A stale
 	// fence is reported to writers by garden.CheckFence, not here.
-	if err := garden.Heartbeat(inst, a.now()); err != nil && a.g.verbose {
-		a.warnf("garden heartbeat: %v", err)
+	// Notes of another format get none: nothing may be written there.
+	if inst.FormatErr == nil {
+		if err := garden.Heartbeat(inst, a.now()); err != nil && a.g.verbose {
+			a.warnf("garden heartbeat: %v", err)
+		}
 	}
 	return inst, nil
+}
+
+// warnFormat names a format mismatch on stderr, for commands that answer
+// without the notes (version, help). Outside an instance it says nothing.
+func (a *app) warnFormat() {
+	inst, err := a.open(config.OpenAnyFormat)
+	if err == nil {
+		err = inst.FormatErr
+	}
+	if fail.CodeOf(err) == fail.Format {
+		_, _ = a.io.Err.Write([]byte(sprintf("strata: %v (hint: %s)\n", err, fail.HintOf(err))))
+	}
 }
 
 // warnf prints a non-essential warning to stderr unless --quiet.

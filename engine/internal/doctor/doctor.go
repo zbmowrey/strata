@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/zbmowrey/strata/engine/internal/config"
+	"github.com/zbmowrey/strata/engine/internal/fail"
 	"github.com/zbmowrey/strata/engine/internal/garden"
 	"github.com/zbmowrey/strata/engine/internal/version"
 )
@@ -57,6 +58,9 @@ func Run(ctx context.Context, inst *config.Instance, opt Options) []Check {
 		opt.ToolsRun = runTool
 	}
 	d := &doctor{ctx: ctx, inst: inst, opt: opt}
+	if inst.FormatErr != nil { // the other checks read notes or write the index
+		return append(d.engine(), Check{Name: "format", Status: Fail, Message: inst.FormatErr.Error(), Fix: fail.HintOf(inst.FormatErr)})
+	}
 	out := make([]Check, 0, 16)
 	for _, f := range []func() []Check{
 		d.engine, d.plugin, d.managed, d.gitHook, d.indexHealth, d.embeddings, d.gatesConfig, d.tools, d.lintSummary, d.templates, d.questions, d.gardenLock,

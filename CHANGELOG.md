@@ -8,6 +8,12 @@ Claude Code plugin are versioned together.
 
 ### Added
 
+- **An older Strata stops at notes of a newer format.** `.strata/format` holds the format number of an instance's notes;
+  no file means format 1, so nothing changes for an existing instance. When the number is newer than the release knows,
+  or damaged, every command that uses the notes exits with the new code 8 and says which number it found, which it
+  knows and that a newer release is needed. `version`, `help` and `doctor` still work and name the mismatch; the hooks
+  say so and keep only their refusals. The policy for format changes is in
+  [docs/spec/02-knowledge.md](docs/spec/02-knowledge.md) §12 (D-046).
 - **`[hooks] owner_guard` (off by default) holds three rules by a hook.** Agents may not edit a `trust: user-stated`
   document, switch off a gate in `.strata/gates.toml`, or write a generated file through Bash. The first two are
   allowed when the owner answered a question that names the file. The owner answers with the new

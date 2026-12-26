@@ -123,6 +123,11 @@ func (a *app) rootCmd() *cobra.Command {
 	f.BoolVar(&a.g.strictFresh, "strict-fresh", false, "wait for the index lock")
 	f.BoolVarP(&a.g.quiet, "quiet", "q", false, "suppress non-essential stderr")
 	f.BoolVarP(&a.g.verbose, "verbose", "v", false, "debug logging to stderr")
+	help := root.HelpFunc()
+	root.SetHelpFunc(func(cmd *cobra.Command, args []string) {
+		help(cmd, args)
+		a.warnFormat()
+	})
 	for _, add := range commandSet {
 		root.AddCommand(add(a))
 	}

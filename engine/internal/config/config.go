@@ -446,6 +446,9 @@ type Instance struct {
 	Root     string
 	Config   Config
 	Warnings []string // unknown keys and other non-fatal problems
+	// FormatErr says why this release must not use the notes (CheckFormat).
+	// Only OpenAnyFormat returns an instance that has it set.
+	FormatErr error
 }
 
 // Path joins elements onto the instance root.
@@ -472,8 +475,23 @@ func Discover(start string) (string, error) {
 	}
 }
 
-// Open discovers (when root is empty, from cwd) and loads an instance.
+// Open discovers (when root is empty, from cwd) and loads an instance. It
+// refuses notes of a format this release does not know, so every command that
+// opens an instance stops before it reads or writes one.
 func Open(root, cwd string) (*Instance, error) {
+	inst, err := OpenAnyFormat(root, cwd)
+	if err != nil {
+		return nil, err
+	}
+	if inst.FormatErr != nil {
+		return nil, inst.FormatErr
+	}
+	return inst, nil
+}
+
+// OpenAnyFormat is Open for callers that only report on the instance: they
+// must check FormatErr before they touch a note, the index or any other file.
+func OpenAnyFormat(root, cwd string) (*Instance, error) {
 	var err error
 	if root == "" {
 		root, err = Discover(cwd)
@@ -490,11 +508,15 @@ func Open(root, cwd string) (*Instance, error) {
 		}
 		return nil, fmt.Errorf("read config: %w", err)
 	}
+	formatErr := CheckFormat(root)
 	cfg, warnings, err := Parse(raw)
 	if err != nil {
+		if formatErr != nil { // a newer format may bring settings this release rejects
+			return nil, formatErr
+		}
 		return nil, fail.Wrap(fail.NotInstance, "fix .strata/config.toml (see docs/spec/09-cli.md §6)", err)
 	}
-	return &Instance{Root: root, Config: cfg, Warnings: warnings}, nil
+	return &Instance{Root: root, Config: cfg, Warnings: warnings, FormatErr: formatErr}, nil
 }
 
 // Parse decodes config TOML over the defaults and validates it. Unknown keys

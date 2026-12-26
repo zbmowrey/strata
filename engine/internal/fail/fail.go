@@ -18,6 +18,7 @@ const (
 	NotInstance = 5
 	Locked      = 6
 	Fenced      = 7 // a garden writer lost its lease (docs/spec/07 §9.2)
+	Format      = 8 // notes of a newer format, or a damaged format file (docs/spec/02 §12)
 )
 
 // Error is an error with an exit code and an optional hint.

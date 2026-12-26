@@ -21,6 +21,9 @@ func Init(ctx context.Context, root string, opt Options) (*Result, error) {
 	if err != nil {
 		return nil, fmt.Errorf("init: %w", err)
 	}
+	if err := config.CheckFormat(abs); err != nil {
+		return nil, err
+	}
 	if opt.Now == nil {
 		opt.Now = time.Now
 	}
