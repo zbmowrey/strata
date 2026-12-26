@@ -8,8 +8,9 @@ import (
 
 // Hook events named more than once.
 const (
-	preEdit = "pre-edit"
-	stop    = "stop"
+	preEdit      = "pre-edit"
+	sessionStart = "session-start"
+	stop         = "stop"
 )
 
 // otherFormat is every hook when this release may not use the notes
@@ -39,7 +40,7 @@ func (h *handler) otherFormat(event string) int {
 func formatNotice(env Env, event string, err error) int {
 	msg := "strata ⚠ " + err.Error() + ". Until then its index, gates and reminders are off here (" + fail.HintOf(err) + ")"
 	switch event {
-	case "session-start":
+	case sessionStart:
 		_, _ = io.WriteString(env.Out, msg+"\n")
 	case preEdit, stop:
 		_, _ = io.WriteString(env.Out, systemMessage(msg))
