@@ -10,8 +10,12 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
+	"github.com/zbmowrey/strata/engine/internal/config"
 	"github.com/zbmowrey/strata/engine/internal/fsutil"
+	"github.com/zbmowrey/strata/engine/internal/telemetry"
 )
 
 // Claim is a file the session changed, with the file's fingerprint right
@@ -213,6 +217,86 @@ func NotYours(root, session string) map[string]string {
 			if err == nil && fi.Mode().IsRegular() && !fi.ModTime().After(info.ModTime()) {
 				out[rel] = id
 			}
+		}
+	})
+	return out
+}
+
+// EditsByOthers returns a lookup for one script run, called before the script
+// starts: it names the other session that surely wrote a path since then, ""
+// when none did (docs/spec/04-scriptorium.md §4.1). Sure means an Edit/Write
+// claim whose fingerprint still fits, on a file last written since this call,
+// held by a session that ran at this call: it had state, and it neither started
+// nor resumed since (then it may be the script's own child). A Bash claim is
+// not enough: a before/after comparison may have caught the script's write.
+// It is nil, so nothing is excused, when the running session is unknown or has
+// no state, or when telemetry, which records the starts, is off.
+func EditsByOthers(inst *config.Instance, session string) func(rel string) string {
+	root := inst.Root
+	if session == "" || !inst.Config.Telemetry.Enabled {
+		return nil
+	}
+	if _, ok := readState(root, session); !ok {
+		return nil
+	}
+	start := time.Now()
+	known := sessionIDs(root)
+	var mine *State
+	claims := sync.OnceValue(func() map[string]map[string]string {
+		mine = loadState(root, session)
+		recs, err := telemetry.Read(inst, start, "hook")
+		if err != nil {
+			return nil
+		}
+		for _, r := range recs {
+			if r.Str("hook") == sessionStart {
+				delete(known, safeID.ReplaceAllString(r.Session, "_"))
+			}
+		}
+		return editClaims(root, session, known)
+	})
+	return func(rel string) string {
+		by := claims()[rel]
+		if by == nil || mine.claimed(rel) {
+			return ""
+		}
+		fi, err := os.Lstat(filepath.Join(root, filepath.FromSlash(rel)))
+		if err != nil || !fi.Mode().IsRegular() || fi.ModTime().Before(start) {
+			return ""
+		}
+		return by[Fingerprint(root, rel)]
+	}
+}
+
+// sessionIDs returns the ids that have a state file now.
+func sessionIDs(root string) map[string]bool {
+	ids := map[string]bool{}
+	entries, _ := os.ReadDir(filepath.Join(root, filepath.FromSlash(SessionDir))) // unreadable: no session is known
+	for _, e := range entries {
+		if id, ok := strings.CutSuffix(e.Name(), ".json"); ok {
+			ids[id] = true
+		}
+	}
+	delete(ids, "unknown") // shared by every hook call without a session id
+	return ids
+}
+
+// editClaims returns the Edit/Write claims of the known other sessions:
+// path → fingerprint → session.
+func editClaims(root, session string, known map[string]bool) map[string]map[string]string {
+	out := map[string]map[string]string{}
+	eachOther(root, session, func(id string, s *State, _ os.FileInfo) {
+		if !known[id] {
+			return
+		}
+		for rel, c := range s.Files {
+			if c.Via != ViaEdit || c.FP == "" {
+				continue
+			}
+			if out[rel] == nil {
+				out[rel] = map[string]string{}
+			}
+			out[rel][c.FP] = id
 		}
 	})
 	return out
