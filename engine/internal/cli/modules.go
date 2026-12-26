@@ -208,7 +208,7 @@ func (a *app) searchStore(ctx context.Context, inst *config.Instance, name strin
 		reqs[i].Limit = limit
 	}
 	if name == modules.Local {
-		run, done, err := a.searchRunner(ctx, inst, "local")
+		run, done, err := a.searchRunner(ctx, inst)
 		if err != nil {
 			return "", nil, err
 		}

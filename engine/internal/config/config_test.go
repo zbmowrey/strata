@@ -73,8 +73,6 @@ weights = { title = 20 }
 dense = "auto"
 [hooks]
 stop_nudge = "off"
-[federation]
-members = [{ name = "api", path = "~/code/api" }]
 [garden]
 local_merge = "ff"
 write_time_since = "2026-11-28"
@@ -87,7 +85,7 @@ x = 1
 	if cfg.Knowledge.MaxBodyLines != 200 || cfg.Knowledge.MaxBodyBytes != 6144 {
 		t.Errorf("override/default mix wrong: %+v", cfg.Knowledge)
 	}
-	if cfg.Knowledge.ReviewAfter["fact"].DaysCount() != 30 || cfg.Hooks.StopNudge != "off" || cfg.Federation.Members[0].Name != "api" {
+	if cfg.Knowledge.ReviewAfter["fact"].DaysCount() != 30 || cfg.Hooks.StopNudge != "off" {
 		t.Errorf("parsed %+v", cfg)
 	}
 	if cfg.Search.Dense != DenseAuto || Default().Search.Dense != DenseAuto {
@@ -98,6 +96,26 @@ x = 1
 	}
 	if len(warns) != 2 || !strings.Contains(strings.Join(warns, ","), "knowledge.bogus") {
 		t.Errorf("warnings = %v", warns)
+	}
+}
+
+// An old config that still has [federation] loads, with one warning that names
+// modules, whatever the table holds.
+func TestParseRemovedFederation(t *testing.T) {
+	t.Parallel()
+	for _, src := range []string{
+		"[federation]\n",
+		"[federation]\nmembers = []\n",
+		"[federation]\nmembers = [{ name = \"api\", path = \"~/code/api\" }, { name = \"web\", path = \"~/code/web\" }]\nextra = 1\n",
+		"[[federation.members]]\nname = \"api\"\n[[federation.members]]\nname = \"web\"\n",
+	} {
+		cfg, warns, err := Parse([]byte(src + "[search]\ndefault_limit = 7\n"))
+		if err != nil || cfg.Search.DefaultLimit != 7 {
+			t.Fatalf("%q: limit %d, %v", src, cfg.Search.DefaultLimit, err)
+		}
+		if len(warns) != 1 || warns[0] != FederationRemoved || !strings.Contains(warns[0], "[[modules]]") {
+			t.Errorf("%q: warnings = %q", src, warns)
+		}
 	}
 }
 

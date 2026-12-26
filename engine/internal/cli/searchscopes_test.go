@@ -102,11 +102,46 @@ func TestSearchScopeJSONAndHint(t *testing.T) {
 func TestSplitScope(t *testing.T) {
 	t.Parallel()
 	for in, want := range map[string]string{
-		"local": "local|", "fleet": "fleet|", "": "local|", "tube": "local|tube", "fleet, tube,shelf": "fleet|tube,shelf", "all,local": "local|all",
+		"local": "", "": "", "tube": "tube", "local, tube,shelf": "tube,shelf", "all,local": "all", "none": "none",
 	} {
-		where, names := splitScope(in)
-		if got := where + "|" + strings.Join(names, ","); got != want {
-			t.Errorf("splitScope(%q) = %q, want %q", in, got, want)
+		names, err := splitScope(in)
+		if got := strings.Join(names, ","); err != nil || got != want {
+			t.Errorf("splitScope(%q) = %q, %v, want %q", in, got, err, want)
+		}
+	}
+}
+
+// The removed fleet search ends with a usage error that names modules.
+func TestScopeFleetRemoved(t *testing.T) {
+	t.Parallel()
+	for _, scope := range []string{"fleet", "tube, fleet"} {
+		out, errOut, code := run(t, "--root", fixtureRoot, "search", "deploy", "--scope", scope)
+		if code != int(fail.Usage) || out != "" || !strings.Contains(errOut, "--scope fleet was removed") || !strings.Contains(errOut, "[[modules]]") {
+			t.Errorf("--scope %q: code=%d out=%q stderr=%q", scope, code, out, errOut)
+		}
+	}
+}
+
+// An old config with [federation] keeps working: one warning, also when the
+// command opens the instance twice, none with --quiet, results unchanged.
+func TestFederationConfigWarnsOnce(t *testing.T) {
+	t.Parallel()
+	root := testutil.CopyFixture(t, "instance-basic")
+	args := []string{"--root", root, "search", "deploy", "--format", "json"}
+	want := hitIDs(mustRun(t, args...))
+	raw, err := os.ReadFile(filepath.Join(root, ".strata", "config.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteFile(t, root, ".strata/config.toml", string(raw)+"\n[federation]\nmembers = [{ name = \"api\", path = \"/nonexistent\" }]\n")
+	for flag, n := range map[string]int{"": 1, "--verbose": 1, "--quiet": 0} {
+		withFlag := args
+		if flag != "" {
+			withFlag = append([]string{flag}, args...)
+		}
+		out, errOut, code := run(t, withFlag...)
+		if code != 0 || hitIDs(out) != want || strings.Count(errOut, "[federation] was removed") != n {
+			t.Errorf("%q: code=%d hits=%s want=%s stderr=%q", flag, code, hitIDs(out), want, errOut)
 		}
 	}
 }

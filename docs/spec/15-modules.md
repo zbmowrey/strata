@@ -94,7 +94,7 @@ note, and whether its `main` still has the pin. One module that cannot be synced
   not count a search of modules alone as a gap in this instance's notes.
 
 **Why it is never in the default listing.** On know's 428 judged questions a grouped listing of 5
-lost 0.074 nDCG@5 to the plain one, and the federation merge ([01](01-architecture.md) §10) lost 0.150.
+lost 0.074 nDCG@5 to the plain one, and one listing merged by score, which 01 §10 removed, lost 0.150.
 
 ## 5. Scripts
 

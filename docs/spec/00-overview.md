@@ -79,7 +79,7 @@ Strata is organized like an organism. Each arm has one job, one owner directory,
 
 ## 6. What Strata is not
 
-- **Not a global memory.** Strata is per-repository. A "hub" repository may federate child repositories (the panopticon pattern; [01](01-architecture.md) §10), but there is no machine-wide store.
+- **Not a global memory.** Strata is per-repository and there is no machine-wide store. A repository that needs another one's notes declares it as a module: a read-only copy at a pinned commit ([15](15-modules.md)).
 - **Not an auto-injector.** Strata never stuffs retrieval results into every prompt. Claude retrieves deliberately, guided by the protocol. (Decision D-006.) The one narrow exception — an optional, once-per-file advisory on first edit — is configurable ([08](08-claude-integration.md) §4.2).
 - **Not a vector database.** Retrieval is lexical (BM25 over FTS5) with aliases, synonyms, trigram fuzzing, and graph expansion. Semantic embeddings are a possible future extension, gated on bench evidence of a recall problem. (Decision D-005.)
 - **Not a migration tool.** There is no importer for existing systems. Migrating an existing knowledge store is a one-off engineering effort. (Decision D-012.)
@@ -110,7 +110,7 @@ Strata is organized like an organism. Each arm has one job, one owner directory,
 
 | Doc | Contents |
 |---|---|
-| [01-architecture.md](01-architecture.md) | Repositories, layouts, components, data flow, config, concurrency, performance budgets, dependencies, telemetry, federation |
+| [01-architecture.md](01-architecture.md) | Repositories, layouts, components, data flow, config, concurrency, performance budgets, dependencies, telemetry, other repositories |
 | [02-knowledge.md](02-knowledge.md) | Shard schema, types, sizing, hubs, inbox, questions, archive, writing rules, playbooks |
 | [03-search.md](03-search.md) | Index schema, refresh, ranking, query language, `search`/`show`/`related`/`context`/`map`, output formats |
 | [04-scriptorium.md](04-scriptorium.md) | Script layout, manifest, runtimes, shared libraries, catalogs, run/build, reuse-vs-create rules |

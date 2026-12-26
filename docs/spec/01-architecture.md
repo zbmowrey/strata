@@ -204,21 +204,13 @@ Local, append-only JSONL, one file per UTC day: `.strata/telemetry/YYYY-MM-DD.js
 
 ## 9. Configuration
 
-`.strata/config.toml` — all keys optional; defaults compiled into the engine; `strata doctor` validates unknown keys. Full reference in [09-cli.md](09-cli.md) §6. Key sections: `[engine] min_version`, `[paths]`, `[knowledge]` (size limits, required fields, ttl defaults), `[search]` (weights, default limit, synonyms file), `[scripts]`, `[projects]`, `[gates]`, `[garden]` (autonomy overrides, branch prefix, forge), `[hooks]` (advisory toggles), `[telemetry]`, `[federation]`, `[[modules]]` and `[export]` ([15](15-modules.md)).
+`.strata/config.toml` — all keys optional; defaults compiled into the engine; `strata doctor` validates unknown keys. Full reference in [09-cli.md](09-cli.md) §6. Key sections: `[engine] min_version`, `[paths]`, `[knowledge]` (size limits, required fields, ttl defaults), `[search]` (weights, default limit, synonyms file), `[scripts]`, `[projects]`, `[gates]`, `[garden]` (autonomy overrides, branch prefix, forge), `[hooks]` (advisory toggles), `[telemetry]`, `[[modules]]` and `[export]` ([15](15-modules.md)).
 
-## 10. Federation (hub repositories)
+## 10. Other repositories
 
-A hub repo (the panopticon pattern) lists child instances:
+A repository reads another one's notes as a **module**: declared under `[[modules]]`, allowed by the other side's `[export]`, copied at a pinned commit and searched with `--module` ([15](15-modules.md)). There is no hub repository that searches its children live. Writes never cross repositories; the gardener operates on one repository at a time.
 
-```toml
-[federation]
-members = [
-  { name = "api",  path = "~/code/api" },
-  { name = "web",  path = "~/code/web" },
-]
-```
-
-`strata search --scope fleet` fans out to each member's index (each refreshed in parallel), merges by normalized score, and prefixes ids as `api:<id>`. `strata show api:<id>` resolves across members. Writes never cross repositories; the gardener operates on one repository at a time. Federation is read-only aggregation by design.
+**Removed: fleet search.** `strata search --scope fleet` and its `[federation]` setting searched other repositories live and merged by score. Nobody used it, and merging stores by score ranked worst of what was measured ([15](15-modules.md) §4). A config that still has `[federation]` loads: the setting is ignored and each command prints one warning on stderr that names modules (not with `--quiet`). `--scope fleet` is a usage error (exit 4) that says the same, and `fleet` stays reserved as a search-scope name.
 
 ## 11. Build, install, and release (engine repo `justfile`)
 

@@ -33,7 +33,7 @@ Binary: `strata`. All commands run from anywhere inside an instance (repo root d
 ### Retrieval
 | Command | Synopsis |
 |---|---|
-| `search` | `strata search <query…> [--kind K]… [--type T] [--tag T]… [--limit N] [--also Q]… [--explain] [--private] [--archived] [--scope local\|fleet\|all\|none\|<search scope>,…] [--module local\|all\|<module>,…]` |
+| `search` | `strata search <query…> [--kind K]… [--type T] [--tag T]… [--limit N] [--also Q]… [--explain] [--private] [--archived] [--scope local\|all\|none\|<search scope>,…] [--module local\|all\|<module>,…]` |
 | `modules` | `strata modules sync [<name>…] [--update]` · `modules status` · `modules exports [--ref REF]` ([15](15-modules.md)) |
 | `show` | `strata show <id[#section]>… [--stdin] [--links 0-2] [--budget TOKENS] [--meta\|--body\|--brief]` |
 | `related` | `strata related <id> [--depth 1\|2] [--limit N]`; `strata related --suggest [--limit N]` (pairs that should probably be linked, [03](03-search.md) §6.3) |
@@ -140,7 +140,7 @@ fuzzy_ranked = false      # true: when a query word has no index hit, pick typo 
 drift_check = true        # mark listed/shown shards whose cited file no longer matches a source's `hash` (03 §6.1); one stat per cited file of the hits returned; no ranking effect
 scope_demote = 0.5        # default multiplier for a hit in a search scope that the request did not activate (03 §4a); > 0, ≤ 1
 
-# Search scopes (03 §4a). None by default: no demotion. Names: [a-z0-9][a-z0-9_-]*, not local/fleet/all/none.
+# Search scopes (03 §4a). None by default: no demotion. Names: [a-z0-9][a-z0-9_-]*, not local/all/none or a removed name (01 §10).
 # [[search.scopes]]
 # name = "tube"
 # paths = ["knowledge/code/tube/**"]   # members: globs on the root-relative path, and/or
@@ -223,9 +223,6 @@ max_dense_tasks = 10         # dense-only merge-duplicates tasks per garden plan
 [telemetry]
 enabled = true
 retention = "30d"             # raw events kept; older days stay as counts in telemetry/rollup/
-
-[federation]
-members = []
 
 # Modules (15). None by default.
 # [[modules]]

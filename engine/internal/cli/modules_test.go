@@ -216,7 +216,7 @@ func TestModuleUsageErrors(t *testing.T) {
 	home, provider := moduleFixture(t, exportOps)
 	for want, args := range map[string][]string{
 		"no module \"nope\"":        {"search", "--module", "nope", "x"},
-		"are exclusive":             {"search", "--module", "pool", "--scope", "fleet", "x"},
+		"--scope fleet was removed": {"search", "--module", "pool", "--scope", "fleet", "x"},
 		"\"local\" is not a module": {"modules", "sync", "local"},
 	} {
 		if _, errOut, code := run(t, append([]string{"--root", home}, args...)...); code != fail.Usage || !strings.Contains(errOut, want) {

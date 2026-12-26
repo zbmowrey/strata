@@ -21,10 +21,14 @@ func (a *app) open(how func(root, cwd string) (*config.Instance, error)) (*confi
 	if err != nil {
 		return nil, err
 	}
-	if a.g.verbose {
-		for _, w := range inst.Warnings {
-			a.warnf("%s", w)
+	for _, w := range inst.Warnings {
+		// A removed setting is said without --verbose too: it did something once.
+		removed := w == config.FederationRemoved
+		if removed && a.saidRemoved || !removed && !a.g.verbose {
+			continue
 		}
+		a.saidRemoved = a.saidRemoved || removed
+		a.warnf("%s", w)
 	}
 	// Any command run in a garden worktree is progress for its run. A stale
 	// fence is reported to writers by garden.CheckFence, not here.
