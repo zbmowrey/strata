@@ -143,6 +143,29 @@ func TestNotYours(t *testing.T) {
 	}
 }
 
+// TestNotYoursStaleBash: another session's current claim displaces a stale
+// Bash claim, but not one on a file this session also edited directly or
+// recorded as its own knowledge.
+func TestNotYoursStaleBash(t *testing.T) {
+	t.Parallel()
+	root := fixture(t)
+	for _, rel := range []string{"app/seen.py", "app/edited.py", "app/known.md"} {
+		testutil.WriteFile(t, root, rel, "final\n")
+		if err := update(root, "b", func(s *State) { s.claim(rel, Fingerprint(root, rel), ViaBash) }); err != nil {
+			t.Fatal(err)
+		}
+		if err := update(root, "a", func(s *State) { s.claim(rel, "1:1", ViaBash) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := update(root, "a", func(s *State) { s.markEdited("app/edited.py"); s.markKnowledge("app/known.md") }); err != nil {
+		t.Fatal(err)
+	}
+	if got := NotYours(root, "a"); len(got) != 1 || got["app/seen.py"] != "b" {
+		t.Fatalf("not yours for a: %v", got)
+	}
+}
+
 // TestNotYoursLegacyState: a state without file claims (an older strata)
 // still owns its edited paths while it was saved after their last write.
 func TestNotYoursLegacyState(t *testing.T) {

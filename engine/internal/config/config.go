@@ -428,7 +428,7 @@ func Default() Config {
 		},
 		Scripts:  Scripts{DefaultRuntime: "go", CatalogSplitAt: 50},
 		Projects: Projects{StaleAfter: Days(30), AdhocRetention: Days(30)},
-		Gates:    Gates{StopMaxBlocks: 2, EditBudget: Duration{Seconds: 2}},
+		Gates:    Gates{StopMaxBlocks: 3, EditBudget: Duration{Seconds: 2}},
 		Hooks:    Hooks{PreEditContext: true, StopNudge: "once", SessionStartGardenAuto: true, Wire: true},
 		Garden: Garden{
 			Forge: "auto", BranchPrefix: "garden/", BenchTolerance: 0.02, OrphanMinAgeDays: 30, SupersededGraceDays: 30, AgingDays: 90, LeaseTTL: Duration{Seconds: 1800}, MaxAttempts: 3,
