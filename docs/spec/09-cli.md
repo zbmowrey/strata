@@ -163,7 +163,7 @@ assumed_stale_after = "7d"
 # [projects.profiles.<name>] required = […], optional = […]   (05 §9)
 
 [gates]
-stop_max_blocks = 3
+stop_max_blocks = 2
 edit_budget = "2s"
 
 [hooks]

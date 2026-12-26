@@ -319,14 +319,14 @@ func TestStopLoopGuard(t *testing.T) {
 	root := fixture(t)
 	stdin := payload(t, "stop", root)
 	env := Env{Gates: fakeGates(2, "same")}
-	for i := range 3 {
+	for i := range 2 {
 		r := run(t, "stop", stdin, env)
 		if r.code != 0 || !strings.Contains(r.out, `"decision":"block"`) {
 			t.Fatalf("block %d: %q", i, r.out)
 		}
 	}
 	r := run(t, "stop", stdin, env)
-	if strings.Contains(r.out, `"decision":"block"`) || !strings.Contains(r.err, "✗ 2 blocking findings unresolved") {
+	if strings.Contains(r.out, `"decision":"block"`) || !strings.Contains(r.err, "✗ 2 blocking findings unresolved after 2 unchanged blocks") {
 		t.Fatalf("abandon: out %q err %q", r.out, r.err)
 	}
 	// Changed findings reset the guard.
@@ -338,6 +338,7 @@ func TestStopLoopGuard(t *testing.T) {
 func TestStopLoopGuardRecordsLapse(t *testing.T) {
 	t.Parallel()
 	root := fixture(t)
+	testutil.WriteFile(t, root, ".strata/config.toml", "[gates]\nstop_max_blocks = 3\n")
 	stdin := payload(t, "stop", root)
 	blocked := []Blocked{
 		{Gate: "strata-lint", Rule: "link/orphan", File: "knowledge/testing/ci/new-shard.md"},

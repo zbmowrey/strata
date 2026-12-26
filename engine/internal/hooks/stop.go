@@ -163,7 +163,7 @@ func (h *handler) decideOwn(s *State, gr GateResult) outcome {
 		case s.StopBlocks < h.inst.Config.Gates.StopMaxBlocks:
 			s.StopBlocks++
 		default:
-			msg := fmt.Sprintf("✗ %s unresolved — see strata check", render.Plural(gr.Blocking, "blocking finding"))
+			msg := fmt.Sprintf("✗ %s unresolved after %d unchanged blocks — allowing stop only. Run strata check before committing.", render.Plural(gr.Blocking, "blocking finding"), s.StopBlocks)
 			return outcome{stdout: systemMessage(msg), stderr: msg + "\n", label: "abandoned"}
 		}
 		return outcome{stdout: blockJSON(gr.Report), label: labelBlocked}

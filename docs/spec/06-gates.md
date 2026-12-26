@@ -57,7 +57,7 @@ Order within a stage: `fix`-mode gates first (formatters, auto-fixers), then `ch
 
 ### 2.1 Stop-stage loop guard
 
-The Stop hook blocks completion while blocking gates fail. To avoid infinite loops: the hook reads `stop_hook_active` and a per-session counter in `.strata/session/<id>.json`. It blocks at most `[gates] stop_max_blocks` (default 3) consecutive times for the *same* finding set; if findings are unchanged after that, it allows the stop, prints a loud summary (`✗ 4 blocking findings unresolved — see strata check`), and records a `gate` telemetry event with `result: abandoned`. When write-time completeness findings (§2.2) are among those still blocking, it also appends a lapse `{at, session, rules: [gate/rule…], paths: […]}` to `.strata/garden/lapses.jsonl` (local, gitignored) and says so; code findings alone record none. Lapses are garden debt and a digest line ([07](07-gardener.md) §6, §9.1). Progress (finding set shrinks) resets the counter.
+The Stop hook blocks completion while blocking gates fail. To avoid infinite loops: the hook uses a per-session counter in `.strata/session/<id>.json`. It blocks at most `[gates] stop_max_blocks` (default 2) consecutive times for the *same* finding set; if findings are unchanged after that, it allows the stop, prints a loud summary (`✗ 4 blocking findings unresolved after 2 unchanged blocks — allowing stop only. Run strata check before committing.`), and records a `gate` telemetry event with `result: abandoned`. When write-time completeness findings (§2.2) are among those still blocking, it also appends a lapse `{at, session, rules: [gate/rule…], paths: […]}` to `.strata/garden/lapses.jsonl` (local, gitignored) and says so; code findings alone record none. Lapses are garden debt and a digest line ([07](07-gardener.md) §6, §9.1). Progress (finding set shrinks) resets the counter.
 
 ### 2.2 Stage-aware `strata-lint` (write-time knowledge, D-034)
 
@@ -103,7 +103,10 @@ session's unfinished file blocks every other session's stop.
   NotebookEdit; `pre-bash` and `post-bash` for Bash, by comparing fingerprints of the changed files
   before and after the command ([08](08-claude-integration.md) §4.4).
 - **Not yours** = a file another session holds a *current* claim on (its fingerprint still matches
-  the file: that session wrote it last) and this session never claimed. A state written before
+  the file) and this session never claimed, or only observed through a stale Bash snapshot.
+  An overlapping command can capture another writer’s output. A newer matching fingerprint
+  supersedes that observation unless this session also recorded an edit or own knowledge.
+  A state written before
   claims existed counts for its `edited` and own-knowledge paths when the file was last written no
   later than that state was saved.
 - At `stop`, blocking findings in not-yours files move to the advisory list. The session that owns
@@ -113,7 +116,7 @@ session's unfinished file blocks every other session's stop.
   before. So every gap in attribution makes the stop stricter, never weaker: a change made outside
   the hooks (a background command that writes after it returned, an MCP tool, a person's editor, a
   process outside Claude Code) blocks every session until someone claims or commits it. A file
-  changed in an overlap between two sessions' Bash commands is claimed by both and blocks both.
+  changed in an overlap between two sessions' Bash commands is claimed by both and blocks both while their fingerprints match.
 - `strata check --changed` (no session) is unchanged: every finding blocks.
 
 ## 3. Findings and feedback format

@@ -7,6 +7,7 @@ import (
 	"github.com/zbmowrey/strata/engine/internal/config"
 	"github.com/zbmowrey/strata/engine/internal/gates"
 	"github.com/zbmowrey/strata/engine/internal/hooks"
+	"github.com/zbmowrey/strata/engine/internal/lint"
 )
 
 func init() { hookGates = runHookGates }
@@ -28,7 +29,10 @@ func runHookGates(ctx context.Context, inst *config.Instance, req hooks.GateRequ
 	if err != nil {
 		return hooks.GateResult{}, err
 	}
-	notYours := splitNotYours(rep, req.NotYours)
+	var notYours []hooks.Blocked
+	if stage == lint.StageStop {
+		notYours = splitNotYours(rep, req.NotYours)
+	}
 	if !rep.Blocked() {
 		return hooks.GateResult{NotYours: notYours}, nil
 	}

@@ -190,8 +190,19 @@ func eachOther(root, session string, fn func(id string, s *State, info os.FileIn
 	}
 }
 
-// NotYours maps each file another session changed last, and this session
-// never changed, to that session's id: the stop stage reports findings on
+// A Bash snapshot can pick up unrelated concurrent writes. Only a current
+// claim by another session can displace a stale Bash observation at stop.
+// Preserve direct edits, own knowledge and ambiguous simultaneous claims.
+func (s *State) ownsAtStop(rel, current string) bool {
+	c, ok := s.Files[rel]
+	if ok && c.Via == ViaBash && c.FP != "" && c.FP != current {
+		return slices.Contains(s.Edited, rel) || slices.Contains(s.Knowledge, rel)
+	}
+	return s.claimed(rel)
+}
+
+// NotYours maps files currently claimed only by other sessions to a
+// claimant's id: the stop stage reports findings on
 // these files as advisory (docs/spec/06-gates.md §2.3). A claim counts while
 // it is current: its fingerprint still matches the file or, for a state
 // written before claims carried fingerprints, the file was last written no
@@ -205,7 +216,7 @@ func NotYours(root, session string) map[string]string {
 	mine := loadState(root, session)
 	eachOther(root, session, func(id string, s *State, info os.FileInfo) {
 		for rel, c := range s.Files {
-			if c.FP != "" && c.FP == Fingerprint(root, rel) && !mine.claimed(rel) {
+			if c.FP != "" && c.FP == Fingerprint(root, rel) && !mine.ownsAtStop(rel, c.FP) {
 				out[rel] = id
 			}
 		}

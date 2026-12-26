@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"strings"
@@ -136,4 +137,69 @@ func TestHookGatesNotYours(t *testing.T) {
 	if gr.Blocking == 0 || len(gr.NotYours) != 0 {
 		t.Fatalf("own file: %+v", gr)
 	}
+}
+
+// Exercise the gitleaks parser and stop attribution without a live credential
+// or an external scanner dependency.
+func TestSecretStopOwnership(t *testing.T) {
+	t.Parallel()
+	dir := lintInstance(t)
+	const rel = "conductor/.state/tasks/ERG-123/1/git.json"
+	testutil.WriteFile(t, dir, ".strata/gates.toml", `
+[[gate]]
+id = "secrets-changed"
+stages = ["stop", "commit"]
+scope = "file"
+applies_to = ["**/*.json"]
+cmd = ["sh", "scan.sh", "{targets}"]
+parser = "gitleaks-json"
+`)
+	testutil.WriteFile(t, dir, "scan.sh", `if grep -q PLANTED_MARKER "$1"; then
+ printf '[{"RuleID":"fixture","File":"%s","StartLine":1}]' "$1"
+else
+ echo '[]'
+fi
+`)
+	inst, err := config.Open(dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	claim := func(id string) {
+		t.Helper()
+		state := hooks.State{Files: map[string]hooks.Claim{rel: {Via: hooks.ViaBash, FP: hooks.Fingerprint(dir, rel)}}}
+		b, err := json.Marshal(state)
+		if err != nil {
+			t.Fatal(err)
+		}
+		testutil.WriteFile(t, dir, hooks.SessionDir+"/"+id+".json", string(b))
+	}
+	check := func(stage, id, advisory string) {
+		t.Helper()
+		req := hooks.GateRequest{Stage: stage, Paths: []string{rel}, NotYours: hooks.NotYours(dir, id)}
+		gr, err := runHookGates(t.Context(), inst, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if advisory == "" {
+			if gr.Blocking != 1 || gr.Rules["secrets-changed/fixture"] != 1 || len(gr.NotYours) != 0 {
+				t.Fatalf("%s %s should block: %+v", stage, id, gr)
+			}
+		} else if gr.Blocking != 0 || len(gr.NotYours) != 1 || gr.NotYours[0].Session != advisory {
+			t.Fatalf("%s %s should advise: %+v", stage, id, gr)
+		}
+	}
+	testutil.WriteFile(t, dir, rel, "partial output")
+	claim("observer")
+	testutil.WriteFile(t, dir, rel, "PLANTED_MARKER")
+	check(lint.StageStop, "observer", "")
+	claim("writer")
+	check(lint.StageStop, "writer", "")
+	check(lint.StageStop, "observer", "writer")
+	check(lint.StageStop, "bystander", "writer")
+	check(lint.StageCommit, "observer", "")
+	claim("observer")
+	check(lint.StageStop, "observer", "")
+	check(lint.StageStop, "writer", "")
+	testutil.WriteFile(t, dir, rel, "PLANTED_MARKER changed outside hooks")
+	check(lint.StageStop, "bystander", "")
 }
