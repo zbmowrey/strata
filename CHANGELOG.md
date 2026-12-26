@@ -84,7 +84,8 @@ Claude Code plugin are versioned together.
 
 - **`strata mv` rewrites every list that names the renamed note.** It left the old id in `distinct_from`,
   `compatible_with` and `link_declined`, so a reviewed pair was forgotten and `strata lint` warned about an id that
-  does not resolve. `departs_from` is still not rewritten; `strata lint` reports it as an error that names the new id.
+  does not resolve. It also renames the entry in `departs_from`, which `strata lint` reported as an error; the order,
+  comments and values of that mapping stay as written.
 - **`strata doctor` wraps a long line instead of cutting it.** The end of a message, such as "a newer release is
   needed", and the fix after it were lost on a narrow terminal. The JSON output is unchanged.
 - **The garden plan, its manual and the spec now give one rule for re-checking a note.** The plan's text for
