@@ -179,7 +179,16 @@ func (p *Prober) glob(ctx context.Context, r Ref, relative bool, set *Set) ([]Re
 		return refs, nil
 	}
 	// Known deletions count even when the search on disk hit its limit.
-	if state == allDeleted || state == noneTracked && g.git && p.everRemoved(ctx, g) {
+	gone := state == allDeleted
+	if state == noneTracked && g.git {
+		gone, refs = p.everRemoved(ctx, g)
+	}
+	switch {
+	case len(refs) > MaxSetFiles:
+		return nil, ErrTooMany
+	case len(refs) > 0:
+		return refs, nil
+	case gone:
 		set.Gone = append(set.Gone, set.name(r, relative))
 		return nil, nil
 	}
@@ -271,11 +280,7 @@ func (p *Prober) mainDir(ctx context.Context, g fileGlob) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	prefix, err := p.git(ctx, g.dir, "rev-parse", "--show-prefix")
-	if err != nil {
-		return "", false
-	}
-	dir := filepath.Join(root, filepath.FromSlash(prefix))
+	dir := filepath.Join(root, filepath.FromSlash(p.place(ctx, g.dir).prefix))
 	return dir, exists(dir)
 }
 
@@ -386,20 +391,27 @@ type removedFile struct {
 // everRemoved reports whether git history had matches of g and none of them is
 // left. In the work tree a file can outlive its removal from git (untracked
 // and ignored since), here or in the main work tree. A copy that the main work
-// tree still tracks does not count: it has not seen the commit yet.
-func (p *Prober) everRemoved(ctx context.Context, g fileGlob) bool {
+// tree still tracks does not count: it has not seen the commit yet. back lists
+// the matches that the default branch has again (Locate).
+func (p *Prober) everRemoved(ctx context.Context, g fileGlob) (all bool, back []Ref) {
 	gone, err := p.removed(ctx, g, "")
 	if err != nil || len(gone) == 0 {
-		return false
+		return false, nil
 	}
 	if g.rev != "" {
-		return true
+		return true, nil
 	}
 	main, linked := p.mainDir(ctx, g)
-	return !slices.ContainsFunc(gone, func(f removedFile) bool {
-		return exists(f.ref.Path) ||
-			linked && exists(filepath.Join(main, filepath.FromSlash(f.name))) && p.Locate(ctx, f.ref) != f.ref
-	})
+	for _, f := range gone {
+		at := p.Locate(ctx, f.ref)
+		if exists(f.ref.Path) || linked && at.Rev == "" && at != f.ref && exists(filepath.Join(main, filepath.FromSlash(f.name))) {
+			return false, nil
+		}
+		if at.Rev != "" && !slices.Contains(back, f.ref) {
+			back = append(back, f.ref)
+		}
+	}
+	return len(back) == 0, back
 }
 
 // removed lists files matching g that commits after the since day deleted

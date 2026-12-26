@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/zbmowrey/strata/engine/internal/gitenv"
@@ -21,6 +20,8 @@ const (
 	ViaMtime   = "mtime"
 	ViaMissing = "missing"
 	ViaHash    = "hash"
+	// ViaDirectory: a directory now has the name of a file that was hashed.
+	ViaDirectory = "directory"
 
 	gitTimeout = 10 * time.Second
 )
@@ -49,18 +50,25 @@ func (c Content) Matches(recorded string) bool {
 	return recorded != "" && c.Hash != "" && (recorded == c.Hash || recorded == c.Full)
 }
 
-// Prober reads cited files, caching git lookups per directory and rev.
-// Safe for concurrent use.
+// Prober reads cited files, caching git lookups per directory, repository and
+// rev: it sees a repository as it was when first asked. Safe for concurrent use.
 type Prober struct {
-	tops map[string]string // dir → top level ("" = not in a git work tree)
-	revs map[string]bool   // repo+"\x00"+rev → resolves to a commit
-	mu   sync.Mutex
+	places   memo[place]
+	revs     memo[bool]    // repo+"\x00"+rev → resolves to a commit
+	mains    memo[string]  // top → main work tree ("" = top is not a linked one)
+	indexes  memo[pathSet] // top → what its index holds (nil = unreadable)
+	defaults memo[*ahead]  // top → its default branch against HEAD (nil = unreadable)
+	dropped  memo[pathSet] // top → what the default branch deleted since HEAD left it
+}
+
+// place is where a directory lies in its git work tree.
+type place struct {
+	top    string // "" = not in a work tree
+	prefix string // the directory below top, "" or ending in "/"
 }
 
 // NewProber returns an empty Prober.
-func NewProber() *Prober {
-	return &Prober{tops: map[string]string{}, revs: map[string]bool{}}
-}
+func NewProber() *Prober { return &Prober{} }
 
 func (p *Prober) gitRaw(ctx context.Context, dir string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
@@ -82,38 +90,26 @@ func (p *Prober) git(ctx context.Context, dir string, args ...string) (string, e
 	return strings.TrimSpace(string(out)), err
 }
 
-// top returns dir's git top level, or "" when dir is not in a work tree.
-func (p *Prober) top(ctx context.Context, dir string) string {
-	p.mu.Lock()
-	t, ok := p.tops[dir]
-	p.mu.Unlock()
-	if ok {
-		return t
-	}
-	t, err := p.git(ctx, dir, "rev-parse", "--show-toplevel")
-	if err != nil {
-		t = ""
-	}
-	p.mu.Lock()
-	p.tops[dir] = t
-	p.mu.Unlock()
-	return t
+// place asks git where dir lies.
+func (p *Prober) place(ctx context.Context, dir string) place {
+	return p.places.get(dir, func() place {
+		out, err := p.git(ctx, dir, "rev-parse", "--show-toplevel", "--show-prefix")
+		if err != nil {
+			return place{}
+		}
+		top, prefix, _ := strings.Cut(out, "\n")
+		return place{top: top, prefix: prefix}
+	})
 }
 
+// top returns dir's git top level, or "" when dir is not in a work tree.
+func (p *Prober) top(ctx context.Context, dir string) string { return p.place(ctx, dir).top }
+
 func (p *Prober) revOK(ctx context.Context, repo, rev string) bool {
-	k := repo + "\x00" + rev
-	p.mu.Lock()
-	ok, seen := p.revs[k]
-	p.mu.Unlock()
-	if seen {
-		return ok
-	}
-	_, err := p.git(ctx, repo, "rev-parse", "--verify", "--quiet", rev+"^{commit}")
-	ok = err == nil
-	p.mu.Lock()
-	p.revs[k] = ok
-	p.mu.Unlock()
-	return ok
+	return p.revs.get(repo+"\x00"+rev, func() bool {
+		_, err := p.git(ctx, repo, "rev-parse", "--verify", "--quiet", rev+"^{commit}")
+		return err == nil
+	})
 }
 
 // revTop returns the top level of ref.Repo when ref.Rev resolves there.

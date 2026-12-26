@@ -200,8 +200,8 @@ func TestSourceDriftByHash(t *testing.T) {
 	if s := driftSrc(t, got["hash-gone"]); s["via"] != viaMissing {
 		t.Errorf("a missing file drifts as before: %v", s)
 	}
-	if _, ok := got["hash-dir"]; ok {
-		t.Error("a directory has no hash: unresolved, never flagged")
+	if s := driftSrc(t, got["hash-dir"]); s["via"] != viaDir {
+		t.Errorf("a directory where a hashed file was: %v", s)
 	}
 
 	// The rev moves on: the blob differs, on the at date or not.
