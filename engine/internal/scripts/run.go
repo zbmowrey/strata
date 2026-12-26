@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,19 +28,39 @@ type RunOptions struct {
 	Stdout io.Writer
 	Stderr io.Writer // policy notices (hosts, pre-flight, warnings) and the script's stderr
 	Tel    *telemetry.Writer
-	Args   []string
-	Yes    bool // confirms a destructive script
+	// EditedBy names the other session that surely wrote path during the run
+	// ("" when none did); nil excuses nothing.
+	EditedBy func(path string) string
+	Args     []string
+	Yes      bool // confirms a destructive script
 }
 
 // RunResult is the outcome of a run.
 type RunResult struct {
 	Elapsed    time.Duration
-	Violations []string // writes-local: changed paths outside the declared writes globs
-	ExitCode   int
+	Others     map[string]string // writes-local: undeclared paths another session surely wrote, with its id
+	Violations []string          // writes-local: the other changed paths outside the declared writes globs
+	ExitCode   int               // the script's own
 }
 
 // ErrViolation marks a writes-local post-check failure.
-var ErrViolation = errors.New("script wrote outside its declared writes globs")
+var ErrViolation = errors.New("files changed outside its declared writes globs")
+
+// WriteError is a writes-local violation: files outside the declared globs
+// changed during the run, and nothing shows that the script did not write them.
+type WriteError struct {
+	Others     map[string]string // left out of the violation: path → the session that wrote it
+	ID         string
+	Paths      []string
+	ScriptExit int // the script's own exit code
+}
+
+func (e *WriteError) Error() string {
+	return fmt.Sprintf("%v: %s or another session wrote %s; the script's own exit code was %d", ErrViolation, e.ID, strings.Join(e.Paths, ", "), e.ScriptExit)
+}
+
+// Unwrap makes errors.Is(err, ErrViolation) hold.
+func (e *WriteError) Unwrap() error { return ErrViolation }
 
 // baseEnv names always passed through (docs/spec/11-security.md §4).
 var baseEnv = []string{"PATH", "HOME", "USER", "LANG", "LANGUAGE", "TERM", "TMPDIR", "TZ", "GOPATH", "GOCACHE", "GOMODCACHE", "GOROOT", "GOFLAGS", "GOTOOLCHAIN", "VIRTUAL_ENV", "PYTHONPATH", "CARGO_HOME", "RUSTUP_HOME", "SYSTEMROOT"}
@@ -98,7 +119,7 @@ func Run(ctx context.Context, inst *config.Instance, s *Script, opt RunOptions) 
 	res.Elapsed = time.Since(start)
 	res.ExitCode, err = exitCode(runCtx, s, runErr)
 	if tracked && err == nil {
-		res.Violations, err = checkWrites(ctx, inst.Root, s, before)
+		err = checkWrites(ctx, inst.Root, s, before, opt, &res)
 	}
 	emit(opt.Tel, s, res)
 	if err != nil {
@@ -241,29 +262,39 @@ func splitNUL(data []byte, atEOF bool) (int, []byte, error) {
 }
 
 // checkWrites fails when paths that changed during the run fall outside the
-// declared writes globs. Engine-owned state (.strata/) is ignored.
-func checkWrites(ctx context.Context, root string, s *Script, before map[string]bool) ([]string, error) {
+// declared writes globs. Engine-owned state (.strata/) is ignored. A path
+// another session surely wrote (opt.EditedBy) is a warning instead; any other
+// stays a violation, since the script may have written it.
+func checkWrites(ctx context.Context, root string, s *Script, before map[string]bool, opt RunOptions, res *RunResult) error {
 	after, err := gitStatus(ctx, root)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	var bad []string
-	for p := range after {
-		if before[p] || strings.HasPrefix(p, ".strata/") {
+	for _, p := range slices.Sorted(maps.Keys(after)) {
+		if before[p] || strings.HasPrefix(p, ".strata/") || matchesAny(s.Writes, p) {
 			continue
 		}
-		if !matchesAny(s.Writes, p) {
-			bad = append(bad, p)
+		by := ""
+		if opt.EditedBy != nil {
+			by = opt.EditedBy(p)
 		}
-	}
-	slices.Sort(bad)
-	if len(bad) > 0 {
-		return bad, &fail.Error{
-			Code: fail.Runtime, Hint: "declare the paths in writes: (a semantic change: new script or user approval) or fix the script",
-			Err: fmt.Errorf("%w: %s wrote %s", ErrViolation, s.ID, strings.Join(bad, ", ")),
+		if by == "" {
+			res.Violations = append(res.Violations, p)
+			continue
 		}
+		if res.Others == nil {
+			res.Others = map[string]string{}
+		}
+		res.Others[p] = by
+		_, _ = fmt.Fprintf(opt.Stderr, "strata: warning: %s changed during the run; not counted against %s: session %s edited it\n", p, s.ID, by)
 	}
-	return nil, nil
+	if len(res.Violations) == 0 {
+		return nil
+	}
+	return &fail.Error{
+		Code: fail.Runtime, Hint: "if the script wrote them, declare the paths in writes: (a semantic change: new script or user approval) or fix the script; if another session did, the script's own exit code stands",
+		Err: &WriteError{ID: s.ID, Paths: res.Violations, Others: res.Others, ScriptExit: res.ExitCode},
+	}
 }
 
 func matchesAny(globs []string, p string) bool {
@@ -282,6 +313,9 @@ func emit(w *telemetry.Writer, s *Script, res RunResult) {
 	fields := map[string]any{"id": s.ID, "exit": res.ExitCode, "ms": res.Elapsed.Milliseconds(), "side_effect": s.SideEffect}
 	if len(res.Violations) > 0 {
 		fields["violation"] = res.Violations
+	}
+	if len(res.Others) > 0 {
+		fields["other_sessions"] = res.Others
 	}
 	_ = w.Emit("script_run", fields)
 }

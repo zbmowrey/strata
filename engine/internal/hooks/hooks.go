@@ -16,7 +16,7 @@ import (
 )
 
 // Events are the supported hook events (`strata hook <event>`).
-var Events = []string{"session-start", preEdit, "post-edit", "pre-bash", "post-bash", stop, "pre-compact"}
+var Events = []string{sessionStart, preEdit, "post-edit", "pre-bash", "post-bash", stop, "pre-compact"}
 
 // GateResult is the outcome of running a gate stage.
 type GateResult struct {
@@ -149,7 +149,7 @@ type handler struct {
 
 func (h *handler) dispatch(event string) (outcome, error) {
 	switch event {
-	case "session-start":
+	case sessionStart:
 		return h.sessionStart()
 	case preEdit:
 		return h.preEdit()

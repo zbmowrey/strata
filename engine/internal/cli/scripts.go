@@ -9,6 +9,7 @@ import (
 
 	"github.com/zbmowrey/strata/engine/internal/config"
 	"github.com/zbmowrey/strata/engine/internal/fail"
+	"github.com/zbmowrey/strata/engine/internal/hooks"
 	"github.com/zbmowrey/strata/engine/internal/render"
 	"github.com/zbmowrey/strata/engine/internal/scripts"
 )
@@ -67,6 +68,7 @@ func newRunCmd(a *app) *cobra.Command {
 			}
 			_, err = scripts.Run(cmd.Context(), inst, s, scripts.RunOptions{
 				Args: args[1:], Yes: yes, Stdin: a.io.In, Stdout: a.io.Out, Stderr: a.io.Err, Tel: a.tel(inst),
+				EditedBy: hooks.EditsByOthers(inst, sessionID()),
 			})
 			return err
 		},

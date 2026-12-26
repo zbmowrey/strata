@@ -78,11 +78,24 @@ Validated by `strata lint` against the compiled schema. The manifest is the sing
 | Class | Meaning | Permission handling ([08](08-claude-integration.md) §7) | `strata run` behavior |
 |---|---|---|---|
 | `read-only` | Reads files/state; writes only to stdout/stderr | auto-allowed | runs |
-| `writes-local` | Writes files inside the repo (declared `writes` globs) | auto-allowed | runs; post-run check that only declared globs changed (git status diff) — violation = error + telemetry |
+| `writes-local` | Writes files inside the repo (declared `writes` globs) | auto-allowed | runs; post-run check that only declared globs changed (git status diff, §4.1) — violation = error + telemetry |
 | `network` | Contacts declared hosts; may write locally | prompt (not allowlisted) | runs; prints hosts first |
 | `destructive` | Deletes/overwrites data, mutates external systems, irreversible | never allowlisted | requires `--yes`; prints a summary of what will happen first |
 
 A `destructive` script that changes only remote data lists those hosts in `network:` and may leave `writes` empty; with neither, lint fails (`script/writes`). The post-run write check covers `writes-local` only, so a destructive script's `writes` are declarations, not verified.
+
+### 4.1 Whose write (D-047)
+
+Sessions share one working tree, so the check also sees what others saved during the run. It excuses a path only when another session **surely** wrote it; then the path is a warning that names the session, and the script's own exit code decides. All of these must hold:
+
+- that session claims the path through Edit/Write ([06](06-gates.md) §2.3) and the claim's fingerprint still fits the file;
+- the file was last written after the run began;
+- that session was there when the run began: it had hook state, and telemetry shows no `session-start` of it since (a session that starts or resumes during the run may be the script's own child, such as `claude -p --resume`). With telemetry off nothing is excused; a `session-start` hook that failed leaves no event and goes unnoticed;
+- the running session is known, has hook state, and never claimed the path itself.
+
+A claim from comparing files around a Bash command is not enough: it may have caught this script's write. Every other undeclared path stays a violation (exit 1). Its message says "<id> or another session wrote …" and gives the script's own exit code; with `--format json` the error object adds `undeclared`, `script_exit` and, when there are any, `other_sessions` (path → session).
+
+Limits: a claim shows who wrote a file **last**. If the script wrote a path and another session then edited the same path during the run, or the script wrote it between that edit and the claim its hook records (the edit-stage gates run first, so this can take seconds), the path is excused; the warning still names it. A fingerprint is size and mtime, so a `chmod` or `git rm --cached` by the script on a path the other session edited during the run is excused too. The check catches mistakes; it is no defence against a script that forges `.strata/session/` or file times.
 
 A script's class is the **maximum** effect of any code path. Changing a script's class is a semantic change (→ new script or explicit user approval).
 
@@ -156,7 +169,7 @@ Set `status: deprecated` and `replaced_by: <id>`. `strata run` on a deprecated s
 
 ## 11. Implementation notes (recorded during the build)
 
-- `strata run` exit codes: the script's own exit code is propagated; a refused destructive run (no `--yes`) exits 4 (usage); a missing `requires` tool, a timeout, an unknown runtime or side effect, or a writes-local violation exits 1 with a hint.
+- `strata run` exit codes: the script's own exit code is propagated; a refused destructive run (no `--yes`) exits 4 (usage); a missing `requires` tool, a timeout, an unknown runtime or side effect, or a writes-local violation exits 1 with a hint (the violation's message carries the script's own exit code, §4.1).
 - The writes-local post-check diffs `git status --porcelain --untracked-files=all` before and after the run. Paths already dirty before the run are not re-attributed, `.strata/` is ignored, and outside a git repository the check is skipped with a warning.
 - `strata new script` creates the scripts module file (`go.mod` / `pyproject.toml`) and the `lib` starters when missing (never overwriting), so a scaffold always compiles. The Go module path comes from an existing `scripts/go.mod`, else the `origin` remote (`github.com/<o>/<r>/scripts`), else `strata.local/<repo>/scripts`. Scaffolded manifests start as `status: draft` with TODO placeholders (lint rule `script/placeholder`), and the scaffolded test fails until written.
 - `strata scripts build` compiles only Go scripts; the cache stamp `.strata/bin/<id>.hash` is an xxh3-128 over the script directory, `scripts/lib/go`, `go.mod` and `go.sum`.

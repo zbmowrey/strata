@@ -4,6 +4,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/zbmowrey/strata/engine/internal/fail"
+	"github.com/zbmowrey/strata/engine/internal/scripts"
 )
 
 // Streams are the process's standard streams.
@@ -171,8 +173,14 @@ func (a *app) reportError(err error) {
 	}
 	_, _ = fmt.Fprintln(a.io.Err, line)
 	if a.g.format == fmtJSON {
-		payload := map[string]any{"v": 1, "error": map[string]any{"message": msg, "hint": hint, "code": fail.CodeOf(err)}}
-		_ = json.NewEncoder(a.io.Out).Encode(payload)
+		detail := map[string]any{"message": msg, "hint": hint, "code": fail.CodeOf(err)}
+		if we := (*scripts.WriteError)(nil); errors.As(err, &we) {
+			detail["undeclared"], detail["script_exit"] = we.Paths, we.ScriptExit
+			if len(we.Others) > 0 {
+				detail["other_sessions"] = we.Others
+			}
+		}
+		_ = json.NewEncoder(a.io.Out).Encode(map[string]any{"v": 1, "error": detail})
 	}
 }
 
