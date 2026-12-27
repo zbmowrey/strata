@@ -34,7 +34,7 @@ Binary: `strata`. All commands run from anywhere inside an instance (repo root d
 | Command | Synopsis |
 |---|---|
 | `search` | `strata search <query…> [--kind K]… [--type T] [--tag T]… [--limit N] [--also Q]… [--explain] [--private] [--archived] [--scope local\|all\|none\|<search scope>,…] [--module local\|all\|<module>,…]` |
-| `modules` | `strata modules sync [<name>…] [--update]` · `modules status` · `modules exports [--ref REF]` ([15](15-modules.md)) |
+| `modules` | `strata modules [list]` · `modules register <name> <path> [--description TEXT] [--include GLOB]…` · `modules sync [<name>…] [--update]` · `modules status` · `modules exports [--ref REF]` ([15](15-modules.md)) |
 | `show` | `strata show <id[#section]>… [--stdin] [--links 0-2] [--budget TOKENS] [--meta\|--body\|--brief]` |
 | `related` | `strata related <id> [--depth 1\|2] [--limit N]`; `strata related --suggest [--limit N]` (pairs that should probably be linked, [03](03-search.md) §6.3) |
 | `context` | `strata context <path>… [--limit N]` |
@@ -227,6 +227,7 @@ retention = "30d"             # raw events kept; older days stay as counts in te
 # Modules (15). None by default.
 # [[modules]]
 # name = "pool"
+# description = "Hockey pool rules and scoring"
 # path = "~/code/pool"
 # paths = []                  # keep only these exported files
 

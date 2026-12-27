@@ -6,7 +6,18 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-26
+
+**Migration.** Replace `strata search --scope fleet` with `strata search --module <name>`.
+Remove the old `[federation]` setting. Register each provider and sync its exported notes
+as described in the [module guide](docs/spec/15-modules.md). Ordinary searches stay local.
+
 ### Added
+
+- **Discover and register modules.** `strata modules list` (also `strata modules`) shows registered
+  names and descriptions, including providers that are offline or have never synced.
+  `strata modules register <name> <path> --description "…"` adds a local declaration.
+  Repeat `--include` to narrow the export. Run `strata modules sync <name>` separately to copy notes.
 
 - **`link_declined: [id]` keeps a turned-down pair out of `strata related --suggest`.** Put it on either of the two notes
   after reading both; the pair comes back when the key goes, and a renamed note is followed through its alias. It

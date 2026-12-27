@@ -24,7 +24,7 @@ var refused = map[string]string{
 	"garden": "", "garden abort": "", "garden dismiss": "T1 --reason why", "garden finish": "", "garden launch": "",
 	"garden resume": "", "garden start": "", "garden status": "", "garden supervise": "", "garden task": "done T1",
 	"gates baseline": "go-lint", "gates explain": "go-lint", "gates list": "", "gitignore sync": "", "hubs": "", "init": "",
-	"lint": "", "map": "", "modules exports": "", "modules status": "", "modules sync": "", "mv": "a b",
+	"lint": "", "map": "", "modules": "", "modules list": "", "modules register": "pool ../pool", "modules exports": "", "modules status": "", "modules sync": "", "mv": "a b",
 	"new playbook": "p", "new script": "infra/x", "new shard": "infra/x/y --title t --summary s --type fact",
 	"perms sync": "", "project activate": "p", "project close": "p", "project handoff": "p", "project list": "",
 	"project log": "p --note n", "project new": "p title", "project pause": "p", "project resume": "p", "project show": "p",
