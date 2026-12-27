@@ -22,17 +22,21 @@ func init() { register(newModulesCmd) }
 func newModulesCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "modules",
-		Short: "Read-only notes from other repositories, pinned to a commit",
+		Short: "List registered modules or manage pinned notes from other repositories",
+		Args:  cobra.NoArgs,
+		RunE:  a.listModules,
 		Long: `A module is another repository's exported notes, copied at a pinned commit.
 Declare it here ([[modules]] name and path in .strata/config.toml); the other repository
 must allow it ([export] paths in its own committed configuration). Then:
 
+  strata modules list                        list names and descriptions (also: strata modules)
+  strata modules register tube ../tube --description "Video archive troubleshooting"
   strata modules sync                        copy the pinned notes (pins a new module)
   strata search --module <name> '<terms>'    search that module only
   strata search --module local,<name> '…'    this repository and the module, listed apart
   strata show <name>:<id>                    read one of its notes`,
 	}
-	cmd.AddCommand(newModulesSyncCmd(a), newModulesStatusCmd(a), newModulesExportsCmd(a))
+	cmd.AddCommand(&cobra.Command{Use: "list", Short: "List registered modules and descriptions without contacting providers", Args: cobra.NoArgs, RunE: a.listModules}, newModulesRegisterCmd(a), newModulesSyncCmd(a), newModulesStatusCmd(a), newModulesExportsCmd(a))
 	return cmd
 }
 
@@ -341,4 +345,74 @@ func refuseModuleRun(inst *config.Instance, id string) error {
 		return nil
 	}
 	return fail.New(fail.Usage, "run it in its own repository: `strata --root "+m.Path+" run "+script+" -- …` (check its side effects first)", "modules do not run scripts")
+}
+
+type moduleEntry struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
+func (a *app) listModules(_ *cobra.Command, _ []string) error {
+	format, err := a.formatOr("line", "line", fmtJSON)
+	if err != nil {
+		return err
+	}
+	inst, err := a.instance()
+	if err != nil {
+		return err
+	}
+	entries := make([]moduleEntry, 0, len(inst.Config.Modules))
+	width := 0
+	for _, m := range inst.Config.Modules {
+		entries = append(entries, moduleEntry{m.Name, render.OneLine(m.Description)})
+		width = max(width, len(m.Name))
+	}
+	if format == fmtJSON {
+		return render.JSON(a.io.Out, map[string]any{"v": 1, "modules": entries})
+	}
+	if len(entries) == 0 {
+		return a.printf("No registered modules. Use strata modules register <name> <path>.\n")
+	}
+	for _, e := range entries {
+		line := e.Name
+		if e.Description != "" {
+			line = fmt.Sprintf("%-*s  %s", width, e.Name, e.Description)
+		}
+		if err := a.printf("%s\n", line); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func newModulesRegisterCmd(a *app) *cobra.Command {
+	var m config.Module
+	cmd := &cobra.Command{
+		Use:     "register <name> <path>",
+		Short:   "Declare a local provider without syncing its notes",
+		Example: `  strata modules register tube ../tube --description "Video archive troubleshooting" --include 'knowledge/app/tube/*.md'`,
+		Args:    cobra.ExactArgs(2),
+		RunE: func(_ *cobra.Command, args []string) error {
+			format, err := a.formatOr("line", "line", fmtJSON)
+			if err != nil {
+				return err
+			}
+			inst, err := a.instance()
+			if err != nil {
+				return err
+			}
+			m.Name, m.Path = args[0], args[1]
+			m.Description = render.OneLine(m.Description)
+			if err := modules.Register(inst, m); err != nil {
+				return fmt.Errorf("register: %w", err)
+			}
+			if format == fmtJSON {
+				return render.JSON(a.io.Out, map[string]any{"v": 1, "module": moduleEntry{m.Name, m.Description}})
+			}
+			return a.printf("Registered %s. Run strata modules sync %s to copy its notes.\n", m.Name, m.Name)
+		},
+	}
+	cmd.Flags().StringVar(&m.Description, "description", "", "short description for the module list")
+	cmd.Flags().StringArrayVar(&m.Paths, "include", nil, "keep exported files matching this glob (repeatable, default all)")
+	return cmd
 }

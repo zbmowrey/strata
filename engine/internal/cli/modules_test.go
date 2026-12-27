@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
 	"io/fs"
 	"os"
@@ -303,5 +304,48 @@ func TestRemovingTheLastModule(t *testing.T) {
 	}
 	if _, errOut, code := run(t, "--root", home, "modules", "sync"); code != fail.Usage || !strings.Contains(errOut, "declares no modules") {
 		t.Errorf("nothing to do: code=%d %s", code, errOut)
+	}
+}
+
+func TestModuleDirectory(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	const original = "# keep my settings\n[search]\ndefault_limit = 4"
+	testutil.WriteFile(t, home, ".strata/config.toml", original)
+	call := func(args ...string) string {
+		return mustRun(t, append([]string{"--root", home, "modules"}, args...)...)
+	}
+	if got := call(); !strings.Contains(got, "No registered modules") {
+		t.Fatal(got)
+	}
+	if got := call("list", "--format", "json"); !strings.Contains(got, `"modules":[]`) {
+		t.Fatal(got)
+	}
+	call("register", "tube", "../offline", "--description", "Video\n archive", "--include", "knowledge/app/*.md", "--include", "knowledge/docs/**")
+	call("register", "pool", "../missing")
+	if got := call("list"); got != "tube  Video archive\npool\n" || got != call() {
+		t.Fatal(got)
+	}
+	var result struct {
+		Modules []moduleEntry `json:"modules"`
+	}
+	if err := json.Unmarshal([]byte(call("--format", "json")), &result); err != nil || len(result.Modules) != 2 || result.Modules[0].Description != "Video archive" {
+		t.Fatal(err, result)
+	}
+	path := filepath.Join(home, ".strata", "config.toml")
+	raw, err := os.ReadFile(path)
+	if err != nil || !strings.HasPrefix(string(raw), original) || !strings.Contains(string(raw), "knowledge/docs/**") {
+		t.Fatal(err, string(raw))
+	}
+	if _, err := os.Stat(filepath.Join(home, ".strata", "modules.lock")); !os.IsNotExist(err) {
+		t.Fatal("unexpected pin", err)
+	}
+	for _, args := range [][]string{{"tube", "../other"}, {"local", "../other"}, {"bad", "../other", "--include", "["}, {"all", "../other"}} {
+		if _, _, code := run(t, append([]string{"--root", home, "modules", "register"}, args...)...); code != fail.Usage {
+			t.Fatalf("accepted %q: %d", args, code)
+		}
+	}
+	if after, err := os.ReadFile(path); err != nil || !bytes.Equal(after, raw) {
+		t.Fatal("failed registration edited config")
 	}
 }

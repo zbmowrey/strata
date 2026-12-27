@@ -284,3 +284,39 @@ func (p provider) withdrawn(ctx context.Context, tip string, mk marker) string {
 	}
 	return ""
 }
+
+// Register adds a declaration without reading the provider or changing pins.
+// Append only the new table so hand-written comments and unknown keys survive.
+func Register(inst *config.Instance, m config.Module) error {
+	lock, err := fsutil.TryLock(inst.Path(config.Dir, "knowledge.lock"))
+	if err != nil {
+		return fmt.Errorf("lock configuration: %w", err)
+	}
+	defer func() { _ = lock.Unlock() }()
+	file := inst.Path(config.Dir, config.File)
+	root, err := os.OpenRoot(inst.Path(config.Dir))
+	if err != nil {
+		return fmt.Errorf("open metadata directory: %w", err)
+	}
+	defer func() { _ = root.Close() }()
+	info, err := root.Lstat(config.File)
+	if err != nil {
+		return fmt.Errorf("inspect config: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return errors.New("expected a regular config file")
+	}
+	raw, err := root.ReadFile(config.File)
+	if err != nil {
+		return fmt.Errorf("read config: %w", err)
+	}
+	block, err := toml.Marshal(map[string][]config.Module{"modules": {m}})
+	if err != nil {
+		return fmt.Errorf("encode module: %w", err)
+	}
+	next := append(append(raw, '\n'), block...)
+	if _, _, err := config.Parse(next); err != nil {
+		return fail.New(fail.Usage, "check the module name, path and include globs", "%v", err)
+	}
+	return fsutil.WriteAtomic(file, next, info.Mode().Perm())
+}

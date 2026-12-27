@@ -340,8 +340,9 @@ type Telemetry struct {
 // Module declares another repository's notes as a read-only module of this
 // instance (docs/spec/15-modules.md). The pinned commit is in modules.lock.
 type Module struct {
-	Name string `toml:"name"`
-	Path string `toml:"path"` // the provider's checkout: absolute, ~/… or relative to this root
+	Description string `toml:"description,omitempty"`
+	Name        string `toml:"name"`
+	Path        string `toml:"path"` // the provider's checkout: absolute, ~/… or relative to this root
 	// Paths keeps only the exported files these globs match (empty = all).
 	Paths []string `toml:"paths"`
 }

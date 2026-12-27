@@ -9,12 +9,22 @@ cannot change them, run their scripts, or be changed by them.
 
 ## 1. Two declarations, both tracked by git
 
+`strata modules list` (also `strata modules`) prints registered names and optional descriptions
+in declaration order, including unsynced modules. It reads only the consumer configuration.
+Use `--format json` for a versioned list or `modules status` for pin and provider details.
+
+`strata modules register pool ../pool --description "Hockey pool rules and scoring"`
+appends a validated declaration to the consumer configuration. Repeat `--include` to narrow
+the export to specific globs. Duplicate names are refused. No provider access or sync occurs
+during registration. Review the declaration and run `strata modules sync pool` to pin the notes.
+
 The consumer names the module; the provider allows it. Either alone does nothing.
 
 ```toml
 # consumer: .strata/config.toml
 [[modules]]
 name = "pool"                    # [a-z0-9][a-z0-9_-]*, not local or all
+description = "Hockey pool rules and scoring"  # optional, local to this consumer
 path = "~/code/pool"             # a local git repository: absolute, ~/ or relative to this root
 paths = []                       # keep only exported files matching these globs (default: all)
 
