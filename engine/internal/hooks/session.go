@@ -92,6 +92,7 @@ func (h *handler) sessionStart() (outcome, error) {
 	head := fmt.Sprintf("strata ▸ %s · %s · %s · %s (%d ms)",
 		count(c.Shards, "shard"), count(c.Scripts, "script"), count(c.Playbooks, "playbook"), fresh, time.Since(start).Milliseconds())
 	lines = append([]string{head}, lines...)
+	lines = h.withModuleBanner(lines)
 	lines = append(lines, h.activeProjects()...)
 	tail := []string{fmt.Sprintf("Inbox %d", c.Inbox)}
 	if c.Questions > 0 {
@@ -112,6 +113,17 @@ func (h *handler) sessionStart() (outcome, error) {
 		lines = lines[:25]
 	}
 	return outcome{stdout: strings.Join(lines, "\n") + "\n", label: "ok"}, nil
+}
+
+func (h *handler) withModuleBanner(lines []string) []string {
+	if h.inst.Config.Search.ModuleLimit > 0 && len(h.inst.Config.Modules) > 0 {
+		names := make([]string, 0, len(h.inst.Config.Modules))
+		for _, m := range h.inst.Config.Modules {
+			names = append(names, m.Name)
+		}
+		lines = append(lines, "Search includes "+strings.Join(names, ", ")+". Read qualified hits with strata show <name>:<id>. Use strata modules list --format json for source paths.")
+	}
+	return lines
 }
 
 // startState creates the session's hook state, which makes it the

@@ -115,6 +115,7 @@ type Knowledge struct {
 
 // Search holds ranking configuration.
 type Search struct {
+	ModuleLimit  int                `toml:"module_limit"` // Extra lexical results per registered store. Zero keeps searches local.
 	Weights      map[string]float64 `toml:"weights"`
 	KindBoost    map[string]float64 `toml:"kind_boost"`
 	Synonyms     string             `toml:"synonyms"`
@@ -599,6 +600,9 @@ func (c *Config) Validate() error {
 		errs = append(errs, fmt.Errorf("hooks.stop_nudge must be once|off, got %q", c.Hooks.StopNudge))
 	}
 	errs = append(errs, c.Search.validateScopes()...)
+	if c.Search.ModuleLimit < 0 || c.Search.ModuleLimit > 200 {
+		errs = append(errs, errors.New("search.module_limit must be between 0 and 200"))
+	}
 	errs = append(errs, c.validateModules()...)
 	errs = append(errs, c.Garden.validate()...)
 	errs = append(errs, c.Dupes.validate()...)

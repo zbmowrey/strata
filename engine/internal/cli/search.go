@@ -45,6 +45,10 @@ Every wording gets the flag filters and the first query's inline filters; the ra
 interleave round-robin, the first query first, without duplicates, cut to --limit. Keep the
 question as written first and add rewrites in the words the notes probably use.
 
+If search.module_limit is positive, local results are followed by up to that many
+keyword hits per registered module, capped by --limit per store. --module local
+keeps only local hits. Explicit --module selections override this behavior.
+
 Search scopes ([[search.scopes]] in config): a hit that belongs to a scope ranks lower unless
 the scope is active. A scope's terms in the query, working inside one of its repos, a topic:
 or path: filter on it, or --scope <name> activate it; --scope all turns the demotion off.`,
@@ -247,6 +251,9 @@ func (a *app) execSearch(ctx context.Context, raw string, q search.Query, alsos 
 		limit = inst.Config.Search.DefaultLimit
 	}
 	res, err := runAll(run, reqs, limit)
+	if err == nil && inst.Config.Search.ModuleLimit > 0 {
+		a.appendModules(ctx, inst, reqs, res, min(limit, inst.Config.Search.ModuleLimit))
+	}
 	return res, inst, err
 }
 
