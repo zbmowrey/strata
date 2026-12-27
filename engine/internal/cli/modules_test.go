@@ -364,6 +364,9 @@ func TestAutomaticModules(t *testing.T) {
 	if code != 0 || !strings.Contains(warn, "skipping module missing") || !strings.Contains(out, "pool:") || !strings.Contains(out, "Home version") || strings.Count(out, "pool:") != 1 {
 		t.Fatal(out, warn, code)
 	}
+	if got := mustRun(t, "--root", home, "search", "zambonii"); strings.Contains(got, "pool:") {
+		t.Fatal(got)
+	}
 	if got := mustRun(t, "--root", home, "search", "where is the server version"); strings.Contains(got, "pool:") {
 		t.Fatal(got)
 	}

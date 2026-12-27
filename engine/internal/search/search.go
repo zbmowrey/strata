@@ -323,7 +323,7 @@ func (s *Searcher) collect(ctx context.Context, req Request, w *where) (map[int6
 	if err := s.exact(ctx, req.Query, w, cands); err != nil {
 		return nil, 0, err
 	}
-	if expr != "" && s.wantFuzzy(ctx, req, len(cands)) {
+	if !req.ModulePreview && expr != "" && s.wantFuzzy(ctx, req, len(cands)) {
 		if err := s.fuzzy(ctx, req.Query, w, cands); err != nil {
 			return nil, 0, err
 		}

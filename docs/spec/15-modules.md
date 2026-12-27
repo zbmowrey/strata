@@ -96,7 +96,8 @@ note, and whether its `main` still has the pin. One module that cannot be synced
   `[search]` to search every registered cache automatically. Keep the full local listing,
   then append up to that many lexical hits per module (at most the requested limit per
   module). A relaxed any-term match needs two substantive words in the ID, title
-  or summary (one if the query has just one). Strict matches can come from the body. Omit empty groups and warn on unreadable caches. Explicit `--module` always
+  or summary (one if the query has just one). Strict matches can come from the body.
+  Automatic listings skip typo expansion. Omit empty groups and warn on unreadable caches. Explicit `--module` always
   wins, including `--module local`. Searching never syncs or writes to providers.
   `strata modules list --format json` includes each declared path for local authoring.
   Session start names the registered modules only when automatic search is enabled and
