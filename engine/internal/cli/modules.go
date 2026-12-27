@@ -133,9 +133,12 @@ func newModulesStatusCmd(a *app) *cobra.Command {
 			}
 			for _, s := range states {
 				line := fmt.Sprintf("%s  %s  %s behind", s.Name, s.Path, render.Plural(s.Behind, "commit"))
-				if s.Live {
+				switch {
+				case s.Direct:
+					line = fmt.Sprintf("%s  %s  live (direct)", s.Name, s.Path)
+				case s.Live:
 					line = fmt.Sprintf("%s  %s  live", s.Name, s.Path)
-				} else if s.Pin.Commit != "" {
+				case s.Pin.Commit != "":
 					line += fmt.Sprintf(" · pinned %s (%s) · %s", modules.Short(s.Pin.Commit), s.Pin.Date, render.Plural(s.Files, "note"))
 				}
 				if s.Problem != "" {
@@ -273,7 +276,7 @@ func (a *app) searchStore(ctx context.Context, inst *config.Instance, name strin
 		return "", nil, fmt.Errorf("module %s: %w", name, err)
 	}
 	defer func() { _ = ix.Close() }()
-	if m.Live {
+	if m.Live && !m.Direct {
 		s := search.New(ix)
 		res, err = runAll(func(r search.Request) (*search.Result, error) { return s.Search(ctx, r) }, reqs, limit)
 		return m.Label(), res, err
@@ -393,6 +396,7 @@ func refuseModuleRun(inst *config.Instance, id string) error {
 }
 
 type moduleEntry struct {
+	Direct      bool   `json:"direct,omitempty"`
 	Live        bool   `json:"live,omitempty"`
 	Path        string `json:"path"`
 	Name        string `json:"name"`
@@ -411,7 +415,7 @@ func (a *app) listModules(_ *cobra.Command, _ []string) error {
 	entries := make([]moduleEntry, 0, len(inst.Config.Modules))
 	width := 0
 	for _, m := range inst.Config.Modules {
-		entries = append(entries, moduleEntry{m.Live, m.Path, m.Name, render.OneLine(m.Description)})
+		entries = append(entries, moduleEntry{m.Direct, m.Live, m.Path, m.Name, render.OneLine(m.Description)})
 		width = max(width, len(m.Name))
 	}
 	if format == fmtJSON {
@@ -425,7 +429,9 @@ func (a *app) listModules(_ *cobra.Command, _ []string) error {
 		if e.Description != "" {
 			line = fmt.Sprintf("%-*s  %s", width, e.Name, e.Description)
 		}
-		if e.Live {
+		if e.Direct {
+			line += " (live, direct)"
+		} else if e.Live {
 			line += " (live)"
 		}
 		if err := a.printf("%s\n", line); err != nil {
@@ -452,12 +458,13 @@ func newModulesRegisterCmd(a *app) *cobra.Command {
 				return err
 			}
 			m.Name, m.Path = args[0], args[1]
+			m.Live = m.Live || m.Direct
 			m.Description = render.OneLine(m.Description)
 			if err := modules.Register(inst, m); err != nil {
 				return fmt.Errorf("register: %w", err)
 			}
 			if format == fmtJSON {
-				return render.JSON(a.io.Out, map[string]any{"v": 1, "module": moduleEntry{m.Live, m.Path, m.Name, m.Description}})
+				return render.JSON(a.io.Out, map[string]any{"v": 1, "module": moduleEntry{m.Direct, m.Live, m.Path, m.Name, m.Description}})
 			}
 			if m.Live {
 				return a.printf("Registered %s (live).\n", m.Name)
@@ -465,6 +472,7 @@ func newModulesRegisterCmd(a *app) *cobra.Command {
 			return a.printf("Registered %s. Run strata modules sync %s to copy its notes.\n", m.Name, m.Name)
 		},
 	}
+	cmd.Flags().BoolVar(&m.Direct, "direct", false, "use a trusted checkout’s local index including unexported records (implies --live)")
 	cmd.Flags().BoolVar(&m.Live, "live", false, "search the current local exports without a commit or sync")
 	cmd.Flags().StringVar(&m.Description, "description", "", "short description for the module list")
 	cmd.Flags().StringArrayVar(&m.Paths, "include", nil, "keep exported files matching this glob (repeatable, default all)")

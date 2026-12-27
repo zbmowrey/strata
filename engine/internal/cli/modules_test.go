@@ -521,3 +521,38 @@ func TestLiveModule(t *testing.T) {
 		}
 	}
 }
+
+func TestDirectModule(t *testing.T) {
+	t.Parallel()
+	home, app := t.TempDir(), t.TempDir()
+	for _, dir := range []string{home, app} {
+		testutil.WriteFile(t, dir, ".strata/config.toml", "[search]\nmodule_limit=2\ndense='off'\n")
+	}
+	call := func(args ...string) string { return mustRun(t, append([]string{"--root", home}, args...)...) }
+	if _, _, code := run(t, "--root", home, "modules", "register", "pool", app, "--direct", "--include", "knowledge/ops/**"); code == 0 {
+		t.Fatal("silent widening of path filters")
+	}
+	call("modules", "register", "pool", app, "--direct")
+	if got := call("modules", "status"); !strings.Contains(got, "live (direct)") {
+		t.Fatal(got)
+	}
+	const p = "knowledge/ops/rink.md"
+	testutil.WriteFile(t, app, p, note("rink", "Zamboni schedule", ""))
+	testutil.WriteFile(t, app, "knowledge/_private/secret.md", note("secret", "Zamboni private", ""))
+	if got := call("search", "zamboni"); !strings.Contains(got, "pool:rink") || strings.Contains(got, "pool:secret") {
+		t.Fatal(got)
+	}
+	if _, err := os.Stat(filepath.Join(app, ".strata", "index.db")); err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteFile(t, app, p, note("rink", "Overtime changes", ""))
+	if got := call("show", "pool:rink"); !strings.Contains(got, "Overtime changes") {
+		t.Fatal(got)
+	}
+	if err := os.Remove(filepath.Join(app, p)); err != nil {
+		t.Fatal(err)
+	}
+	if got := call("search", "overtime", "--module", "pool"); strings.Contains(got, "pool:rink") {
+		t.Fatal(got)
+	}
+}

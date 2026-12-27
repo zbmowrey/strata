@@ -341,7 +341,8 @@ type Telemetry struct {
 // Module declares another repository's notes as a read-only module of this
 // instance (docs/spec/15-modules.md). The pinned commit is in modules.lock.
 type Module struct {
-	Live        bool   `toml:"live,omitempty"` // Search this trusted local store directly, without a snapshot.
+	Direct      bool   `toml:"direct,omitempty"` // Trusted local index, including unexported notes.
+	Live        bool   `toml:"live,omitempty"`   // Search this trusted local store directly, without a snapshot.
 	Description string `toml:"description,omitempty"`
 	Name        string `toml:"name"`
 	Path        string `toml:"path"` // the provider's checkout: absolute, ~/… or relative to this root
@@ -386,6 +387,9 @@ func (c *Config) validateModules() []error {
 		}
 	}
 	for i, m := range c.Modules {
+		if m.Direct && (!m.Live || len(m.Paths) != 0) {
+			errs = append(errs, fmt.Errorf("modules[%d]: direct access requires live = true and no include paths", i))
+		}
 		for _, g := range m.Paths {
 			if !doublestar.ValidatePattern(g) {
 				errs = append(errs, fmt.Errorf("modules[%d]: invalid glob %q", i, g))

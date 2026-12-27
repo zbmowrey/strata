@@ -12,12 +12,12 @@ import (
 	"github.com/zbmowrey/strata/engine/internal/index"
 )
 
-// OpenIndex keeps live queries isolated from both repositories' disk indexes.
+// OpenIndex uses the provider's own index only for explicitly trusted checkouts.
 func (m *Module) OpenIndex(ctx context.Context, opts index.Options) (*index.Index, error) {
-	if !m.Live {
+	if !m.Live || m.Direct {
 		ix, _, err := index.Open(ctx, m.Inst, opts)
 		if err != nil {
-			return nil, fmt.Errorf("open copy: %w", err)
+			return nil, fmt.Errorf("open module index: %w", err)
 		}
 		return ix, nil
 	}

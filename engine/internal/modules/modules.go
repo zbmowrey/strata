@@ -52,11 +52,12 @@ var commitRE = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 
 // Module is a synced module, ready to open.
 type Module struct {
-	only []string
-	Live bool
-	Inst *config.Instance // the copy
-	Name string
-	Pin  Pin
+	Direct bool
+	only   []string
+	Live   bool
+	Inst   *config.Instance // the copy
+	Name   string
+	Pin    Pin
 }
 
 // Label names the module and its pin: "pool @ 5bbb638 (2026-12-21)".
@@ -137,6 +138,9 @@ func Open(inst *config.Instance, name string) (*Module, error) {
 		src, err := config.Open(providerRoot(inst, decl.Path), "")
 		if err != nil {
 			return nil, fmt.Errorf("live module %s: %w", name, err)
+		}
+		if decl.Direct {
+			return &Module{Name: name, Inst: src, Live: true, Direct: true}, nil
 		}
 		return liveModule(src, decl), nil
 	}
@@ -238,6 +242,7 @@ func readMarker(inst *config.Instance, name string) (marker, bool) {
 
 // State is one module's status line.
 type State struct {
+	Direct  bool   `json:"direct,omitempty"`
 	Live    bool   `json:"live,omitempty"`
 	Name    string `json:"name"`
 	Path    string `json:"path"`
@@ -256,7 +261,7 @@ func Status(ctx context.Context, inst *config.Instance) ([]State, error) {
 	}
 	out := make([]State, 0, len(inst.Config.Modules))
 	for _, m := range inst.Config.Modules {
-		st := State{Name: m.Name, Path: m.Path, Live: m.Live}
+		st := State{Name: m.Name, Path: m.Path, Live: m.Live, Direct: m.Direct}
 		if m.Live {
 			if _, err := Open(inst, m.Name); err != nil {
 				st.Problem = err.Error()

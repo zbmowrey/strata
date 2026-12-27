@@ -3,7 +3,15 @@
 **Status: opt-in, off unless declared** (owner, 2026-12-25). The measurements and the designs
 compared are in the `know` repository, `projects/strata-cross-repo/modules/design.md` (ERG-2203).
 
-For a trusted checkout on the same machine, use `strata modules register pool ../pool --live`
+For local stores you own and trust, `strata modules register pool ../pool --direct`
+sets both `live = true` and `direct = true`. Search and qualified show use the app's
+own index and working tree, with the same level of access as local commands.
+This includes unexported records. Ordinary searches exclude private and archived
+notes by default. Explicit ID reads behave like local show. Direct access cannot
+be combined with include filters. Index refreshes happen in the app. Its own
+modules are never traversed. Only enable this in trusted consumer configurations.
+
+For live access limited to exported notes, use `strata modules register pool ../pool --live`
 or set `live = true` under its `[[modules]]` entry. Search and qualified show read the current
 working tree, including uncommitted edits on any branch. The provider's current
 export rules, consumer path filters and sensitive note exclusions all apply.
