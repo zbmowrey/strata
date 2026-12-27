@@ -115,6 +115,7 @@ type Knowledge struct {
 
 // Search holds ranking configuration.
 type Search struct {
+	ModuleLimit  int                `toml:"module_limit"` // Extra lexical results per registered store. Zero keeps searches local.
 	Weights      map[string]float64 `toml:"weights"`
 	KindBoost    map[string]float64 `toml:"kind_boost"`
 	Synonyms     string             `toml:"synonyms"`
@@ -545,12 +546,15 @@ func Parse(raw []byte) (Config, []string, error) {
 	return cfg, warnings, nil
 }
 
+// UnknownKey starts the warning for a key this release does not have.
+const UnknownKey = "unknown config key: "
+
 // unknownKeys words one warning per key the config does not have, and one for
 // the whole of a removed [federation].
 func unknownKeys(strict *toml.StrictMissingError) []string {
 	warnings := make([]string, 0, len(strict.Errors))
 	for _, e := range strict.Errors {
-		w := "unknown config key: " + strings.Join(e.Key(), ".")
+		w := UnknownKey + strings.Join(e.Key(), ".")
 		if e.Key()[0] == "federation" {
 			w = FederationRemoved
 		}
@@ -599,6 +603,9 @@ func (c *Config) Validate() error {
 		errs = append(errs, fmt.Errorf("hooks.stop_nudge must be once|off, got %q", c.Hooks.StopNudge))
 	}
 	errs = append(errs, c.Search.validateScopes()...)
+	if c.Search.ModuleLimit < 0 || c.Search.ModuleLimit > 200 {
+		errs = append(errs, errors.New("search.module_limit must be between 0 and 200"))
+	}
 	errs = append(errs, c.validateModules()...)
 	errs = append(errs, c.Garden.validate()...)
 	errs = append(errs, c.Dupes.validate()...)

@@ -573,3 +573,24 @@ func TestNestedWorktreesIgnored(t *testing.T) {
 		t.Fatalf("nested worktree gated: %d %q", r.code, r.err)
 	}
 }
+
+// Only a consumer that searches its modules on its own hears of them; the cli
+// package tests the line for a synced one.
+func TestSessionModuleDiscovery(t *testing.T) {
+	t.Parallel()
+	root := fixture(t)
+	for _, tc := range []struct {
+		config string
+		want   bool
+	}{
+		{"[search]\nmodule_limit=2\n", false},
+		{"[[modules]]\nname='pool'\npath='../pool'\n", false},
+		{"[search]\nmodule_limit=2\n[[modules]]\nname='pool'\npath='../pool'\n", true},
+	} {
+		testutil.WriteFile(t, root, ".strata/config.toml", tc.config)
+		r := run(t, "session-start", payload(t, "session-start", root), Env{})
+		if r.code != 0 || strings.Contains(r.out, "Not synced: pool") != tc.want || strings.Contains(r.out, "Search includes") {
+			t.Fatalf("unexpected banner: %s %s", r.out, r.err)
+		}
+	}
+}

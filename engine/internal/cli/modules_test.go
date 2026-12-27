@@ -349,3 +349,130 @@ func TestModuleDirectory(t *testing.T) {
 		t.Fatal("failed registration edited config")
 	}
 }
+
+func TestAutomaticModules(t *testing.T) {
+	t.Parallel()
+	home, provider := moduleFixture(t, exportOps)
+	mustRun(t, "--root", home, "modules", "sync")
+	args := []string{"--root", home, "search", "zamboni", "--limit", "1"}
+	local := mustRun(t, args...)
+	if strings.Contains(local, "pool:") {
+		t.Fatal(local)
+	}
+	testutil.WriteFile(t, home, ".strata/config.toml", "[search]\nmodule_limit=2\ndense='off'\n[[modules]]\nname='missing'\npath='../missing'\n[[modules]]\nname='pool'\npath='"+provider+"'\n")
+	out, warn, code := run(t, args...)
+	if code != 0 || !strings.Contains(warn, "skipping module missing") || !strings.Contains(out, "pool:") || !strings.Contains(out, "Home version") || strings.Count(out, "pool:") != 1 {
+		t.Fatal(out, warn, code)
+	}
+	if got := mustRun(t, "--root", home, "search", "zambonii"); strings.Contains(got, "pool:") {
+		t.Fatal(got)
+	}
+	if got := mustRun(t, "--root", home, "search", "where is the server version"); strings.Contains(got, "pool:") {
+		t.Fatal(got)
+	}
+	if got := mustRun(t, "--root", home, "search", "how do I restore the zamboni"); !strings.Contains(got, "pool:restore-zamboni") {
+		t.Fatal(got)
+	}
+	if got := mustRun(t, append(args, "--module", "local")...); strings.Contains(got, "pool:") {
+		t.Fatal(got)
+	}
+	if got := mustRun(t, append(args, "--module", "pool")...); strings.Contains(got, "Home version") {
+		t.Fatal(got)
+	}
+	if got := mustRun(t, append(args, "--kind", "script")...); strings.Contains(got, "pool:") {
+		t.Fatal(got)
+	}
+	if got := mustRun(t, "--root", home, "modules", "list", "--format", "json"); !strings.Contains(got, provider) {
+		t.Fatal(got)
+	}
+}
+
+// autoFixture is a consumer that searches its synced module "pool" and the
+// never synced module "away" with every plain search.
+func autoFixture(t *testing.T) string {
+	t.Helper()
+	home, provider := moduleFixture(t, exportOps)
+	mustRun(t, "--root", home, "modules", "sync")
+	testutil.WriteFile(t, home, ".strata/config.toml", "[search]\nmodule_limit = 1\ndense = \"off\"\n[[modules]]\nname = \"away\"\npath = \"../away\"\n[[modules]]\nname = \"pool\"\npath = \""+provider+"\"\n")
+	return home
+}
+
+// An automatic listing says what each store found: this instance without a
+// hit is a search of this instance all the same, and --limit is suggested only
+// for hits it can bring.
+func TestAutomaticModulesAccounting(t *testing.T) {
+	t.Parallel()
+	home := autoFixture(t)
+	type listing struct {
+		Total  int
+		Groups []struct {
+			Name        string
+			Hits, Total int
+		}
+	}
+	for name, tc := range map[string]struct {
+		query, head string
+		total       int
+		local       int
+	}{
+		"both stores":  {query: "zamboni", head: "── this repository · 1 of 1\n", total: 2, local: 1},
+		"module alone": {query: "restore ledger", head: "── this repository · 0 of 0\n", total: 1},
+	} {
+		if out := mustRun(t, "--root", home, "search", tc.query); !strings.Contains(out, tc.head) || !strings.Contains(out, "pool:") || strings.Contains(out, "use --limit") {
+			t.Errorf("%s: %s", name, out)
+		}
+		var got listing
+		if err := json.Unmarshal([]byte(mustRun(t, "--root", home, "search", tc.query, "--format", "json")), &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.Total != tc.total || len(got.Groups) != 2 || got.Groups[0].Name != "local" || got.Groups[0].Hits != tc.local || got.Groups[1].Name != "pool" {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+	var events strings.Builder
+	for p, body := range tree(t, filepath.Join(home, ".strata", "telemetry")) {
+		if strings.HasSuffix(p, ".jsonl") {
+			events.WriteString(body)
+		}
+	}
+	if n := strings.Count(events.String(), `"modules":["local","pool"]`); n != 4 {
+		t.Errorf("%d of 4 searches recorded as searches of this instance too:\n%s", n, events.String())
+	}
+}
+
+// A module without a copy costs its own hits only, and both the search and the
+// session banner say how to get it.
+func TestAutomaticModulesNotSynced(t *testing.T) {
+	t.Parallel()
+	home := autoFixture(t)
+	const remedy = "strata modules sync away"
+	if out, warn, code := run(t, "--root", home, "search", "zamboni"); code != 0 || !strings.Contains(out, "pool:") || !strings.Contains(warn, remedy) {
+		t.Errorf("search: code=%d %s\n%s", code, warn, out)
+	}
+	var out, errb bytes.Buffer
+	in := strings.NewReader(`{"session_id":"s1","cwd":"` + home + `"}`)
+	if code := Main([]string{"--root", home, "hook", "session-start"}, Streams{In: in, Out: &out, Err: &errb}); code != 0 {
+		t.Fatalf("session-start: %d %s", code, errb.String())
+	}
+	if banner := out.String(); !strings.Contains(banner, "Search includes pool.") || !strings.Contains(banner, "Not synced: away") {
+		t.Error(banner)
+	}
+}
+
+// A build that lacks a [search] setting says so on a search: the listing is
+// not the one the config asks for.
+func TestSearchNamesUnknownSetting(t *testing.T) {
+	t.Parallel()
+	home, _ := moduleFixture(t, exportOps)
+	testutil.WriteFile(t, home, ".strata/config.toml", "[search]\ndense = \"off\"\nfuture_limit = 2\n[garden]\nfuture = 1\n")
+	out, warn, code := run(t, "--root", home, "search", "zamboni", "--format", "json")
+	if code != 0 || !json.Valid([]byte(out)) || strings.Count(warn, "search.future_limit") != 1 || strings.Contains(warn, "garden.future") {
+		t.Errorf("code=%d %s\n%s", code, warn, out)
+	}
+	if _, warn, _ := run(t, "--root", home, "--verbose", "search", "zamboni"); strings.Contains(warn, "this build ignores") {
+		t.Errorf("said twice with --verbose: %s", warn)
+	}
+	if _, warn, _ := run(t, "--root", home, "show", "shared-id"); strings.Contains(warn, "future") {
+		t.Errorf("show: %s", warn)
+	}
+}

@@ -128,6 +128,7 @@ cold_after = "180d"
 
 [search]
 default_limit = 10
+module_limit = 0 # extra keyword hits per declared module (0..200), zero keeps searches local
 weights = { title = 10, aliases = 8, summary = 5, tags = 4, headings = 3, body = 1 }
 kind_boost = { shard = 1.0, playbook = 1.0, script = 1.0, hub = 0.6, project = 0.9, inbox = 0.8, question = 0.7 }
 synonyms = ".strata/synonyms.txt"

@@ -45,6 +45,10 @@ Every wording gets the flag filters and the first query's inline filters; the ra
 interleave round-robin, the first query first, without duplicates, cut to --limit. Keep the
 question as written first and add rewrites in the words the notes probably use.
 
+If search.module_limit is positive, local results are followed by up to that many
+keyword hits per registered module, capped by --limit per store. --module local
+keeps only local hits. Explicit --module selections override this behavior.
+
 Search scopes ([[search.scopes]] in config): a hit that belongs to a scope ranks lower unless
 the scope is active. A scope's terms in the query, working inside one of its repos, a topic:
 or path: filter on it, or --scope <name> activate it; --scope all turns the demotion off.`,
@@ -214,6 +218,7 @@ func (a *app) execSearch(ctx context.Context, raw string, q search.Query, alsos 
 	if err := checkScopeNames(f.scopeNames, inst.Config.Search); err != nil {
 		return nil, nil, err
 	}
+	a.warnIgnored(inst)
 	// The process's working directory is the caller's: a search run from
 	// inside a scope's repo (with --root) activates the scope. A scope term
 	// in any wording activates the scope for all of them.
@@ -247,7 +252,20 @@ func (a *app) execSearch(ctx context.Context, raw string, q search.Query, alsos 
 		limit = inst.Config.Search.DefaultLimit
 	}
 	res, err := runAll(run, reqs, limit)
+	if err == nil && inst.Config.Search.ModuleLimit > 0 {
+		a.appendModules(ctx, inst, reqs, res, min(limit, inst.Config.Search.ModuleLimit))
+	}
 	return res, inst, err
+}
+
+// warnIgnored names each [search] setting this build does not have: without it
+// the listing is not the one the config asks for. --verbose has said it already.
+func (a *app) warnIgnored(inst *config.Instance) {
+	for _, w := range inst.Warnings {
+		if !a.g.verbose && strings.HasPrefix(w, config.UnknownKey+"search.") {
+			a.warnf("%s; this build ignores it", w)
+		}
+	}
 }
 
 // runAll runs every wording and interleaves their rankings (one wording: its
@@ -491,7 +509,7 @@ func (a *app) searchLines(res *search.Result, table, explain bool) error {
 }
 
 // groupHeads maps the index of each store's first hit to its header line
-// (--module listings; empty otherwise). A store without hits shares the index
+// (listings of several stores; empty otherwise). A store without hits shares the index
 // of the next store's first hit, or of the end of the listing.
 func groupHeads(res *search.Result) map[int]string {
 	heads := map[int]string{}

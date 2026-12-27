@@ -6,6 +6,16 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+### Added
+
+- **A plain search can list module notes too.** With `module_limit = 2` under `[search]`, `strata search` keeps the
+  whole local listing and adds up to two keyword hits from each registered module, each group under its own header. The
+  default, 0, keeps searches local, and so does `--module local`. A module that is not synced is left out with a warning.
+  Session start names the modules a search includes. `strata modules list --format json` has each module's path
+  ([15-modules](docs/spec/15-modules.md) §4, ERG-2952).
+- **A search names the `[search]` settings its build does not have.** They were ignored without a word unless
+  `--verbose` was given, so an older build could drop results unnoticed (ERG-2952).
+
 ### Changed
 
 - **An everyday search shows the script that fits.** `strata search` lists the best-matching script within the first

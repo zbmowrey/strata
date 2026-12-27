@@ -32,10 +32,11 @@ const (
 
 // Request is a search request.
 type Request struct {
-	Scope    Scope
-	Synonyms Synonyms
-	Query    Query
-	Raw      string
+	ModulePreview bool // Limit loose fallback matches in automatic cross-store listings.
+	Scope         Scope
+	Synonyms      Synonyms
+	Query         Query
+	Raw           string
 	// Activate is what, besides the query's own words, activates search
 	// scopes (the zero value: the query words and filters only).
 	Activate Activate
@@ -131,11 +132,12 @@ type Result struct {
 	// are inactive scopes that lost a top-3 place and have no hit listed.
 	ActiveScopes  []string       `json:"active_scopes,omitempty"`
 	DemotedScopes []DemotedScope `json:"demoted_scopes,omitempty"`
-	// Groups are the stores a --module search listed, in the order of Hits.
+	// Groups are the stores of a --module or automatic (search.module_limit)
+	// listing, in the order of Hits.
 	Groups []StoreGroup `json:"groups,omitempty"`
 }
 
-// StoreGroup is one store's part of a --module listing.
+// StoreGroup is one store's part of such a listing.
 type StoreGroup struct {
 	Name  string `json:"name"`
 	Label string `json:"label"` // a module's name, pinned commit and date
@@ -261,11 +263,38 @@ func (s *Searcher) ranked(ctx context.Context, req Request, w *where) ([]Hit, in
 		return nil, 0, nil, err
 	}
 	hits, err := s.hydrate(ctx, cands, w, req)
+	if req.ModulePreview {
+		tokens := queryTokens(req.Query)
+		hits = slices.DeleteFunc(hits, func(h Hit) bool { return h.relaxed && !h.Exact && !previewMatch(h, tokens) })
+	}
 	if err != nil || text == "" {
 		return hits, total, nil, err
 	}
 	hits, dense, err := s.fuse(ctx, req, w, text, hits)
 	return hits, total, dense, err
+}
+
+// previewMatch keeps an any-term fallback only when the listing itself
+// explains the match. Body-only matches still qualify for full AND queries.
+func previewMatch(h Hit, tokens []string) bool {
+	title := scopeTokens(h.ID + " " + h.Title)
+	summary := scopeTokens(h.Summary)
+	seen := map[string]bool{}
+	matches := 0
+	for _, word := range tokens {
+		if len(word) < 4 || seen[word] {
+			continue
+		}
+		switch word {
+		case "what", "where", "when", "which", "that", "this", "there", "from", "with", "have", "should", "would", "could", "about", "after", "before", "does", "your", "into", "them", "their", "will", "some", "then", "only", "other", "these", "they":
+			continue
+		}
+		seen[word] = true
+		if slices.Contains(title, word) || slices.Contains(summary, word) {
+			matches++
+		}
+	}
+	return matches >= 2 || matches == 1 && len(seen) == 1
 }
 
 // candidate is a document with its raw signals.
@@ -299,7 +328,7 @@ func (s *Searcher) collect(ctx context.Context, req Request, w *where) (map[int6
 	if err := s.exact(ctx, req.Query, w, cands); err != nil {
 		return nil, 0, err
 	}
-	if expr != "" && s.wantFuzzy(ctx, req, len(cands)) {
+	if !req.ModulePreview && expr != "" && s.wantFuzzy(ctx, req, len(cands)) {
 		if err := s.fuzzy(ctx, req.Query, w, cands); err != nil {
 			return nil, 0, err
 		}
