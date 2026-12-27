@@ -251,6 +251,7 @@ func (a *app) searchStore(ctx context.Context, inst *config.Instance, name strin
 		m.Inst.Config.Search.Dense = config.DenseOff
 	}
 	for i := range reqs {
+		reqs[i].ModulePreview = lexical
 		reqs[i].Scope.Private = false
 		reqs[i].Activate = search.Activate{} // search scopes are this instance's
 	}
