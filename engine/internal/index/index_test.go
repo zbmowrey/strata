@@ -385,3 +385,33 @@ func TestExtractDefaults(t *testing.T) {
 		t.Fatal("slug")
 	}
 }
+
+func TestLiveIndexIsolation(t *testing.T) {
+	t.Parallel()
+	inst := &config.Instance{Root: t.TempDir(), Config: config.Default()}
+	const rel = "knowledge/ops/rink.md"
+	notes := map[string][]byte{rel: []byte("Ice temperature\n")}
+	ix, err := OpenLive(t.Context(), inst, notes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ix.Close() }()
+	var id string
+	if err := ix.DB().QueryRowContext(t.Context(), "SELECT id FROM docs WHERE src = ?", rel).Scan(&id); err != nil || id != "rink" {
+		t.Fatal(id, err)
+	}
+	if string(ix.LiveNotes()[rel]) != "Ice temperature\n" {
+		t.Fatal("show lost its input")
+	}
+	if _, err := ix.Rebuild(t.Context()); err == nil {
+		t.Fatal("live view allowed disk rebuild")
+	}
+	if _, err := os.Stat(inst.Path(config.Dir)); !os.IsNotExist(err) {
+		t.Fatal("created provider metadata", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := OpenLive(ctx, inst, notes); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+}
