@@ -132,11 +132,12 @@ type Result struct {
 	// are inactive scopes that lost a top-3 place and have no hit listed.
 	ActiveScopes  []string       `json:"active_scopes,omitempty"`
 	DemotedScopes []DemotedScope `json:"demoted_scopes,omitempty"`
-	// Groups are the stores a --module search listed, in the order of Hits.
+	// Groups are the stores of a --module or automatic (search.module_limit)
+	// listing, in the order of Hits.
 	Groups []StoreGroup `json:"groups,omitempty"`
 }
 
-// StoreGroup is one store's part of a --module listing.
+// StoreGroup is one store's part of such a listing.
 type StoreGroup struct {
 	Name  string `json:"name"`
 	Label string `json:"label"` // a module's name, pinned commit and date

@@ -191,29 +191,38 @@ func (a *app) searchModules(ctx context.Context, inst *config.Instance, reqs []s
 			return nil, err
 		}
 		appendStore(out, res, name, label)
+		out.Total += res.Total
 	}
 	return out, nil
 }
 
 // appendModules preserves the complete local ranking. An offline or unsynced
-// provider must never make the local knowledge base unavailable.
+// provider must never make the local knowledge base unavailable. This instance
+// is listed first even without a hit, so the search counts as one of its own
+// notes too. The total takes only the module hits listed: --limit brings no more.
 func (a *app) appendModules(ctx context.Context, inst *config.Instance, reqs []search.Request, out *search.Result, limit int) {
 	for _, decl := range inst.Config.Modules {
 		label, res, err := a.searchStore(ctx, inst, decl.Name, reqs, limit, true)
 		if err != nil {
-			a.warnf("skipping module %s: %v", decl.Name, err)
+			remedy := ""
+			if hint := fail.HintOf(err); hint != "" {
+				remedy = " (" + hint + ")"
+			}
+			a.warnf("skipping module %s: %v%s", decl.Name, err, remedy)
 			continue
 		}
 		if len(res.Hits) == 0 {
 			continue
 		}
-		if len(out.Groups) == 0 && len(out.Hits) > 0 {
+		if len(out.Groups) == 0 {
 			out.Groups = append(out.Groups, search.StoreGroup{Name: modules.Local, Label: "this repository", Hits: len(out.Hits), Total: out.Total})
 		}
 		appendStore(out, res, decl.Name, label)
+		out.Total += len(res.Hits)
 	}
 }
 
+// appendStore lists res under its own header; the caller counts its total.
 func appendStore(out, res *search.Result, name, label string) {
 	for j := range res.Hits {
 		if name != modules.Local {
@@ -223,7 +232,6 @@ func appendStore(out, res *search.Result, name, label string) {
 	}
 	out.Groups = append(out.Groups, search.StoreGroup{Name: name, Label: label, Hits: len(res.Hits), Total: res.Total})
 	out.Hits = append(out.Hits, res.Hits...)
-	out.Total += res.Total
 	out.Stale += res.Stale
 	out.MS += res.MS
 }

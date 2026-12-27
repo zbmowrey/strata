@@ -97,11 +97,15 @@ note, and whether its `main` still has the pin. One module that cannot be synced
   then append up to that many lexical hits per module (at most the requested limit per
   module). A relaxed any-term match needs two substantive words in the ID, title
   or summary (one if the query has just one). Strict matches can come from the body.
-  Automatic listings skip typo expansion. Omit empty groups and warn on unreadable caches. Explicit `--module` always
+  Automatic listings skip typo expansion. Omit modules without a hit. Explicit `--module` always
   wins, including `--module local`. Searching never syncs or writes to providers.
+  When a module has a hit, this repository heads the listing even with none, and telemetry records the search as one of
+  its own notes. Each header gives its store's full count; `total` counts every local match but only the module hits
+  listed, because `--limit` brings no more of them (`--module <name>` does).
+  A module without a readable copy is left out with a warning that names the sync command.
   `strata modules list --format json` includes each declared path for local authoring.
-  Session start names the registered modules only when automatic search is enabled and
-  there is at least one registration. A standalone instance has no extra messaging.
+  Session start names the modules only when automatic search is enabled: those a search includes, and
+  apart from them those without a readable copy. A standalone instance has no extra messaging.
 - `--module pool` searches that module only, with its own index and the full pipeline (03 §4).
 - `--module local,pool` lists this repository's hits, then the module's, each under a header line.
   `--limit` is split between the stores, with at least one hit each. Scores of two stores are not comparable, so they are never

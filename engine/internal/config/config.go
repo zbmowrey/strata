@@ -546,12 +546,15 @@ func Parse(raw []byte) (Config, []string, error) {
 	return cfg, warnings, nil
 }
 
+// UnknownKey starts the warning for a key this release does not have.
+const UnknownKey = "unknown config key: "
+
 // unknownKeys words one warning per key the config does not have, and one for
 // the whole of a removed [federation].
 func unknownKeys(strict *toml.StrictMissingError) []string {
 	warnings := make([]string, 0, len(strict.Errors))
 	for _, e := range strict.Errors {
-		w := "unknown config key: " + strings.Join(e.Key(), ".")
+		w := UnknownKey + strings.Join(e.Key(), ".")
 		if e.Key()[0] == "federation" {
 			w = FederationRemoved
 		}

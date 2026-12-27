@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/zbmowrey/strata/engine/internal/index"
+	"github.com/zbmowrey/strata/engine/internal/modules"
 	"github.com/zbmowrey/strata/engine/internal/projects"
 	"github.com/zbmowrey/strata/engine/internal/render"
 	"github.com/zbmowrey/strata/engine/internal/search"
@@ -115,13 +116,25 @@ func (h *handler) sessionStart() (outcome, error) {
 	return outcome{stdout: strings.Join(lines, "\n") + "\n", label: "ok"}, nil
 }
 
+// withModuleBanner names the modules a plain search lists, and those it would
+// list if they had a readable copy.
 func (h *handler) withModuleBanner(lines []string) []string {
-	if h.inst.Config.Search.ModuleLimit > 0 && len(h.inst.Config.Modules) > 0 {
-		names := make([]string, 0, len(h.inst.Config.Modules))
-		for _, m := range h.inst.Config.Modules {
+	if h.inst.Config.Search.ModuleLimit <= 0 {
+		return lines
+	}
+	var names, missing []string
+	for _, m := range h.inst.Config.Modules {
+		if _, err := modules.Open(h.inst, m.Name); err != nil {
+			missing = append(missing, m.Name)
+		} else {
 			names = append(names, m.Name)
 		}
+	}
+	if len(names) > 0 {
 		lines = append(lines, "Search includes "+strings.Join(names, ", ")+". Read qualified hits with strata show <name>:<id>. Use strata modules list --format json for source paths.")
+	}
+	if len(missing) > 0 {
+		lines = append(lines, "Not synced: "+strings.Join(missing, ", ")+" (strata modules sync). Search leaves them out.")
 	}
 	return lines
 }
