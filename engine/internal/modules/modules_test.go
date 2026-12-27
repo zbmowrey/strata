@@ -14,6 +14,7 @@ import (
 	"github.com/zbmowrey/strata/engine/internal/config"
 	"github.com/zbmowrey/strata/engine/internal/fail"
 	"github.com/zbmowrey/strata/engine/internal/gitenv"
+	"github.com/zbmowrey/strata/engine/internal/index"
 	"github.com/zbmowrey/strata/engine/internal/testutil"
 )
 
@@ -825,5 +826,76 @@ func TestSensitive(t *testing.T) {
 		if got := sensitive(blob{path: "knowledge/a.md", body: []byte(text)}); got != want {
 			t.Errorf("sensitive(%q) = %v", text, got)
 		}
+	}
+}
+
+func TestLiveRegistrationAndScope(t *testing.T) {
+	t.Parallel()
+	inst, src := pair(t, opsExport)
+	decl := config.Module{Name: "current", Live: true, Path: src, Paths: []string{"knowledge/ops/a*.md"}}
+	if err := Register(inst, decl); err != nil {
+		t.Fatal(err)
+	}
+	if err := Register(inst, decl); err == nil {
+		t.Fatal("accepted duplicate")
+	}
+	inst, err := config.Open(inst.Root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteFile(t, src, "knowledge/ops/also.md", "---\nsensitive: true\n---\nprivate\n")
+	testutil.WriteFile(t, src, "knowledge/ops/a.md", "uncommitted\n")
+	testutil.WriteFile(t, src, "knowledge/_private/a.md", "private\n")
+	testutil.WriteFile(t, src, "knowledge/other/a.md", "not exported\n")
+	m, err := Open(inst, decl.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Label() != "current (live)" {
+		t.Fatal(m.Label())
+	}
+	ix, err := m.OpenIndex(t.Context(), index.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ix.Close() }()
+	notes := ix.LiveNotes()
+	if len(notes) != 1 || string(notes["knowledge/ops/a.md"]) != "uncommitted\n" {
+		t.Fatal(notes)
+	}
+	if _, err := Sync(t.Context(), inst, decl, true); err == nil {
+		t.Fatal("live module accepted sync")
+	}
+	testutil.WriteFile(t, src, ".strata/config.toml", "")
+	reopened, err := Open(inst, decl.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := reopened.liveNotes(); err != nil || len(got) != 0 {
+		t.Fatal("withdrawn exports", got, err)
+	}
+}
+
+func TestDirectIndexAndOfflineStatus(t *testing.T) {
+	t.Parallel()
+	inst, src := pair(t, "")
+	decl := &inst.Config.Modules[0]
+	decl.Live, decl.Direct = true, true
+	m, err := Open(inst, decl.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ix, err := m.OpenIndex(t.Context(), index.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ix.Close() }()
+	if ix.Instance().Root != src || ix.LiveNotes() != nil {
+		t.Fatal("expected provider index")
+	}
+	decl.Path = filepath.Join(src, "missing")
+	states, err := Status(t.Context(), inst)
+	if err != nil || len(states) != 1 || !states[0].Direct || states[0].Problem == "" {
+		t.Fatal(states, err)
 	}
 }

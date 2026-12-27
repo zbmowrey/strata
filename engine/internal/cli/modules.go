@@ -22,7 +22,7 @@ func init() { register(newModulesCmd) }
 func newModulesCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "modules",
-		Short: "List registered modules or manage pinned notes from other repositories",
+		Short: "List registered modules or manage live and pinned notes from other repositories",
 		Args:  cobra.NoArgs,
 		RunE:  a.listModules,
 		Long: `A module is another repository's exported notes, copied at a pinned commit.
@@ -96,6 +96,9 @@ func (a *app) syncModule(ctx context.Context, inst *config.Instance, name string
 	if !ok {
 		return fail.New(fail.Usage, "name a declared module", "%q is not a module", name)
 	}
+	if m.Live {
+		return a.printf("%s is live. No sync needed.\n", name)
+	}
 	res, err := modules.Sync(ctx, inst, m, update)
 	if err != nil {
 		return err
@@ -110,7 +113,7 @@ func (a *app) syncModule(ctx context.Context, inst *config.Instance, name string
 func newModulesStatusCmd(a *app) *cobra.Command {
 	return &cobra.Command{
 		Use:   cmdStatus,
-		Short: "Each module's pin, how far it is behind, and what is wrong",
+		Short: "Show live providers, snapshot pins and availability",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			format, err := a.formatOr("line", "line", fmtJSON)
@@ -130,7 +133,12 @@ func newModulesStatusCmd(a *app) *cobra.Command {
 			}
 			for _, s := range states {
 				line := fmt.Sprintf("%s  %s  %s behind", s.Name, s.Path, render.Plural(s.Behind, "commit"))
-				if s.Pin.Commit != "" {
+				switch {
+				case s.Direct:
+					line = fmt.Sprintf("%s  %s  live (direct)", s.Name, s.Path)
+				case s.Live:
+					line = fmt.Sprintf("%s  %s  live", s.Name, s.Path)
+				case s.Pin.Commit != "":
 					line += fmt.Sprintf(" · pinned %s (%s) · %s", modules.Short(s.Pin.Commit), s.Pin.Date, render.Plural(s.Files, "note"))
 				}
 				if s.Problem != "" {
@@ -263,11 +271,16 @@ func (a *app) searchStore(ctx context.Context, inst *config.Instance, name strin
 		reqs[i].Scope.Private = false
 		reqs[i].Activate = search.Activate{} // search scopes are this instance's
 	}
-	ix, _, err := index.Open(ctx, m.Inst, index.Options{NoRefresh: a.g.noRefresh, StrictFresh: a.g.strictFresh})
+	ix, err := m.OpenIndex(ctx, index.Options{NoRefresh: a.g.noRefresh, StrictFresh: a.g.strictFresh})
 	if err != nil {
 		return "", nil, fmt.Errorf("module %s: %w", name, err)
 	}
 	defer func() { _ = ix.Close() }()
+	if m.Live && !m.Direct {
+		s := search.New(ix)
+		res, err = runAll(func(r search.Request) (*search.Result, error) { return s.Search(ctx, r) }, reqs, limit)
+		return m.Label(), res, err
+	}
 	p, err := a.openPipeline(ctx, ix, denseInline)
 	if err != nil {
 		return "", nil, fmt.Errorf("module %s: %w", name, err)
@@ -360,7 +373,7 @@ func (a *app) showInModule(ctx context.Context, inst *config.Instance, name stri
 	if err != nil {
 		return nil, "", fmt.Errorf("show: %w", err)
 	}
-	ix, _, err := index.Open(ctx, m.Inst, index.Options{NoRefresh: a.g.noRefresh, StrictFresh: a.g.strictFresh})
+	ix, err := m.OpenIndex(ctx, index.Options{NoRefresh: a.g.noRefresh, StrictFresh: a.g.strictFresh})
 	if err != nil {
 		return nil, "", fmt.Errorf("module %s: %w", name, err)
 	}
@@ -383,6 +396,8 @@ func refuseModuleRun(inst *config.Instance, id string) error {
 }
 
 type moduleEntry struct {
+	Direct      bool   `json:"direct,omitempty"`
+	Live        bool   `json:"live,omitempty"`
 	Path        string `json:"path"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
@@ -400,7 +415,7 @@ func (a *app) listModules(_ *cobra.Command, _ []string) error {
 	entries := make([]moduleEntry, 0, len(inst.Config.Modules))
 	width := 0
 	for _, m := range inst.Config.Modules {
-		entries = append(entries, moduleEntry{m.Path, m.Name, render.OneLine(m.Description)})
+		entries = append(entries, moduleEntry{m.Direct, m.Live, m.Path, m.Name, render.OneLine(m.Description)})
 		width = max(width, len(m.Name))
 	}
 	if format == fmtJSON {
@@ -413,6 +428,11 @@ func (a *app) listModules(_ *cobra.Command, _ []string) error {
 		line := e.Name
 		if e.Description != "" {
 			line = fmt.Sprintf("%-*s  %s", width, e.Name, e.Description)
+		}
+		if e.Direct {
+			line += " (live, direct)"
+		} else if e.Live {
+			line += " (live)"
 		}
 		if err := a.printf("%s\n", line); err != nil {
 			return err
@@ -438,17 +458,49 @@ func newModulesRegisterCmd(a *app) *cobra.Command {
 				return err
 			}
 			m.Name, m.Path = args[0], args[1]
+			m.Live = m.Live || m.Direct
 			m.Description = render.OneLine(m.Description)
 			if err := modules.Register(inst, m); err != nil {
 				return fmt.Errorf("register: %w", err)
 			}
 			if format == fmtJSON {
-				return render.JSON(a.io.Out, map[string]any{"v": 1, "module": moduleEntry{m.Path, m.Name, m.Description}})
+				return render.JSON(a.io.Out, map[string]any{"v": 1, "module": moduleEntry{m.Direct, m.Live, m.Path, m.Name, m.Description}})
+			}
+			if m.Live {
+				return a.printf("Registered %s (live).\n", m.Name)
 			}
 			return a.printf("Registered %s. Run strata modules sync %s to copy its notes.\n", m.Name, m.Name)
 		},
 	}
+	cmd.Flags().BoolVar(&m.Direct, "direct", false, "use a trusted checkout’s local index including unexported records (implies --live)")
+	cmd.Flags().BoolVar(&m.Live, "live", false, "search the current local exports without a commit or sync")
 	cmd.Flags().StringVar(&m.Description, "description", "", "short description for the module list")
 	cmd.Flags().StringArrayVar(&m.Paths, "include", nil, "keep exported files matching this glob (repeatable, default all)")
 	return cmd
+}
+
+// moduleTarget resolves a single direct store before the normal command runs.
+// Only explicitly supported knowledge commands can select a writing destination.
+func (a *app) moduleTarget(cmd *cobra.Command) {
+	cmd.Flags().StringVar(&a.g.targetModule, "module", "", "operate in one registered direct module")
+	cmd.PreRunE = func(c *cobra.Command, _ []string) error {
+		if !c.Flags().Changed("module") {
+			return nil
+		}
+		home, err := a.instance()
+		if err != nil {
+			return err
+		}
+		name := a.g.targetModule
+		decl, ok := modules.Find(home, name)
+		if !ok || !decl.Direct {
+			return fail.New(fail.Usage, "choose one direct module from strata modules list or omit --module to work locally", "%q is not a direct module", name)
+		}
+		m, err := modules.Open(home, name)
+		if err != nil {
+			return fmt.Errorf("resolve destination: %w", err)
+		}
+		a.g.root = m.Inst.Root
+		return nil
+	}
 }

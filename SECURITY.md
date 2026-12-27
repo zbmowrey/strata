@@ -7,7 +7,7 @@ minor version. Older releases are not patched.
 
 | Version | Supported |
 |---|---|
-| 0.2.x (latest) | ✅ |
+| 0.3.x (latest) | ✅ |
 | older | ❌ |
 
 ## Reporting a vulnerability

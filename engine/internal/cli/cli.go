@@ -42,13 +42,14 @@ func OSStreams() Streams {
 
 // globals holds the global flags of one invocation.
 type globals struct {
-	root        string
-	format      string
-	noColor     bool
-	noRefresh   bool
-	strictFresh bool
-	quiet       bool
-	verbose     bool
+	targetModule string
+	root         string
+	format       string
+	noColor      bool
+	noRefresh    bool
+	strictFresh  bool
+	quiet        bool
+	verbose      bool
 }
 
 // app is the per-invocation context shared by commands.
@@ -134,7 +135,12 @@ func (a *app) rootCmd() *cobra.Command {
 		a.warnFormat()
 	})
 	for _, add := range commandSet {
-		root.AddCommand(add(a))
+		cmd := add(a)
+		switch cmd.Name() {
+		case "capture", "file", "lint", "hubs":
+			a.moduleTarget(cmd)
+		}
+		root.AddCommand(cmd)
 	}
 	return root
 }

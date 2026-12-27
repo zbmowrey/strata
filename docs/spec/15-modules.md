@@ -3,7 +3,34 @@
 **Status: opt-in, off unless declared** (owner, 2026-12-25). The measurements and the designs
 compared are in the `know` repository, `projects/strata-cross-repo/modules/design.md` (ERG-2203).
 
-A **module** is a set of notes that another Strata repository (the *provider*) chooses to export,
+For local stores you own and trust, `strata modules register pool ../pool --direct`
+sets both `live = true` and `direct = true`. Search and qualified show use the app's
+own index and working tree, with the same level of access as local commands.
+This includes unexported records. Ordinary searches exclude private and archived
+notes by default. Explicit ID reads behave like local show. Direct access cannot
+be combined with include filters. Index refreshes happen in the app. Its own
+modules are never traversed. Only enable this in trusted consumer configurations.
+
+For a direct registration, use `strata capture --module pool "finding"` and
+`strata file --module pool <item> --new <domain>/<topic>/<id>`. The item comes
+from capture and is relative to the selected store. The filing reminder includes
+the destination. `lint` and `hubs` also accept one direct module. Omitting the
+flag keeps the command local. Unknown, missing, and read-only destinations fail
+before the operation. The target's normal permissions and validation apply.
+
+For live access limited to exported notes, use `strata modules register pool ../pool --live`
+or set `live = true` under its `[[modules]]` entry. Search and qualified show read the current
+working tree, including uncommitted edits on any branch. The provider's current
+export rules, consumer path filters and sensitive note exclusions all apply.
+Only eligible notes enter a request-local lexical index in memory. No copy or pin
+persists. Search does
+not traverse the target's own modules. An unavailable source is skipped with a warning
+in automatic search. Use `modules status` to check availability. Switching an old
+snapshot to live makes its copy obsolete and the next sync removes it.
+
+The rest of the snapshot rules apply to registrations without `live = true`.
+
+A **snapshot module** is a set of notes that another Strata repository (the *provider*) chooses to export,
 copied into this one (the *consumer*) at a pinned commit. The consumer can search and show them. It
 cannot change them, run their scripts, or be changed by them.
 
@@ -93,7 +120,7 @@ note, and whether its `main` still has the pin. One module that cannot be synced
 ## 4. Search and show
 
 - By default `strata search` stays local. Consumers may set `module_limit = 2` under
-  `[search]` to search every registered cache automatically. Keep the full local listing,
+  `[search]` to search every registered store automatically. Keep the full local listing,
   then append up to that many lexical hits per module (at most the requested limit per
   module). A relaxed any-term match needs two substantive words in the ID, title
   or summary (one if the query has just one). Strict matches can come from the body.

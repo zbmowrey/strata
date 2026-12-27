@@ -122,16 +122,23 @@ func (h *handler) withModuleBanner(lines []string) []string {
 	if h.inst.Config.Search.ModuleLimit <= 0 {
 		return lines
 	}
-	var names, missing []string
+	var names, missing, offline []string
 	for _, m := range h.inst.Config.Modules {
 		if _, err := modules.Open(h.inst, m.Name); err != nil {
-			missing = append(missing, m.Name)
+			if m.Live {
+				offline = append(offline, m.Name)
+			} else {
+				missing = append(missing, m.Name)
+			}
 		} else {
 			names = append(names, m.Name)
 		}
 	}
 	if len(names) > 0 {
-		lines = append(lines, "Search includes "+strings.Join(names, ", ")+". Read qualified hits with strata show <name>:<id>. Use strata modules list --format json for source paths.")
+		lines = append(lines, "Search includes "+strings.Join(names, ", ")+". Read qualified hits with strata show <name>:<id>. Use strata modules list for descriptions.")
+	}
+	if len(offline) > 0 {
+		lines = append(lines, "Unavailable live stores: "+strings.Join(offline, ", "))
 	}
 	if len(missing) > 0 {
 		lines = append(lines, "Not synced: "+strings.Join(missing, ", ")+" (strata modules sync). Search leaves them out.")

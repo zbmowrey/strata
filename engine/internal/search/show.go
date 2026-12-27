@@ -213,7 +213,7 @@ func (s *Searcher) loadDoc(ctx context.Context, root, raw string) (*ShownDoc, er
 		return nil, fmt.Errorf("load %s: %w", raw, err)
 	}
 	d.Type, d.Summary, d.Status, d.Trust, d.Updated, d.VerifiedAt, d.SideEffect = typ.String, summary.String, status.String, trust.String, updated.String, verified.String, side.String
-	if err := d.read(root, anchor.String); err != nil {
+	if err := d.read(root, anchor.String, s.ix.LiveNotes()); err != nil {
 		return nil, err
 	}
 	if section != "" {
@@ -235,7 +235,7 @@ func (s *Searcher) loadDoc(ctx context.Context, root, raw string) (*ShownDoc, er
 }
 
 // read loads the document's current content from disk.
-func (d *ShownDoc) read(root, anchor string) error {
+func (d *ShownDoc) read(root, anchor string, live map[string][]byte) error {
 	if d.Kind == "script" {
 		raw, err := os.ReadFile(path.Join(root, d.Path, "script.yaml")) //nolint:gosec // G304: path from the index, inside the root
 		if err != nil {
@@ -249,9 +249,13 @@ func (d *ShownDoc) read(root, anchor string) error {
 		d.fm = string(raw)
 		return nil
 	}
-	raw, err := os.ReadFile(path.Join(root, d.Path)) //nolint:gosec // G304: path from the index, inside the root
-	if err != nil {
-		return fmt.Errorf("read %s: %w", d.Path, err)
+	raw := live[d.Path]
+	if live == nil {
+		var err error
+		raw, err = os.ReadFile(path.Join(root, d.Path)) //nolint:gosec // G304: path from the index, inside the root
+		if err != nil {
+			return fmt.Errorf("read %s: %w", d.Path, err)
+		}
 	}
 	parsed, _ := doc.Parse(d.Path, raw)
 	d.Meta = parsed.Meta.Map()

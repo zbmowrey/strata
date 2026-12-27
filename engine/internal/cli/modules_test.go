@@ -476,3 +476,111 @@ func TestSearchNamesUnknownSetting(t *testing.T) {
 		t.Errorf("show: %s", warn)
 	}
 }
+
+func TestLiveModule(t *testing.T) {
+	t.Parallel()
+	home, app := t.TempDir(), t.TempDir()
+	testutil.WriteFile(t, home, ".strata/config.toml", "[search]\nmodule_limit=2\ndense='off'\n")
+	testutil.WriteFile(t, app, ".strata/config.toml", exportOps)
+	call := func(args ...string) string { return mustRun(t, append([]string{"--root", home}, args...)...) }
+	call("modules", "register", "pool", app, "--live")
+	if got := call("modules", "status"); !strings.Contains(got, "live") {
+		t.Fatal(got)
+	}
+	const p = "knowledge/ops/rink.md"
+	testutil.WriteFile(t, app, "knowledge/people/hidden.md", note("hidden", "Zamboni hidden", ""))
+	testutil.WriteFile(t, app, "knowledge/ops/restricted.md", strings.Replace(note("restricted", "Zamboni restricted", ""), "tags:", "sensitive: true\ntags:", 1))
+	for _, id := range []string{"hidden", "restricted"} {
+		if _, _, code := run(t, "--root", home, "show", "pool:"+id); code == 0 {
+			t.Fatal(id)
+		}
+	}
+	testutil.WriteFile(t, app, p, note("rink", "Zamboni schedule", ""))
+	if got := call("search", "zamboni"); !strings.Contains(got, "pool:rink") {
+		t.Fatal(got)
+	}
+	testutil.WriteFile(t, app, p, note("rink", "Overtime rules", ""))
+	if got := call("show", "pool:rink"); !strings.Contains(got, "Overtime rules") {
+		t.Fatal(got)
+	}
+	if got := call("search", "overtime", "--module", "pool"); !strings.Contains(got, "pool:rink") {
+		t.Fatal(got)
+	}
+	if err := os.Remove(filepath.Join(app, p)); err != nil {
+		t.Fatal(err)
+	}
+	if got := call("search", "overtime"); strings.Contains(got, "pool:rink") {
+		t.Fatal(got)
+	}
+	if _, _, code := run(t, "--root", home, "show", "pool:rink"); code == 0 {
+		t.Fatal("deleted shard still visible")
+	}
+	for _, file := range []string{"cache/modules/pool", "modules.lock"} {
+		if _, err := os.Stat(filepath.Join(home, ".strata", file)); !os.IsNotExist(err) {
+			t.Fatal(file, err)
+		}
+	}
+}
+
+func TestDirectModule(t *testing.T) {
+	t.Parallel()
+	home, app := t.TempDir(), t.TempDir()
+	for _, dir := range []string{home, app} {
+		testutil.WriteFile(t, dir, ".strata/config.toml", "[search]\nmodule_limit=2\ndense='off'\n")
+	}
+	call := func(args ...string) string { return mustRun(t, append([]string{"--root", home}, args...)...) }
+	if _, _, code := run(t, "--root", home, "modules", "register", "pool", app, "--direct", "--include", "knowledge/ops/**"); code == 0 {
+		t.Fatal("silent widening of path filters")
+	}
+	call("modules", "register", "pool", app, "--direct")
+	if got := call("modules", "status"); !strings.Contains(got, "live (direct)") {
+		t.Fatal(got)
+	}
+	const p = "knowledge/ops/rink.md"
+	testutil.WriteFile(t, app, p, note("rink", "Zamboni schedule", ""))
+	testutil.WriteFile(t, app, "knowledge/_private/secret.md", note("secret", "Zamboni private", ""))
+	if got := call("search", "zamboni"); !strings.Contains(got, "pool:rink") || strings.Contains(got, "pool:secret") {
+		t.Fatal(got)
+	}
+	if _, err := os.Stat(filepath.Join(app, ".strata", "index.db")); err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteFile(t, app, p, note("rink", "Overtime changes", ""))
+	if got := call("show", "pool:rink"); !strings.Contains(got, "Overtime changes") {
+		t.Fatal(got)
+	}
+	if err := os.Remove(filepath.Join(app, p)); err != nil {
+		t.Fatal(err)
+	}
+	if got := call("search", "overtime", "--module", "pool"); strings.Contains(got, "pool:rink") {
+		t.Fatal(got)
+	}
+}
+
+func TestModuleDestination(t *testing.T) {
+	t.Parallel()
+	home, app := moduleFixture(t, exportOps)
+	call := func(args ...string) string { return mustRun(t, append([]string{"--root", home}, args...)...) }
+	call("modules", "register", "rink", app, "--direct")
+	call("modules", "register", "offline", "../unavailable", "--direct")
+	for _, name := range []string{"", "unknown", "pool", "offline", "all", "local", "rink,pool"} {
+		if _, _, code := run(t, "--root", home, "capture", "unroutable", "--module", name); code == 0 {
+			t.Fatal(name)
+		}
+	}
+	out := call("capture", "Surface temperature reading", "--module", "rink")
+	item, _, _ := strings.Cut(out, "\n")
+	if !strings.Contains(out, "strata file "+item+" --module rink") {
+		t.Fatal(out)
+	}
+	if _, err := os.Stat(filepath.Join(app, item)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(home, "knowledge", "_inbox")); !os.IsNotExist(err) {
+		t.Fatal("local inbox changed", err)
+	}
+	call("file", item, "--module", "rink", "--new", "ops/ice/temperature", "--title", "Surface temperature", "--summary", "Record surface temperature.")
+	if got := call("show", "rink:temperature"); !strings.Contains(got, "Surface temperature") {
+		t.Fatal(got)
+	}
+}

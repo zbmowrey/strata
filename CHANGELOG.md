@@ -6,7 +6,16 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-27
+
 ### Added
+
+- **Live module search.** Register a local provider with `--live` to search its current
+  exports, including uncommitted changes. No sync or pinned copy is needed.
+- **Direct access for trusted repositories.** Register with `--direct` to query the
+  app's own index, including unexported records. Use `--module <name>` with
+  `capture`, `file`, `lint` and `hubs` to work in the selected app. Existing
+  snapshot registrations remain pinned. See the [module guide](docs/spec/15-modules.md).
 
 - **A plain search can list module notes too.** With `module_limit = 2` under `[search]`, `strata search` keeps the
   whole local listing and adds up to two keyword hits from each registered module, each group under its own header. The
@@ -1201,7 +1210,8 @@ First release: the full v1 design in `docs/spec/` (Phases 0–12 of the build pl
 - Retrieval bench (engine repo, 34 queries): MRR 0.944, recall@5 0.956, nDCG@10 0.947.
 - Protocol suite (claude-opus-5-5, 3 runs each): 12/12 scenarios pass (11 at 3/3).
 
-[Unreleased]: https://github.com/zbmowrey/strata/compare/v0.1.9...HEAD
+[Unreleased]: https://github.com/zbmowrey/strata/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/zbmowrey/strata/compare/v0.2.0...v0.3.0
 [0.1.9]: https://github.com/zbmowrey/strata/compare/v0.1.8...v0.1.9
 [0.1.8]: https://github.com/zbmowrey/strata/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/zbmowrey/strata/compare/v0.1.6...v0.1.7

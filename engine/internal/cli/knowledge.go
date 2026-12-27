@@ -276,6 +276,9 @@ func (a *app) printCapture(ctx context.Context, rel, text, format string) error 
 		related = a.addNearest(ctx, inst, text, related)
 	}
 	next := "strata file " + rel
+	if a.g.targetModule != "" {
+		next += " --module " + a.g.targetModule
+	}
 	if format == fmtJSON {
 		return render.JSON(a.io.Out, map[string]any{"v": 1, "path": rel, "related": related, "file": next})
 	}

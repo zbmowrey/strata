@@ -9,14 +9,14 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/zbmowrey/strata/badge)](https://scorecard.dev/viewer/?uri=github.com/zbmowrey/strata)
 [![CI](https://github.com/zbmowrey/strata/actions/workflows/ci.yml/badge.svg)](https://github.com/zbmowrey/strata/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.2.0-blue)
+![Version](https://img.shields.io/badge/version-0.3.0-blue)
 ![Go](https://img.shields.io/badge/engine-Go-00ADD8?logo=go&logoColor=white)
 ![Claude Code](https://img.shields.io/badge/Claude%20Code-plugin-D97757)
 
 </div>
 
 > [!NOTE]
-> **Strata 0.2.0** implements the full v1 design in [`docs/spec/`](docs/spec/). The output below is real,
+> **Strata 0.3.0** implements the full v1 design in [`docs/spec/`](docs/spec/). The output below is real,
 > captured from the release build; numbers are from the release benchmarks.
 
 ---
@@ -142,9 +142,9 @@ ci-flake — Eliminate CI flakiness in the integration suite (active, last activ
 
 ```bash
 # 1. Install the engine (Go 1.26+; the module pins its toolchain)
-go install github.com/zbmowrey/strata/engine/cmd/strata@v0.2.0
+go install github.com/zbmowrey/strata/engine/cmd/strata@v0.3.0
 #    …or download a binary for macOS / Linux / Windows from the GitHub release
-#    (gh release download v0.2.0 -R zbmowrey/strata -p 'strata_*_darwin_arm64.tar.gz').
+#    (gh release download v0.3.0 -R zbmowrey/strata -p 'strata_*_darwin_arm64.tar.gz').
 #    The binaries are not notarized: if you download one with a browser on macOS, clear the
 #    quarantine flag before running it: xattr -d com.apple.quarantine ./strata
 #    Releases from v0.1.7 on are signed and carry build provenance. To verify a download:
@@ -226,6 +226,18 @@ before it acts, block it on failing gates as it edits, keep it from stopping unt
 wrote is finished (captures filed, new shards filled in, linked and not duplicates), and ask once
 per session for a knowledge checkpoint. Run `/garden` whenever you like: a maintenance pass that
 works in a separate worktree and opens a pull request for you to review — it never merges.
+
+## Search across repositories
+
+Register a trusted checkout with `strata modules register docs ../docs --direct`.
+Set `module_limit = 2` under `[search]` in the consuming repository's
+`.strata/config.toml` to include up to two keyword hits per module in ordinary searches.
+Read a result with `strata show docs:<id>`. Use `strata capture --module docs "finding"`
+to save a finding there and follow the printed filing command.
+
+Direct mode includes unexported records and permits writes to the selected store.
+For read-only access to current exports use `--live`. Omit both flags for a pinned
+snapshot. See the [module guide](docs/spec/15-modules.md).
 
 ## Design principles
 
