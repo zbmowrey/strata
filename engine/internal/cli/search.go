@@ -68,7 +68,7 @@ or path: filter on it, or --scope <name> activate it; --scope all turns the demo
 	fl.StringVar(&f.scope, "scope", "local", "search scopes to activate, comma-separated: a search.scopes name, all (no scope demotion) or none; local (the default) activates no scope by name")
 	fl.StringArrayVar(&f.also, "also", nil, "another wording of the same question, merged round-robin (repeatable, max 4)")
 	fl.StringSliceVar(&f.modules, "module", nil, "search these modules instead ([[modules]] names; local = this repository, all = every module); results are listed per store")
-	fl.IntVar(&f.limit, "limit", 0, "maximum results (default from config, max 200)")
+	fl.IntVar(&f.limit, "limit", 0, "maximum results (default from config, max 200); a script that fits the query is one more")
 	fl.BoolVar(&f.explain, "explain", false, "print the score breakdown per hit")
 	fl.BoolVar(&f.private, "private", false, "include the private tier")
 	fl.BoolVar(&f.archived, "archived", false, "include archived documents")

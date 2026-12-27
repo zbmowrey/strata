@@ -78,7 +78,7 @@ func TestBenchRetrievalPipeline(t *testing.T) { //nolint:paralleltest // replace
 	// A baseline accepted by an engine that benched lexical-only.
 	testutil.WriteFile(t, dir, ".strata/bench/baseline.json", `{"metrics":{"mrr":0.99,"recall_at_5":1,"latency_p95_ms":0.001,"bytes_p90":1}}`)
 	out, errOut, code := run(t, "--root", dir, "bench", "retrieval")
-	if code != 0 || !strings.Contains(out, "pipeline: dense on ("+embed.VectorModelID+"; 42 of 42 documents have vectors)") {
+	if code != 0 || !strings.Contains(out, "pipeline: dense on ("+embed.VectorModelID+"; 47 of 47 documents have vectors)") {
 		t.Fatalf("pipeline line: %d %q %q", code, out, errOut)
 	}
 	if !strings.Contains(errOut, "regression check skipped") || strings.Contains(errOut, "regression:") {
@@ -109,7 +109,7 @@ func TestBenchRetrievalPipeline(t *testing.T) { //nolint:paralleltest // replace
 	fresh := denseInstance(t)
 	testutil.WriteFile(t, fresh, ".strata/bench/retrieval.yaml", "- q: \"rollback\"\n  relevant: { rollback-procedure: 3 }\n")
 	out, errOut, code = run(t, "--root", fresh, "bench", "retrieval")
-	if code != 0 || !strings.Contains(out, "42 of 42 documents have vectors") || strings.Contains(errOut, "warning: dense") {
+	if code != 0 || !strings.Contains(out, "47 of 47 documents have vectors") || strings.Contains(errOut, "warning: dense") {
 		t.Fatalf("all vectors: %d %q %q", code, out, errOut)
 	}
 }

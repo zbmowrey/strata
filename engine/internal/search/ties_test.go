@@ -46,7 +46,7 @@ func TestDenseTiesFollowID(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		hits, err := s.denseTop(t.Context(), w, emb.EmbedQuery("undo previous"))
+		hits, _, err := s.denseTop(t.Context(), w, emb.EmbedQuery("undo previous"))
 		if err != nil {
 			t.Fatal(err)
 		}

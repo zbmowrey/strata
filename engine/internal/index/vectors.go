@@ -17,9 +17,9 @@ import (
 )
 
 // VectorKindsSQL lists the kinds that get vectors: knowledge shards and inbox
-// items, the documents the R-11 dense measurements embedded. Other kinds stay
-// lexical-only.
-const VectorKindsSQL = "('shard', 'inbox')"
+// items, the documents the R-11 dense measurements embedded, and scripts (know
+// ERG-2949). Other kinds stay lexical-only.
+const VectorKindsSQL = "('shard', 'inbox', 'script')"
 
 // vectorBatch is the number of documents embedded per write transaction, so
 // an interrupted backfill keeps its progress.
@@ -208,8 +208,13 @@ func (ix *Index) vectorText(t vecTodo) (string, error) {
 	return VectorText(&recs[0]), nil
 }
 
-// VectorText is the text embedded for a record.
+// VectorText is the text embedded for a record. A script is what its id and
+// summary say it does: with usage and examples in the text, the right script
+// fitted fewer requests (know ERG-2949).
 func VectorText(r *Record) string {
+	if r.Kind == string(corpus.Script) {
+		return strings.ReplaceAll(r.Title, "-", " ") + ": " + r.Summary + " " + strings.Join(r.Aliases, " ")
+	}
 	return strings.Join([]string{r.Title, r.Summary, strings.Join(r.Aliases, " ")}, " ") + "\n" + r.Body
 }
 

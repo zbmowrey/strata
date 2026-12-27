@@ -80,7 +80,7 @@ func TestEmbeddingsCheck(t *testing.T) {
 	if _, err := ix.SyncVectors(ctx, &testutil.FakeEmbedder{Model: embed.VectorModelID}, nil); err != nil { // the id a loaded model stores
 		t.Fatal(err)
 	}
-	if c := check(); c.Status != OK || !strings.Contains(c.Message, "42 of 42") {
+	if c := check(); c.Status != OK || !strings.Contains(c.Message, "47 of 47") {
 		t.Fatalf("indexed: %+v", c)
 	}
 	inst.Config.Search.Dense = config.DenseOff

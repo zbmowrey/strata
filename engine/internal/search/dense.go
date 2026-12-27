@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zbmowrey/strata/engine/internal/corpus"
 	"github.com/zbmowrey/strata/engine/internal/embed"
 	"github.com/zbmowrey/strata/engine/internal/index"
 )
@@ -83,13 +84,20 @@ func (s *Searcher) fuse(ctx context.Context, req Request, w *where, text string,
 	start := time.Now()
 	qv := s.emb.EmbedQuery(text)
 	info := &Dense{Model: s.emb.ModelID(), K: rrfK, LexWeight: 1, DenseWeight: 1, Gate: GateRelaxed, EmbedMS: float64(time.Since(start).Microseconds()) / 1000}
-	dense, err := s.denseTop(ctx, w, qv)
+	notes, scripts, err := s.denseTop(ctx, w, qv)
 	if err != nil {
 		return nil, nil, err
 	}
 	named, err := s.namedProjects(ctx, req.Query, lex)
 	if err != nil {
 		return nil, nil, err
+	}
+	dense := notes
+	var pick *scriptPick
+	if len(notes) == 0 {
+		dense = scripts[:min(len(scripts), DensePool)] // kind:script and the like: scripts compete among themselves
+	} else {
+		pick = pickScript(notes, scripts, lex)
 	}
 	lex = lex[:min(len(lex), DensePool)]
 	info.Lexical, info.Candidates = len(lex), len(dense)
@@ -127,6 +135,7 @@ func (s *Searcher) fuse(ctx context.Context, req Request, w *where, text string,
 		}
 		fused[d.rowid] += info.DenseWeight * m / float64(rrfK+i+1)
 	}
+	order = pick.fuse(info, byRow, fused, order)
 	order = info.fuseNamed(named, byRow, fused, order)
 	// The scope factor scales the fused score itself: a factor on one list's
 	// scores would only move a hit within that list, and reciprocal ranks
@@ -169,8 +178,8 @@ func assemble(order []int64, nLex int, byRow map[int64]*Hit, fused map[int64]flo
 	for i, id := range order {
 		pos[id] = i
 		h, ok := byRow[id]
-		if !ok {
-			continue // a dense candidate dropped while hydrating (path globs)
+		if !ok || h.unfit {
+			continue // dropped while hydrating (path globs), or a script that does not fit
 		}
 		best = max(best, fused[id])
 		if explain && h.Explain != nil {
@@ -198,40 +207,45 @@ func assemble(order []int64, nLex int, byRow map[int64]*Hit, fused map[int64]flo
 }
 
 // denseTop ranks the documents passing w by cosine with qv (exact search
-// over every stored vector of the model) and returns the best DensePool.
+// over every stored vector of the model): the best DensePool notes, and
+// every script apart from them (pickScript chooses among them).
 // Equal cosines order by document id: a rowid records when the index saw the
 // file, so two indexes of one corpus would rank such documents differently.
-func (s *Searcher) denseTop(ctx context.Context, w *where, qv []float32) ([]denseHit, error) {
-	q := "SELECT v.doc, d.id, d.path, v.vec FROM vectors v JOIN docs d ON d.rowid = v.doc WHERE v.model = ? AND v.dim = ? AND " + w.SQL()
+func (s *Searcher) denseTop(ctx context.Context, w *where, qv []float32) (notes, scripts []denseHit, err error) {
+	q := "SELECT v.doc, d.id, d.path, d.kind, v.vec FROM vectors v JOIN docs d ON d.rowid = v.doc WHERE v.model = ? AND v.dim = ? AND " + w.SQL()
 	rows, err := s.db().QueryContext(ctx, q, append([]any{s.emb.ModelID(), len(qv)}, w.args...)...)
 	if err != nil {
-		return nil, fmt.Errorf("dense search: %w", err)
+		return nil, nil, fmt.Errorf("dense search: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
-	var (
-		hits []denseHit
-		buf  []float32
-	)
+	var buf []float32
 	for rows.Next() {
 		var (
-			rowid    int64
-			id, path string
-			blob     []byte
+			rowid          int64
+			id, path, kind string
+			blob           []byte
 		)
-		if err := rows.Scan(&rowid, &id, &path, &blob); err != nil {
-			return nil, fmt.Errorf("dense search: %w", err)
+		if err := rows.Scan(&rowid, &id, &path, &kind, &blob); err != nil {
+			return nil, nil, fmt.Errorf("dense search: %w", err)
 		}
 		if !w.matchPath(path) {
 			continue
 		}
 		buf = index.DecodeVector(buf, blob)
-		hits = append(hits, denseHit{rowid: rowid, id: id, cosine: embed.Cosine(qv, buf)})
+		d := denseHit{rowid: rowid, id: id, cosine: embed.Cosine(qv, buf)}
+		if kind == string(corpus.Script) {
+			scripts = append(scripts, d)
+		} else {
+			notes = append(notes, d)
+		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("dense search: %w", err)
+		return nil, nil, fmt.Errorf("dense search: %w", err)
 	}
-	slices.SortFunc(hits, func(a, b denseHit) int {
+	byCosine := func(a, b denseHit) int {
 		return cmp.Or(cmp.Compare(b.cosine, a.cosine), cmp.Compare(a.id, b.id))
-	})
-	return hits[:min(len(hits), DensePool)], nil
+	}
+	slices.SortFunc(notes, byCosine)
+	slices.SortFunc(scripts, byCosine)
+	return notes[:min(len(notes), DensePool)], scripts, nil
 }

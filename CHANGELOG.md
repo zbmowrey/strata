@@ -6,6 +6,14 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+### Changed
+
+- **An everyday search shows the script that fits.** `strata search` lists the best-matching script within the first
+  five rows, as one extra row, so `--limit N` can return N + 1 rows and no note loses its place. A script that shares
+  only a few of the query's words is no longer listed. On know, the right script is in the first five for 66 of 89
+  requests (21 before), and `--kind script` puts it first for 74 (65 before). Scripts now have embedding vectors; the
+  next searches add them, or run `strata embed index`. Without the embedding model nothing changes (know ERG-2949).
+
 ## [0.2.0] - 2026-12-26
 
 **Migration.** Replace `strata search --scope fleet` with `strata search --module <name>`.
