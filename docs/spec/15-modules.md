@@ -98,6 +98,8 @@ note, and whether its `main` still has the pin. One module that cannot be synced
   module). Omit empty groups and warn on unreadable caches. Explicit `--module` always
   wins, including `--module local`. Searching never syncs or writes to providers.
   `strata modules list --format json` includes each declared path for local authoring.
+  Session start names the registered modules only when automatic search is enabled and
+  there is at least one registration. A standalone instance has no extra messaging.
 - `--module pool` searches that module only, with its own index and the full pipeline (03 §4).
 - `--module local,pool` lists this repository's hits, then the module's, each under a header line.
   `--limit` is split between the stores, with at least one hit each. Scores of two stores are not comparable, so they are never
