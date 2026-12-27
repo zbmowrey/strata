@@ -135,7 +135,7 @@ func (h *handler) withModuleBanner(lines []string) []string {
 		}
 	}
 	if len(names) > 0 {
-		lines = append(lines, "Search includes "+strings.Join(names, ", ")+". Read qualified hits with strata show <name>:<id>. Use strata modules list --format json for source paths.")
+		lines = append(lines, "Search includes "+strings.Join(names, ", ")+". Read qualified hits with strata show <name>:<id>. Use strata modules list for descriptions.")
 	}
 	if len(offline) > 0 {
 		lines = append(lines, "Unavailable live stores: "+strings.Join(offline, ", "))

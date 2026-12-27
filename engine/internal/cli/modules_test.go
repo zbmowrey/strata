@@ -556,3 +556,31 @@ func TestDirectModule(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestModuleDestination(t *testing.T) {
+	t.Parallel()
+	home, app := moduleFixture(t, exportOps)
+	call := func(args ...string) string { return mustRun(t, append([]string{"--root", home}, args...)...) }
+	call("modules", "register", "rink", app, "--direct")
+	call("modules", "register", "offline", "../unavailable", "--direct")
+	for _, name := range []string{"", "unknown", "pool", "offline", "all", "local", "rink,pool"} {
+		if _, _, code := run(t, "--root", home, "capture", "unroutable", "--module", name); code == 0 {
+			t.Fatal(name)
+		}
+	}
+	out := call("capture", "Surface temperature reading", "--module", "rink")
+	item, _, _ := strings.Cut(out, "\n")
+	if !strings.Contains(out, "strata file "+item+" --module rink") {
+		t.Fatal(out)
+	}
+	if _, err := os.Stat(filepath.Join(app, item)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(home, "knowledge", "_inbox")); !os.IsNotExist(err) {
+		t.Fatal("local inbox changed", err)
+	}
+	call("file", item, "--module", "rink", "--new", "ops/ice/temperature", "--title", "Surface temperature", "--summary", "Record surface temperature.")
+	if got := call("show", "rink:temperature"); !strings.Contains(got, "Surface temperature") {
+		t.Fatal(got)
+	}
+}

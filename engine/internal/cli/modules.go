@@ -478,3 +478,29 @@ func newModulesRegisterCmd(a *app) *cobra.Command {
 	cmd.Flags().StringArrayVar(&m.Paths, "include", nil, "keep exported files matching this glob (repeatable, default all)")
 	return cmd
 }
+
+// moduleTarget resolves a single direct store before the normal command runs.
+// Only explicitly supported knowledge commands can select a writing destination.
+func (a *app) moduleTarget(cmd *cobra.Command) {
+	cmd.Flags().StringVar(&a.g.targetModule, "module", "", "operate in one registered direct module")
+	cmd.PreRunE = func(c *cobra.Command, _ []string) error {
+		if !c.Flags().Changed("module") {
+			return nil
+		}
+		home, err := a.instance()
+		if err != nil {
+			return err
+		}
+		name := a.g.targetModule
+		decl, ok := modules.Find(home, name)
+		if !ok || !decl.Direct {
+			return fail.New(fail.Usage, "choose one direct module from strata modules list or omit --module to work locally", "%q is not a direct module", name)
+		}
+		m, err := modules.Open(home, name)
+		if err != nil {
+			return fmt.Errorf("resolve destination: %w", err)
+		}
+		a.g.root = m.Inst.Root
+		return nil
+	}
+}

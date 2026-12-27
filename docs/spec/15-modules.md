@@ -11,6 +11,13 @@ notes by default. Explicit ID reads behave like local show. Direct access cannot
 be combined with include filters. Index refreshes happen in the app. Its own
 modules are never traversed. Only enable this in trusted consumer configurations.
 
+For a direct registration, use `strata capture --module pool "finding"` and
+`strata file --module pool <item> --new <domain>/<topic>/<id>`. The item comes
+from capture and is relative to the selected store. The filing reminder includes
+the destination. `lint` and `hubs` also accept one direct module. Omitting the
+flag keeps the command local. Unknown, missing, and read-only destinations fail
+before the operation. The target's normal permissions and validation apply.
+
 For live access limited to exported notes, use `strata modules register pool ../pool --live`
 or set `live = true` under its `[[modules]]` entry. Search and qualified show read the current
 working tree, including uncommitted edits on any branch. The provider's current
