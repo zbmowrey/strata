@@ -3,7 +3,19 @@
 **Status: opt-in, off unless declared** (owner, 2026-12-25). The measurements and the designs
 compared are in the `know` repository, `projects/strata-cross-repo/modules/design.md` (ERG-2203).
 
-A **module** is a set of notes that another Strata repository (the *provider*) chooses to export,
+For a trusted checkout on the same machine, use `strata modules register pool ../pool --live`
+or set `live = true` under its `[[modules]]` entry. Search and qualified show read the current
+working tree, including uncommitted edits on any branch. The provider's current
+export rules, consumer path filters and sensitive note exclusions all apply.
+Only eligible notes enter a request-local lexical index in memory. No copy or pin
+persists. Search does
+not traverse the target's own modules. An unavailable source is skipped with a warning
+in automatic search. Use `modules status` to check availability. Switching an old
+snapshot to live makes its copy obsolete and the next sync removes it.
+
+The rest of the snapshot rules apply to registrations without `live = true`.
+
+A **snapshot module** is a set of notes that another Strata repository (the *provider*) chooses to export,
 copied into this one (the *consumer*) at a pinned commit. The consumer can search and show them. It
 cannot change them, run their scripts, or be changed by them.
 
@@ -93,7 +105,7 @@ note, and whether its `main` still has the pin. One module that cannot be synced
 ## 4. Search and show
 
 - By default `strata search` stays local. Consumers may set `module_limit = 2` under
-  `[search]` to search every registered cache automatically. Keep the full local listing,
+  `[search]` to search every registered store automatically. Keep the full local listing,
   then append up to that many lexical hits per module (at most the requested limit per
   module). A relaxed any-term match needs two substantive words in the ID, title
   or summary (one if the query has just one). Strict matches can come from the body.

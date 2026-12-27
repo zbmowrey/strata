@@ -51,6 +51,9 @@ const mainBranch = "refs/heads/main"
 // export, or its main no longer contains the pin, the copy and its index are
 // deleted and Sync fails.
 func Sync(ctx context.Context, inst *config.Instance, m config.Module, update bool) (*Synced, error) {
+	if m.Live {
+		return nil, fail.New(fail.Usage, "search the checkout directly", "module %s is live", m.Name)
+	}
 	pins, err := ReadLock(inst)
 	if err != nil {
 		return nil, err
@@ -154,7 +157,7 @@ func Tidy(inst *config.Instance) ([]string, error) {
 		names = append(names, d.Name())
 	}
 	slices.Sort(names)
-	names = slices.DeleteFunc(slices.Compact(names), func(n string) bool { _, declared := Find(inst, n); return declared })
+	names = slices.DeleteFunc(slices.Compact(names), func(n string) bool { m, declared := Find(inst, n); return declared && !m.Live })
 	stale := false
 	for _, n := range names {
 		if err := c.discard(n); err != nil {

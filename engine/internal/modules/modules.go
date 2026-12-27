@@ -52,6 +52,8 @@ var commitRE = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 
 // Module is a synced module, ready to open.
 type Module struct {
+	only []string
+	Live bool
 	Inst *config.Instance // the copy
 	Name string
 	Pin  Pin
@@ -59,6 +61,9 @@ type Module struct {
 
 // Label names the module and its pin: "pool @ 5bbb638 (2026-12-21)".
 func (m *Module) Label() string {
+	if m.Live {
+		return m.Name + " (live)"
+	}
 	return fmt.Sprintf("%s @ %s (%s)", m.Name, Short(m.Pin.Commit), m.Pin.Date)
 }
 
@@ -125,16 +130,21 @@ func Dir(inst *config.Instance, name string) string {
 	return inst.Path(config.Dir, "cache", "modules", name)
 }
 
-// Open returns the synced copy of a declared module. It never reads the
-// provider: a copy that is missing or at another commit than the lock is an
-// error that names the fix.
+// Open resolves a trusted local checkout or a pinned snapshot.
 func Open(inst *config.Instance, name string) (*Module, error) {
+	decl, _ := Find(inst, name)
+	if decl.Live {
+		src, err := config.Open(providerRoot(inst, decl.Path), "")
+		if err != nil {
+			return nil, fmt.Errorf("live module %s: %w", name, err)
+		}
+		return liveModule(src, decl), nil
+	}
 	pins, err := ReadLock(inst)
 	if err != nil {
 		return nil, err
 	}
 	pin := pins[name]
-	decl, _ := Find(inst, name)
 	if mk, have := readMarker(inst, name); !have || !mk.current(decl, pin) {
 		return nil, fail.New(fail.Usage, "run `strata modules sync "+name+"`", "module %s is not synced", name)
 	}
@@ -228,6 +238,7 @@ func readMarker(inst *config.Instance, name string) (marker, bool) {
 
 // State is one module's status line.
 type State struct {
+	Live    bool   `json:"live,omitempty"`
 	Name    string `json:"name"`
 	Path    string `json:"path"`
 	Pin     Pin    `json:"pin"`
@@ -245,7 +256,14 @@ func Status(ctx context.Context, inst *config.Instance) ([]State, error) {
 	}
 	out := make([]State, 0, len(inst.Config.Modules))
 	for _, m := range inst.Config.Modules {
-		st := State{Name: m.Name, Path: m.Path}
+		st := State{Name: m.Name, Path: m.Path, Live: m.Live}
+		if m.Live {
+			if _, err := Open(inst, m.Name); err != nil {
+				st.Problem = err.Error()
+			}
+			out = append(out, st)
+			continue
+		}
 		mk, have := readMarker(inst, m.Name)
 		p := provider{root: providerRoot(inst, m.Path)}
 		tip, tipErr := p.commit(ctx, mainBranch)

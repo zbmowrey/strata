@@ -25,6 +25,7 @@ const (
 
 // Index is an open index over one instance.
 type Index struct {
+	live   map[string][]byte
 	db     *sql.DB
 	inst   *config.Instance
 	x      *extractor
@@ -216,6 +217,9 @@ func (ix *Index) reset(ctx context.Context) error {
 
 // Rebuild drops and recreates the whole index.
 func (ix *Index) Rebuild(ctx context.Context) (Stats, error) {
+	if ix.live != nil {
+		return Stats{}, errors.New("cannot rebuild a live view")
+	}
 	lock, err := fsutil.LockWait(ix.inst.Path(LockFile), 30*time.Second)
 	if err != nil {
 		return Stats{}, lockErr(err)

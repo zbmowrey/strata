@@ -341,6 +341,7 @@ type Telemetry struct {
 // Module declares another repository's notes as a read-only module of this
 // instance (docs/spec/15-modules.md). The pinned commit is in modules.lock.
 type Module struct {
+	Live        bool   `toml:"live,omitempty"` // Search this trusted local store directly, without a snapshot.
 	Description string `toml:"description,omitempty"`
 	Name        string `toml:"name"`
 	Path        string `toml:"path"` // the provider's checkout: absolute, ~/… or relative to this root
