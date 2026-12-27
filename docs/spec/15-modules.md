@@ -92,7 +92,12 @@ note, and whether its `main` still has the pin. One module that cannot be synced
 
 ## 4. Search and show
 
-- `strata search` without `--module` never looks at a module: same results, same cost.
+- By default `strata search` stays local. Consumers may set `module_limit = 2` under
+  `[search]` to search every registered cache automatically. Keep the full local listing,
+  then append up to that many lexical hits per module (at most the requested limit per
+  module). Omit empty groups and warn on unreadable caches. Explicit `--module` always
+  wins, including `--module local`. Searching never syncs or writes to providers.
+  `strata modules list --format json` includes each declared path for local authoring.
 - `--module pool` searches that module only, with its own index and the full pipeline (03 §4).
 - `--module local,pool` lists this repository's hits, then the module's, each under a header line.
   `--limit` is split between the stores, with at least one hit each. Scores of two stores are not comparable, so they are never
@@ -103,7 +108,7 @@ note, and whether its `main` still has the pin. One module that cannot be synced
 - The query and the ids shown are recorded in the consumer's telemetry, never in the provider's. The gardener does
   not count a search of modules alone as a gap in this instance's notes.
 
-**Why it is never in the default listing.** On know's 428 judged questions a grouped listing of 5
+**Why automatic search has a separate budget.** On know's 428 judged questions a grouped listing of 5
 lost 0.074 nDCG@5 to the plain one, and one listing merged by score, which 01 §10 removed, lost 0.150.
 
 ## 5. Scripts

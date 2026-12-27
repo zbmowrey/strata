@@ -349,3 +349,31 @@ func TestModuleDirectory(t *testing.T) {
 		t.Fatal("failed registration edited config")
 	}
 }
+
+func TestAutomaticModules(t *testing.T) {
+	t.Parallel()
+	home, provider := moduleFixture(t, exportOps)
+	mustRun(t, "--root", home, "modules", "sync")
+	args := []string{"--root", home, "search", "zamboni", "--limit", "1"}
+	local := mustRun(t, args...)
+	if strings.Contains(local, "pool:") {
+		t.Fatal(local)
+	}
+	testutil.WriteFile(t, home, ".strata/config.toml", "[search]\nmodule_limit=2\ndense='off'\n[[modules]]\nname='missing'\npath='../missing'\n[[modules]]\nname='pool'\npath='"+provider+"'\n")
+	out, warn, code := run(t, args...)
+	if code != 0 || !strings.Contains(warn, "skipping module missing") || !strings.Contains(out, "pool:") || !strings.Contains(out, "Home version") || strings.Count(out, "pool:") != 1 {
+		t.Fatal(out, warn, code)
+	}
+	if got := mustRun(t, append(args, "--module", "local")...); strings.Contains(got, "pool:") {
+		t.Fatal(got)
+	}
+	if got := mustRun(t, append(args, "--module", "pool")...); strings.Contains(got, "Home version") {
+		t.Fatal(got)
+	}
+	if got := mustRun(t, append(args, "--kind", "script")...); strings.Contains(got, "pool:") {
+		t.Fatal(got)
+	}
+	if got := mustRun(t, "--root", home, "modules", "list", "--format", "json"); !strings.Contains(got, provider) {
+		t.Fatal(got)
+	}
+}

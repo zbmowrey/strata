@@ -186,27 +186,50 @@ func (a *app) searchModules(ctx context.Context, inst *config.Instance, reqs []s
 		if i < limit%len(names) {
 			share++
 		}
-		label, res, err := a.searchStore(ctx, inst, name, reqs, max(share, 1))
+		label, res, err := a.searchStore(ctx, inst, name, reqs, max(share, 1), false)
 		if err != nil {
 			return nil, err
 		}
-		for j := range res.Hits {
-			if name != modules.Local {
-				res.Hits[j].Module = name
-				res.Hits[j].ID = name + ":" + res.Hits[j].ID
-			}
-		}
-		out.Groups = append(out.Groups, search.StoreGroup{Name: name, Label: label, Hits: len(res.Hits), Total: res.Total})
-		out.Hits = append(out.Hits, res.Hits...)
-		out.Total += res.Total
-		out.Stale += res.Stale
-		out.MS += res.MS
+		appendStore(out, res, name, label)
 	}
 	return out, nil
 }
 
+// appendModules preserves the complete local ranking. An offline or unsynced
+// provider must never make the local knowledge base unavailable.
+func (a *app) appendModules(ctx context.Context, inst *config.Instance, reqs []search.Request, out *search.Result, limit int) {
+	for _, decl := range inst.Config.Modules {
+		label, res, err := a.searchStore(ctx, inst, decl.Name, reqs, limit, true)
+		if err != nil {
+			a.warnf("skipping module %s: %v", decl.Name, err)
+			continue
+		}
+		if len(res.Hits) == 0 {
+			continue
+		}
+		if len(out.Groups) == 0 && len(out.Hits) > 0 {
+			out.Groups = append(out.Groups, search.StoreGroup{Name: modules.Local, Label: "this repository", Hits: len(out.Hits), Total: out.Total})
+		}
+		appendStore(out, res, decl.Name, label)
+	}
+}
+
+func appendStore(out, res *search.Result, name, label string) {
+	for j := range res.Hits {
+		if name != modules.Local {
+			res.Hits[j].Module = name
+			res.Hits[j].ID = name + ":" + res.Hits[j].ID
+		}
+	}
+	out.Groups = append(out.Groups, search.StoreGroup{Name: name, Label: label, Hits: len(res.Hits), Total: res.Total})
+	out.Hits = append(out.Hits, res.Hits...)
+	out.Total += res.Total
+	out.Stale += res.Stale
+	out.MS += res.MS
+}
+
 // searchStore runs reqs in one store with its own index and full pipeline.
-func (a *app) searchStore(ctx context.Context, inst *config.Instance, name string, reqs []search.Request, limit int) (label string, res *search.Result, err error) {
+func (a *app) searchStore(ctx context.Context, inst *config.Instance, name string, reqs []search.Request, limit int, lexical bool) (label string, res *search.Result, err error) {
 	reqs = slices.Clone(reqs)
 	for i := range reqs {
 		reqs[i].Limit = limit
@@ -223,6 +246,9 @@ func (a *app) searchStore(ctx context.Context, inst *config.Instance, name strin
 	m, err := modules.Open(inst, name)
 	if err != nil {
 		return "", nil, fmt.Errorf("search: %w", err)
+	}
+	if lexical {
+		m.Inst.Config.Search.Dense = config.DenseOff
 	}
 	for i := range reqs {
 		reqs[i].Scope.Private = false
@@ -348,6 +374,7 @@ func refuseModuleRun(inst *config.Instance, id string) error {
 }
 
 type moduleEntry struct {
+	Path        string `json:"path"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
 }
@@ -364,7 +391,7 @@ func (a *app) listModules(_ *cobra.Command, _ []string) error {
 	entries := make([]moduleEntry, 0, len(inst.Config.Modules))
 	width := 0
 	for _, m := range inst.Config.Modules {
-		entries = append(entries, moduleEntry{m.Name, render.OneLine(m.Description)})
+		entries = append(entries, moduleEntry{m.Path, m.Name, render.OneLine(m.Description)})
 		width = max(width, len(m.Name))
 	}
 	if format == fmtJSON {
@@ -407,7 +434,7 @@ func newModulesRegisterCmd(a *app) *cobra.Command {
 				return fmt.Errorf("register: %w", err)
 			}
 			if format == fmtJSON {
-				return render.JSON(a.io.Out, map[string]any{"v": 1, "module": moduleEntry{m.Name, m.Description}})
+				return render.JSON(a.io.Out, map[string]any{"v": 1, "module": moduleEntry{m.Path, m.Name, m.Description}})
 			}
 			return a.printf("Registered %s. Run strata modules sync %s to copy its notes.\n", m.Name, m.Name)
 		},
