@@ -181,8 +181,8 @@ func TestDenseRespectsFilters(t *testing.T) {
 			}
 		}
 	}
-	if res := query(t, s, "undo previous kind:script", 10); res.Dense == nil || res.Dense.Candidates != 0 {
-		t.Fatalf("scripts have no vectors: %+v", res.Dense)
+	if res := query(t, s, "undo previous kind:playbook", 10); res.Dense == nil || res.Dense.Candidates != 0 {
+		t.Fatalf("playbooks have no vectors: %+v", res.Dense)
 	}
 }
 

@@ -106,7 +106,7 @@ func TestSearchDenseFused(t *testing.T) { //nolint:paralleltest // replaces the 
 	if code != 0 {
 		t.Fatalf("code=%d stderr=%q", code, errOut)
 	}
-	if !strings.Contains(errOut, "embedding 42 documents for dense search") {
+	if !strings.Contains(errOut, "embedding 47 documents for dense search") {
 		t.Fatalf("backfill notice: %q", errOut)
 	}
 	if !strings.HasPrefix(out, "dense: gate=relaxed (no lexical hit matched every query term) → RRF k=5, lexical 1 : dense 1") ||
@@ -123,15 +123,15 @@ func TestSearchDenseFused(t *testing.T) { //nolint:paralleltest // replaces the 
 		t.Fatalf("json: %q", out)
 	}
 	out, _, code = run(t, "--root", dir, "embed", "index")
-	if code != 0 || !strings.HasPrefix(out, "embedded 0 documents") || !strings.Contains(out, "42 of 42 have vectors") {
+	if code != 0 || !strings.HasPrefix(out, "embedded 0 documents") || !strings.Contains(out, "47 of 47 have vectors") {
 		t.Fatalf("embed index: code=%d out=%q", code, out)
 	}
 	out, _, code = run(t, "--root", dir, "--format", "json", "embed", "index")
-	if code != 0 || !strings.Contains(out, `"vectors":42`) {
+	if code != 0 || !strings.Contains(out, `"vectors":47`) {
 		t.Fatalf("embed index json: %q", out)
 	}
 	out, _, code = run(t, "--root", dir, "embed", "status")
-	if code != 0 || !strings.Contains(out, "vectors    42 of 42") || !strings.Contains(out, `search.dense = "auto"`) {
+	if code != 0 || !strings.Contains(out, "vectors    47 of 47") || !strings.Contains(out, `search.dense = "auto"`) {
 		t.Fatalf("status: %q", out)
 	}
 }
@@ -149,16 +149,16 @@ func withInline(t *testing.T, lim index.VectorLimit) {
 // leaves some missing says so.
 func TestSearchDenseFillsInSteps(t *testing.T) { //nolint:paralleltest // replaces package-level loader and limit
 	withFakeModel(t)
-	withInline(t, index.VectorLimit{Max: 10}) // the fixture has 42 documents without vectors
+	withInline(t, index.VectorLimit{Max: 10}) // the fixture has 47 documents without vectors
 	dir := denseInstance(t)
 	for i, want := range []struct {
 		warning string
 		dense   bool
 	}{
-		{"32 of 42 still need one; results are lexical only", false},
-		{"22 of 42 still need one", false},
-		{"12 of 42 still need one", false},
-		{"dense search is incomplete: 2 of 42 documents", true},
+		{"37 of 47 still need one; results are lexical only", false},
+		{"27 of 47 still need one", false},
+		{"17 of 47 still need one", false},
+		{"dense search is incomplete: 7 of 47 documents", true},
 		{"", true},
 		{"", true},
 	} {
@@ -219,14 +219,14 @@ func TestSearchHealsAfterLargeMerge(t *testing.T) { //nolint:paralleltest // rep
 		}
 		return out, errOut
 	}
-	if _, errOut := search(); !strings.Contains(errOut, "incomplete: 115 of 1342 documents") {
+	if _, errOut := search(); !strings.Contains(errOut, "incomplete: 115 of 1347 documents") {
 		t.Fatalf("first search: %q", errOut)
 	}
 	for i := range 2 {
 		if _, errOut := search(); strings.Contains(errOut, "warning:") {
 			t.Fatalf("search %d after the first warned: %q", i+1, errOut)
 		}
-		if line := vectorsLine(t, dir); !strings.HasPrefix(line, "1342 of 1342") {
+		if line := vectorsLine(t, dir); !strings.HasPrefix(line, "1347 of 1347") {
 			t.Fatalf("not healed: %q", line)
 		}
 	}
@@ -249,7 +249,7 @@ func TestSearchesHealTogether(t *testing.T) { //nolint:paralleltest // replaces 
 		}
 		wg.Wait()
 	}
-	if line := vectorsLine(t, dir); !strings.HasPrefix(line, "1342 of 1342") {
+	if line := vectorsLine(t, dir); !strings.HasPrefix(line, "1347 of 1347") {
 		t.Fatalf("not healed: %q", line)
 	}
 }

@@ -70,6 +70,9 @@ type Explain struct {
 	// ProjectRank is the rank among the records of the projects the query
 	// names (named.go; 0 = not in that list).
 	ProjectRank int `json:"project_rank,omitempty"`
+	// Reserved: the script that fits the query best, listed as an extra row
+	// (scriptslot.go).
+	Reserved bool `json:"reserved,omitempty"`
 }
 
 // Hit is one ranked result.
@@ -103,6 +106,9 @@ type Hit struct {
 	Departures []string `json:"departures,omitempty"`
 	rowid      int64
 	relaxed    bool    // reached only through the relaxed (any-term) stage
+	unfit      bool    // a script that does not fit the query (scriptslot.go)
+	reserved   bool    // the picked script
+	bm25       float64 // the raw lexical score (0 = not a lexical hit)
 	raw        float64 // the lexical score before rounding and the scope factor
 	rank       float64 // the final ranking key (scope factor applied)
 	scopeMult  float64 // the scope factor (0 = not in any scope)
@@ -228,9 +234,7 @@ func (s *Searcher) search(ctx context.Context, req Request) (*Result, error) {
 			res.Stale++
 		}
 	}
-	if len(hits) > req.Limit {
-		hits = hits[:req.Limit]
-	}
+	hits = cutListing(hits, req.Limit)
 	s.markDrift(ctx, hits)
 	s.markDepartures(ctx, hits)
 	res.Hits = hits
@@ -489,7 +493,7 @@ func (s *Searcher) hydrate(ctx context.Context, cands map[int64]*candidate, w *w
 		c := cands[h.rowid]
 		s.score(&h, c, req.Explain)
 		req.scopes.apply(&h, topic.String, req.fusing)
-		h.relaxed = c.relaxed
+		h.relaxed, h.bm25 = c.relaxed, c.bm25
 		hits = append(hits, h)
 	}
 	if err := rows.Err(); err != nil {

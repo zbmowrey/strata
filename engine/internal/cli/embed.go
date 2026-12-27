@@ -140,7 +140,7 @@ func (a *app) printEmbedStatus(st embedStatus) error {
 	}
 	if st.Instance {
 		lines = append(lines, "dense      search.dense = \""+st.Dense+"\"",
-			fmt.Sprintf("vectors    %d of %d documents (shards and inbox items)", st.Vectors, st.Eligible))
+			fmt.Sprintf("vectors    %d of %d documents (shards, inbox items and scripts)", st.Vectors, st.Eligible))
 	}
 	for _, l := range lines {
 		if err := a.printf("%s\n", l); err != nil {

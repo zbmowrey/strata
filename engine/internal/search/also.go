@@ -8,7 +8,8 @@ const MaxAlso = 4
 // Interleave merges the results of several wordings of one question (strata
 // search --also, R-29 in know): ids interleave round-robin across the
 // rankings, the first wording first, without duplicates, and the merged list
-// is cut to limit (no cut when limit <= 0). Each hit keeps its own score and
+// is cut to limit, plus the row reserved for a script (cutListing; no cut
+// when limit <= 0). Each hit keeps its own score and
 // explanation; Via names the wording that found it first. Dense and
 // suggestions come from the first result; latencies add up.
 func Interleave(rs []*Result, queries []string, limit int) *Result {
@@ -39,8 +40,8 @@ func Interleave(rs []*Result, queries []string, limit int) *Result {
 		out.Stale = max(out.Stale, r.Stale)
 		out.MS += r.MS
 	}
-	if limit > 0 && len(out.Hits) > limit {
-		out.Hits = out.Hits[:limit]
+	if limit > 0 {
+		out.Hits = cutListing(out.Hits, limit)
 	}
 	if len(out.Hits) == 0 {
 		out.Suggestions = rs[0].Suggestions
