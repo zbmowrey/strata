@@ -168,6 +168,9 @@ func (h *handler) decideOwn(s *State, gr GateResult) outcome {
 			s.StopBlocks++
 		default:
 			msg := fmt.Sprintf("✗ %s unresolved — see strata check", render.Plural(gr.Blocking, "blocking finding"))
+			for _, note := range gr.ScanNotes {
+				msg += "\n" + note
+			}
 			return outcome{stdout: systemMessage(msg), stderr: msg + "\n", label: "abandoned"}
 		}
 		return outcome{stdout: blockJSON(gr.Report), label: labelBlocked}

@@ -123,6 +123,8 @@ func TestPreSnapshotLiveHolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = lock.Unlock() }()
+	// The leader has advanced the epoch but has yet to publish data.
+	testutil.WriteFile(t, root, filepath.Join(SessionDir, ".pre-bash.epoch"), "scanning")
 	testutil.WriteFile(t, root, "fresh", "new")
 	h := handler{ctx: context.Background(), inst: &config.Instance{Root: root}}
 	done := make(chan []byte, 1)
@@ -133,7 +135,7 @@ func TestPreSnapshotLiveHolder(t *testing.T) {
 		if json.Unmarshal(b, &files) != nil || files["fresh"] == "" {
 			t.Fatal("no private fallback")
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Second):
 		t.Fatal("waited for live leader")
 	}
 }

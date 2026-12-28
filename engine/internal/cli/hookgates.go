@@ -50,7 +50,7 @@ func runHookGates(ctx context.Context, inst *config.Instance, req hooks.GateRequ
 		rules[f.Gate+"/"+f.Rule]++
 		blocked = append(blocked, hooks.Blocked{Gate: f.Gate, Rule: f.Rule, File: f.File})
 	}
-	return hooks.GateResult{Report: gates.Format(rep), Hash: gates.SetHash(rep.Blocking), Rules: rules, Blocked: blocked, Blocking: len(rep.Blocking), NotYours: notYours}, nil
+	return hooks.GateResult{Report: gates.Format(rep), ScanNotes: rep.ScanNotes(), Hash: gates.SetHash(rep.Blocking), Rules: rules, Blocked: blocked, Blocking: len(rep.Blocking), NotYours: notYours}, nil
 }
 
 // splitNotYours moves blocking findings in files another session changed

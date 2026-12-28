@@ -119,7 +119,8 @@ func (b *Baseline) apply(fs []finding.Finding, fp *Fingerprinter, covered func(f
 	}
 	for i := range fs {
 		e := BaselineEntry{Rule: fs[i].Rule, File: fs[i].File, Fingerprint: fp.Of(&fs[i])}
-		if pool[e] > 0 {
+		// Older baselines could record tool failures. Never let those hide a broken check.
+		if e.Rule != ruleCrashed && pool[e] > 0 {
 			pool[e]--
 			baselined++
 			continue

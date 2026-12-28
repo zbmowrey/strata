@@ -112,6 +112,24 @@ func TestTimeoutBlocksBeforeTheHookIsKilled(t *testing.T) {
 	}
 }
 
+func TestBaselinedScanNote(t *testing.T) {
+	t.Parallel()
+	r := slowGates(t, `baseline = "baseline.json"
+parser = "gitleaks-json"
+`)
+	if n, err := AcceptBaseline(t.Context(), r.Inst, r.Cfg, "secrets", true); err != nil || n != 1 {
+		t.Fatalf("baseline: %d %v", n, err)
+	}
+	r.Cfg.Gates[0].TimeoutBlocks = true
+	rep, err := r.Run(t.Context(), Request{Stage: StageStop, Files: []string{slowFile}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Baselined != 1 || !strings.Contains(Format(rep), "secrets: the secret scan stopped") {
+		t.Errorf("missing baselined scan note: %s", Format(rep))
+	}
+}
+
 // A baseline entry never stands for a check that did not finish.
 func TestTimeoutIsNeverBaselined(t *testing.T) {
 	t.Parallel()
