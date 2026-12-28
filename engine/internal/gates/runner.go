@@ -45,6 +45,7 @@ type Runner struct {
 	NoCache bool
 
 	scanLock string    // overrides userScanLock, so that tests wait for no real scan
+	tmp      string    // overrides os.TempDir for the staged copies, for tests
 	tree     treeCache // per-Run snapshot of the working tree (tree.go)
 }
 

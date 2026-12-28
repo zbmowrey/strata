@@ -3,6 +3,7 @@ package gates
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -34,7 +35,9 @@ import (
 // no second gitleaks.
 
 const (
-	stagedPrefix = "gitleaks-staged-"
+	// stagedPrefix names the copies, which lie in the temporary directory: the
+	// tree scan of this or another run must not come across them.
+	stagedPrefix = "strata-staged-"
 	// staleMirror is the age at which a copy left by a killed run is removed;
 	// a younger one may belong to a commit running now.
 	staleMirror = time.Hour
@@ -47,9 +50,10 @@ type stagedFile struct {
 	oid string
 }
 
-// scansStaged reports whether g gets the staged content besides the tree.
+// scansStaged reports whether g gets the staged content besides the tree. A
+// gate that runs once per module, each with rules of its own, does not.
 func (g *Gate) scansStaged(req Request) bool {
-	return req.Stage == StageCommit && g.Scope == ScopeRepo && isTreeScan(g, g.stagedArgv(req))
+	return req.Stage == StageCommit && g.Module == "" && g.Scope == ScopeRepo && isTreeScan(g, g.stagedArgv(req))
 }
 
 func (g *Gate) stagedArgv(req Request) []string {
@@ -142,12 +146,29 @@ func (r *Runner) scanStaged(ctx context.Context, g *Gate, req Request, files []s
 // holdInterrupts ends the returned context on a signal that would end the
 // process; resume then ends it, once the caller has cleaned up.
 func holdInterrupts(ctx context.Context) (held context.Context, resume func()) {
-	held, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	fatal := slices.DeleteFunc([]os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP}, signal.Ignored)
+	if len(fatal) == 0 {
+		return ctx, func() {} // Notify would take none to mean all
+	}
+	held, cancel := context.WithCancel(ctx)
+	caught := make(chan os.Signal, 1)
+	signal.Notify(caught, fatal...)
+	var got os.Signal
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		select {
+		case got = <-caught:
+			cancel()
+		case <-held.Done():
+		}
+	}()
 	return held, func() {
-		interrupted := held.Err() != nil && ctx.Err() == nil
-		stop()
-		if p, err := os.FindProcess(os.Getpid()); err == nil && interrupted {
-			_ = p.Signal(os.Interrupt)
+		cancel()
+		<-done
+		signal.Stop(caught)
+		if p, err := os.FindProcess(os.Getpid()); err == nil && got != nil {
+			_ = p.Signal(got)
 		}
 	}
 }
@@ -166,86 +187,113 @@ type stagedScan struct {
 	known map[digest]bool // content the tree scan found clean, by path
 }
 
-// round copies files into a private directory and scans it. It returns the
-// files whose copy would replace another one (names that differ only in case,
-// on a file system that ignores it); they need a round of their own.
+// mirror is a private directory: the copies of one round under tree, and
+// rewritten configs beside it.
+type mirror struct {
+	dir   string
+	made  map[string]bool // directories made under tree, by their exact name
+	given []scanned
+}
+
+func (m *mirror) tree() string { return filepath.Join(m.dir, "tree") }
+
+// round copies files into a mirror and scans it. It returns the files that
+// clash with another one there (names that differ only in case, on a file
+// system that ignores it); they need a round of their own.
 func (s *stagedScan) round(ctx context.Context, files []stagedFile) (status string, fs []finding.Finding, rest []stagedFile, err error) {
-	mirror, err := s.newMirror()
-	if err != nil {
-		return "", nil, nil, err
-	}
-	defer func() { _ = os.RemoveAll(mirror) }()
-	var given []scanned
+	var m *mirror
+	defer func() {
+		if m != nil {
+			_ = os.RemoveAll(m.dir)
+		}
+	}()
 	err = s.r.eachBlob(ctx, files, func(f stagedFile, raw []byte) error {
 		sum := sha256.Sum256(raw)
 		if s.known[newDigest("content", f.rel, hex.EncodeToString(sum[:]))] {
 			return nil
 		}
-		copied, err := writeNew(mirror, f.rel, raw)
-		switch {
-		case err != nil:
-			return err
-		case copied:
-			given = append(given, scanned{rel: f.rel, size: int64(len(raw))})
-		default:
-			rest = append(rest, f)
+		if m == nil {
+			var err error
+			if m, err = s.r.newMirror(); err != nil {
+				return err
+			}
 		}
-		return nil
+		err := m.add(f.rel, raw)
+		if errors.Is(err, os.ErrExist) {
+			rest = append(rest, f)
+			return nil
+		}
+		return err
 	})
-	if err != nil || len(given) == 0 {
+	if err != nil || m == nil {
 		return StatusCached, nil, nil, err
 	}
-	status, fs, err = s.scan(ctx, mirror, given)
+	status, fs, err = s.scan(ctx, m)
 	return status, fs, rest, err
 }
 
-func (s *stagedScan) newMirror() (string, error) {
-	dir := s.r.Inst.Path(filepath.FromSlash(CacheDir))
-	old, _ := filepath.Glob(filepath.Join(dir, stagedPrefix+"*"))
+// newMirror makes an empty mirror and removes old ones a killed run left.
+func (r *Runner) newMirror() (*mirror, error) {
+	tmp := cmp.Or(r.tmp, os.TempDir())
+	old, _ := filepath.Glob(filepath.Join(tmp, stagedPrefix+"*"))
 	for _, d := range old {
 		if fi, err := os.Lstat(d); err == nil && time.Since(fi.ModTime()) > staleMirror {
 			_ = os.RemoveAll(d)
 		}
 	}
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		return "", fmt.Errorf("mirror: %w", err)
-	}
-	mirror, err := os.MkdirTemp(dir, stagedPrefix)
+	dir, err := os.MkdirTemp(tmp, stagedPrefix)
 	if err != nil {
-		return "", fmt.Errorf("mirror: %w", err)
+		return nil, fmt.Errorf("mirror: %w", err)
 	}
-	return mirror, nil
+	m := &mirror{dir: dir, made: map[string]bool{".": true}}
+	if err := os.Mkdir(m.tree(), 0o700); err != nil {
+		_ = os.RemoveAll(dir)
+		return nil, fmt.Errorf("mirror: %w", err)
+	}
+	return m, nil
 }
 
-// writeNew writes raw at rel below mirror; copied is false when something
-// that is not this file already has the name.
-func writeNew(mirror, rel string, raw []byte) (copied bool, err error) {
-	p := filepath.Join(mirror, filepath.FromSlash(rel))
-	err = os.MkdirAll(filepath.Dir(p), 0o700)
-	if err == nil {
-		if _, serr := os.Lstat(p); serr == nil {
-			return false, nil
-		}
-		err = os.WriteFile(p, raw, 0o600)
+// add writes raw at rel. The error is os.ErrExist when the name, or that of a
+// directory above it, is taken by one that is spelled differently.
+func (m *mirror) add(rel string, raw []byte) error {
+	if err := m.mkdir(path.Dir(rel)); err != nil {
+		return err
 	}
-	if errors.Is(err, syscall.ENOTDIR) {
-		return false, nil
-	}
+	out, err := os.OpenFile(filepath.Join(m.tree(), filepath.FromSlash(rel)), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
-		return false, fmt.Errorf("mirror: %w", err)
+		return fmt.Errorf("mirror: %w", err)
 	}
-	return true, nil
+	_, err = out.Write(raw)
+	if err = errors.Join(err, out.Close()); err != nil {
+		return fmt.Errorf("mirror: %w", err)
+	}
+	m.given = append(m.given, scanned{rel: rel, size: int64(len(raw))})
+	return nil
 }
 
-// scan runs the gate's command in mirror. Fingerprints for the baseline come
-// from the staged text, which the working tree may no longer hold.
-func (s *stagedScan) scan(ctx context.Context, mirror string, given []scanned) (string, []finding.Finding, error) {
-	base := s.r.Inst.Path(filepath.FromSlash(s.g.Workdir))
-	dir := filepath.Join(mirror, filepath.FromSlash(s.g.Workdir))
-	argv, conf := mirroredArgv(s.argv, base)
-	linkExtended(conf, base, dir)
+func (m *mirror) mkdir(rel string) error {
+	if m.made[rel] {
+		return nil
+	}
+	if err := m.mkdir(path.Dir(rel)); err != nil {
+		return err
+	}
+	if err := os.Mkdir(filepath.Join(m.tree(), filepath.FromSlash(rel)), 0o700); err != nil {
+		return fmt.Errorf("mirror: %w", err)
+	}
+	m.made[rel] = true
+	return nil
+}
+
+// scan runs the gate's command in m. Fingerprints for the baseline come from
+// the staged text, which the working tree may no longer hold.
+func (s *stagedScan) scan(ctx context.Context, m *mirror) (string, []finding.Finding, error) {
+	argv, err := m.argv(s.argv, s.r.Inst.Path(filepath.FromSlash(s.g.Workdir)))
+	if err != nil {
+		return "", nil, err
+	}
 	var log bytes.Buffer
-	status, fs := s.r.invoke(ctx, s.g, argv, child{dir: dir, throttle: true, stderr: &log})
+	status, fs := s.r.invoke(ctx, s.g, argv, child{dir: filepath.Join(m.tree(), filepath.FromSlash(s.g.Workdir)), throttle: true, stderr: &log})
 	for i := range fs {
 		if fs[i].File != "" {
 			fs[i].File = path.Join(s.g.Workdir, filepath.ToSlash(fs[i].File))
@@ -257,26 +305,31 @@ func (s *stagedScan) scan(ctx context.Context, mirror string, given []scanned) (
 	if line := unread(log.Bytes()); line != "" {
 		return "", nil, fmt.Errorf("gitleaks reported: %s", line)
 	}
-	if !intact(mirror, given) {
+	if !intact(m.tree(), m.given) {
 		return "", nil, errors.New("a copy vanished during the scan")
 	}
 	if s.g.Baseline != "" {
 		if b, err := LoadBaseline(s.r.Inst.Path(filepath.FromSlash(s.g.Baseline)), s.g.ID); err == nil {
-			fs, _, _ = b.apply(fs, NewFingerprinter(mirror), func(string) bool { return false })
+			fs, _, _ = b.apply(fs, NewFingerprinter(m.tree()), func(string) bool { return false })
 		}
 	}
 	return status, fs, nil
 }
 
-// chosen matches warnings about the user's own settings, not about a file
-// that gitleaks failed to read.
-var chosen = regexp.MustCompile(`^\S+ WRN (?:Invalid \.gitleaksignore entry|skipping file: too large) `)
+var (
+	// notRead matches gitleaks' messages about a file or directory it did not
+	// scan. Others are about its config, and refusing on those would refuse
+	// every commit.
+	notRead = regexp.MustCompile(`^\S+ \S+ (?:skipping|could |issue reading file|failed scan directory|partial scan)`)
+	// chosen matches what the gate's own command or rules leave out.
+	chosen = regexp.MustCompile(`^\S+ \S+ (?:skipping file: too large|skipping unknown archive type|Invalid \.gitleaksignore entry) `)
+)
 
-// unread returns the first line of gitleaks' log that may mean a file was
-// not read, or "".
+// unread returns the first line of gitleaks' log that says a file was not
+// read, or "".
 func unread(log []byte) string {
 	for line := range bytes.Lines(ansiColor.ReplaceAll(log, nil)) {
-		if line = bytes.TrimSpace(line); !chosen.Match(line) && !readAll(line) {
+		if line = bytes.TrimSpace(line); !readAll(line) && notRead.Match(line) && !chosen.Match(line) {
 			return string(line)
 		}
 	}
@@ -324,9 +377,7 @@ func mirroredArgv(argv []string, base string) (out []string, conf string) {
 		out = append(out, "--gitleaks-ignore-path", base)
 	}
 	if conf == "" {
-		if conf = abs(defaultConfig(base)); conf != "" {
-			out = append(out, flagConfig, conf)
-		}
+		conf = abs(defaultConfig(base))
 	}
 	// A higher level would hide the warning about a skipped file.
 	return append(out, "--log-level", "warn"), conf
@@ -344,25 +395,67 @@ func defaultConfig(base string) string {
 	return gitleaksConfig
 }
 
-// linkExtended links the configs that conf extends by a relative path into
-// dir, where gitleaks looks for them; it does not scan links. gitleaks itself
-// stops at a depth of two.
-func linkExtended(conf, base, dir string) {
-	for range 2 {
-		raw, err := os.ReadFile(conf) //nolint:gosec // G304: the gate's own gitleaks config
-		var c struct {
-			Extend struct {
-				Path string `toml:"path"`
-			} `toml:"extend"`
+// argv makes the gate's command, which ran in base, run in the mirror. Its
+// config may extend another by a path relative to base.
+func (m *mirror) argv(argv []string, base string) ([]string, error) {
+	out, conf := mirroredArgv(argv, base)
+	if text := os.Getenv("GITLEAKS_CONFIG_TOML"); conf == "" && text != "" {
+		conf = filepath.Join(m.dir, "env.toml")
+		if err := os.WriteFile(conf, []byte(text), 0o600); err != nil { //nolint:gosec // G703: a file in our own directory
+			return nil, fmt.Errorf("mirror: %w", err)
 		}
-		if err != nil || toml.Unmarshal(raw, &c) != nil || !filepath.IsLocal(c.Extend.Path) {
-			return
-		}
-		conf = filepath.Join(base, c.Extend.Path)
-		link := filepath.Join(dir, c.Extend.Path)
-		_ = os.MkdirAll(filepath.Dir(link), 0o700)
-		_ = os.Symlink(conf, link)
 	}
+	conf, err := m.absExtend(conf, base, 0)
+	if err != nil || conf == "" {
+		return out, err
+	}
+	return append(out, flagConfig, conf), nil // the last one counts
+}
+
+// maxExtend is how many configs gitleaks lets one extend, one after another.
+const maxExtend = 2
+
+// absExtend returns conf, or the path of a copy in which the configs it
+// extends are named by absolute paths. A config it cannot read is left for
+// gitleaks to report.
+func (m *mirror) absExtend(conf, base string, depth int) (string, error) {
+	raw, err := os.ReadFile(conf) //nolint:gosec // G304: the gate's own gitleaks config
+	var doc map[string]any
+	if err != nil || depth > maxExtend || toml.Unmarshal(raw, &doc) != nil {
+		return conf, nil //nolint:nilerr // gitleaks reports a config it cannot read
+	}
+	extend, _ := doc[foldKey(doc, "extend")].(map[string]any)
+	key := foldKey(extend, "path")
+	named, _ := extend[key].(string)
+	if named == "" {
+		return conf, nil
+	}
+	abs := named
+	if !filepath.IsAbs(abs) {
+		abs = filepath.Join(base, abs)
+	}
+	if abs, err = m.absExtend(abs, base, depth+1); err != nil || abs == named {
+		return conf, err
+	}
+	extend[key] = abs
+	if raw, err = toml.Marshal(doc); err != nil {
+		return "", fmt.Errorf("config %s: %w", conf, err)
+	}
+	out := filepath.Join(m.dir, "config-"+strconv.Itoa(depth)+".toml")
+	if err := os.WriteFile(out, raw, 0o600); err != nil {
+		return "", fmt.Errorf("mirror: %w", err)
+	}
+	return out, nil
+}
+
+// foldKey finds a key as gitleaks does, in any case.
+func foldKey(m map[string]any, name string) string {
+	for k := range m {
+		if strings.EqualFold(k, name) {
+			return k
+		}
+	}
+	return name
 }
 
 // eachBlob calls fn with the content of every file, read from git's object
