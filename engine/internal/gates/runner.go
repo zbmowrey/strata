@@ -235,17 +235,23 @@ func (r *Runner) runGate(ctx context.Context, g *Gate, req Request) GateResult {
 	g.label(fs)
 	res.Findings, res.ToolFailed = fs, g.hasFailed()
 	res.cutScan = res.cutScan || g.cutShort(fs)
-	for _, f := range fs {
-		if g.blocks(f) {
-			res.Blocking++
-		}
-	}
+	res.Blocking = g.countBlocking(fs)
 	if res.Status == StatusPass && len(fs) > 0 {
 		res.Status = StatusFail
 	}
 	res.MS = time.Since(start).Milliseconds()
 	r.emit(g, req.Stage, res)
 	return res
+}
+
+func (g *Gate) countBlocking(fs []finding.Finding) int {
+	count := 0
+	for _, f := range fs {
+		if g.blocks(f) {
+			count++
+		}
+	}
+	return count
 }
 
 // label names the gate, and its docs where a finding has none.
