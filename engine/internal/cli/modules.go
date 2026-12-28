@@ -319,8 +319,7 @@ func (a *app) searchStore(ctx context.Context, inst *config.Instance, name strin
 
 // showModules resolves the ids this instance lacks and a declared module
 // prefixes ("<module>:<id>") in that module's copy. An id of this instance
-// always wins. The documents are marked with their module and get what this
-// instance's left of the budget. A module that cannot be opened costs
+// always wins. The documents are marked with their module. A module that cannot be opened costs
 // only its own ids: the error comes back after the rest is resolved.
 func (a *app) showModules(ctx context.Context, inst *config.Instance, req search.ShowRequest, res *search.ShowResult) (failed error) {
 	missing, given := res.Missing, req.IDs
@@ -338,11 +337,7 @@ func (a *app) showModules(ctx context.Context, inst *config.Instance, req search
 		}
 		asked[decl.Name] = append(asked[decl.Name], id)
 	}
-	budget := req.Budget
 	for _, name := range names {
-		if budget > 0 {
-			req.Budget = max(budget-search.ShownTokens(res.Docs), 1)
-		}
 		req.IDs = asked[name]
 		got, label, err := a.showInModule(ctx, inst, name, req)
 		if err != nil {
@@ -379,7 +374,6 @@ func orderAsGiven(docs []search.ShownDoc, ids []string) {
 // addModuleDocs appends what a module's copy answered, its ids prefixed.
 func addModuleDocs(res, got *search.ShowResult, name, label string) {
 	for _, d := range got.Docs {
-		d.Truncated = strings.Replace(d.Truncated, "show "+d.ID, "show "+name+":"+d.ID, 1)
 		d.ID, d.Module = name+":"+d.ID, label
 		if d.Requested != "" { // empty on a linked document
 			d.Requested = name + ":" + d.Requested

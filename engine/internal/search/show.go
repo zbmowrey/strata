@@ -155,7 +155,7 @@ func finish(res *ShowResult, req ShowRequest) {
 		}
 		applyMode(d, d.mode)
 	}
-	applyBudget(res, req.Budget)
+	res.ApplyBudget(req.Budget)
 }
 
 func (s *Searcher) appendLinked(ctx context.Context, root string, depth int, printed []string, res *ShowResult) error {
@@ -317,7 +317,7 @@ func applyMode(d *ShownDoc, mode ShowMode) {
 	}
 }
 
-// ShownTokens estimates what docs take of a budget, as applyBudget counts it.
+// ShownTokens estimates what docs take of a budget, as ApplyBudget counts it.
 func ShownTokens(docs []ShownDoc) int {
 	used := 0
 	for _, d := range docs {
@@ -326,10 +326,10 @@ func ShownTokens(docs []ShownDoc) int {
 	return used / 4
 }
 
-// applyBudget enforces a token budget (≈ bytes/4): linked documents are
+// ApplyBudget enforces a token budget (≈ bytes/4): linked documents are
 // dropped from the tail first; requested documents are truncated at a
 // section boundary with a marker.
-func applyBudget(res *ShowResult, budget int) {
+func (res *ShowResult) ApplyBudget(budget int) {
 	if budget <= 0 {
 		return
 	}

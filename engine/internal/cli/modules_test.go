@@ -14,6 +14,7 @@ import (
 	"github.com/zbmowrey/strata/engine/internal/fsutil"
 	"github.com/zbmowrey/strata/engine/internal/gitenv"
 	"github.com/zbmowrey/strata/engine/internal/index"
+	"github.com/zbmowrey/strata/engine/internal/search"
 	"github.com/zbmowrey/strata/engine/internal/testutil"
 )
 
@@ -818,5 +819,51 @@ func TestModuleSkippedRefresh(t *testing.T) {
 	}
 	if out := check(false, explicit...); !strings.Contains(out, "blue:crimson") {
 		t.Fatal(out)
+	}
+}
+
+func quartzStores(t *testing.T, body string) (home, red string) {
+	t.Helper()
+	home, red = t.TempDir(), t.TempDir()
+	const cfg = "[search]\nmodule_limit=2\ndense='off'\n"
+	testutil.WriteFile(t, home, ".strata/config.toml", cfg)
+	for name, dir := range map[string]string{"red": red, "blue": t.TempDir()} {
+		testutil.WriteFile(t, dir, ".strata/config.toml", cfg)
+		testutil.WriteFile(t, dir, "knowledge/ops/quartz.md", note("quartz", "Quartz protocol", body))
+		testutil.WriteFile(t, dir, "knowledge/ops/hub-ops.md", note("hub-ops", "Operations guide", ""))
+		mustRun(t, "--root", home, "modules", "register", name, dir, "--direct")
+	}
+	return home, red
+}
+
+func TestModuleShowBudget(t *testing.T) {
+	t.Parallel()
+	const line = "abcdefghij\n"
+	home, _ := quartzStores(t, "[[hub-ops]]\n"+strings.Repeat(line, 200))
+	for _, ids := range [][2]string{{"red:quartz", "blue:quartz"}, {"blue:quartz", "red:quartz"}} {
+		show := func(budget string) []search.ShownDoc {
+			raw := mustRun(t, "--root", home, "show", ids[0], ids[1], "--links", "1", "--budget", budget, "--format", "json")
+			var res search.ShowResult
+			if err := json.Unmarshal([]byte(raw), &res); err != nil {
+				t.Fatal(err)
+			}
+			return res.Docs
+		}
+		if docs := show("0"); len(docs) != 4 || !docs[2].Linked || !docs[3].Linked {
+			t.Fatal("expected two linked notes")
+		}
+		docs := show("300")
+		if len(docs) != 2 {
+			t.Fatal("links should yield first")
+		}
+		a, b := len(docs[0].Content), len(docs[1].Content)
+		if search.ShownTokens(docs) > 300 || a-b > len(line) || b-a > len(line) {
+			t.Errorf("%v: %d tokens, shares %d/%d", ids, search.ShownTokens(docs), a, b)
+		}
+		for i, d := range docs {
+			if d.ID != ids[i] || !strings.Contains(d.Truncated, "show "+ids[i]) {
+				t.Errorf("unexpected %s %s", d.ID, d.Truncated)
+			}
+		}
 	}
 }

@@ -91,6 +91,9 @@ func (a *app) runShow(ctx context.Context, req search.ShowRequest, format, qid s
 	if req.Today.IsZero() {
 		req.Today = a.now()
 	}
+	// Budget once, after all stores have contributed their documents.
+	budget := req.Budget
+	req.Budget = 0
 	var res *search.ShowResult
 	healed, err := ix.Healed(ctx, func() (e error) { res, e = search.New(ix).Show(ctx, inst.Root, req); return e })
 	if healed {
@@ -100,6 +103,7 @@ func (a *app) runShow(ctx context.Context, req search.ShowRequest, format, qid s
 		return err
 	}
 	moduleErr := a.showModules(ctx, inst, req, res)
+	res.ApplyBudget(budget)
 	a.emitShow(inst, res, strings.TrimPrefix(qid, "q:"))
 	if moduleErr == nil {
 		moduleErr = a.reportMissing(res.Missing)
