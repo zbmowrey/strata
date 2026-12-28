@@ -167,9 +167,14 @@ func (s *Store) checkNewShard(in NewShardInput) (parts []string, id string, err 
 	if len(parts) < 3 {
 		return nil, "", fail.New(fail.Usage, "use <domain>/<topic>/<id>, e.g. testing/pytest/fixture-teardown", "bad shard path %q", in.Path)
 	}
+	dir := s.layout.Knowledge
 	for _, p := range parts[:len(parts)-1] {
 		if p == "" || strings.HasPrefix(p, "_") || strings.HasPrefix(p, ".") {
 			return nil, "", fail.New(fail.Usage, "domains and topics are plain names (no _ or . prefix)", "bad shard path %q", in.Path)
+		}
+		dir = path.Join(dir, p)
+		if s.layout.SkipsDir(dir) {
+			return nil, "", fail.New(fail.Usage, "choose a different directory", "bad shard path %q: the corpus skips directory %q", in.Path, dir)
 		}
 	}
 	id = parts[len(parts)-1]
