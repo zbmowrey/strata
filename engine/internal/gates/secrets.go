@@ -226,6 +226,7 @@ type secretScan struct {
 	store  string // file name of the clean set for these rules
 	rules  digest // state of the files behind the rules, see fileState
 	start  time.Time
+	missed []string // files this run could not open
 }
 
 // Keep the expected digest outside the checkout. A checksum inside the
@@ -278,6 +279,14 @@ func (r *Runner) treeConfig(g *Gate, argv []string) (conf string, ok bool) {
 		conf = r.Inst.Path(conf)
 	}
 	return conf, ok
+}
+
+// replayable reports whether a cached result may stand in for running argv.
+// The cache key does not cover all that a whole-tree gitleaks scan reads
+// (.git, rules outside the repository, a file whose rights changed), so there
+// a cached result may refuse again but never pass.
+func (g *Gate) replayable(argv []string, cached []finding.Finding) bool {
+	return g.Scope != ScopeRepo || !isTreeScan(g, argv) || (g.Baseline == "" && slices.ContainsFunc(cached, g.blocks))
 }
 
 // splits reports whether the gate's scan can run incrementally.
@@ -418,17 +427,25 @@ func gitleaksFlags(args []string) (conf string, ok bool) {
 
 // splittable reports whether a config is self-contained and keeps gitleaks
 // out of what the incremental scan never offers it: strata's derived data,
-// and .git, which only gitleaks' default allowlist skips.
+// and .git, which only gitleaks' default allowlist skips. gitleaks ignores
+// the case of keys, so any spelling but the usual one gets a whole scan.
 func (r *Runner) splittable(raw []byte) bool {
-	var c struct {
-		Extend struct {
-			UseDefault bool   `toml:"useDefault"`
-			Path       string `toml:"path"`
-			URL        string `toml:"url"`
-		} `toml:"extend"`
+	var conf map[string]any
+	if toml.Unmarshal(raw, &conf) != nil {
+		return false
 	}
-	return toml.Unmarshal(raw, &c) == nil && c.Extend.UseDefault && c.Extend.Path == "" && c.Extend.URL == "" &&
-		strings.Contains(string(raw), scaffold.GitleaksAllowlist(r.Inst.Config.Paths))
+	for k := range conf {
+		if k != "extend" && strings.EqualFold(k, "extend") {
+			return false
+		}
+	}
+	extend, _ := conf["extend"].(map[string]any)
+	for k := range extend {
+		if k != "useDefault" && k != "disabledRules" {
+			return false
+		}
+	}
+	return extend["useDefault"] == true && strings.Contains(string(raw), scaffold.GitleaksAllowlist(r.Inst.Config.Paths))
 }
 
 func (s *secretScan) cachePath(name string) string {
@@ -504,7 +521,7 @@ func (s *secretScan) run(ctx context.Context) (string, []finding.Finding) {
 	if status != StatusPass {
 		return status, all
 	}
-	if !complete || len(pending) > 0 || !s.sameRules(ctx) {
+	if !complete || len(pending) > 0 || s.missedBack() || !s.sameRules(ctx) {
 		return s.first(ctx, all)
 	}
 	s.save(clean)
@@ -530,6 +547,7 @@ func (s *secretScan) batch(ctx context.Context, clean *cleanFiles, files []scann
 	for _, f := range files {
 		f, err := s.copyFile(root, f)
 		if errors.Is(err, errUnreadable) {
+			s.missed = append(s.missed, f.rel)
 			continue
 		}
 		if err != nil {
@@ -592,6 +610,7 @@ func (s *secretScan) collect(known *cleanFiles) (clean *cleanFiles, pending []sc
 		content, err := hashFileAt(s.r.Inst.Root, f.rel, io.Discard)
 		switch {
 		case errors.Is(err, errUnreadable):
+			s.missed = append(s.missed, f.rel)
 		case err != nil:
 			complete = false
 		case known.contents[content]:
@@ -601,6 +620,15 @@ func (s *secretScan) collect(known *cleanFiles) (clean *cleanFiles, pending []sc
 		}
 	}
 	return clean, pending, complete
+}
+
+// missedBack reports whether a file this run could not open can be read after
+// all, for example one that was moved away for a moment.
+func (s *secretScan) missedBack() bool {
+	return slices.ContainsFunc(s.missed, func(rel string) bool {
+		_, err := hashFileAt(s.r.Inst.Root, rel, io.Discard)
+		return !errors.Is(err, errUnreadable)
+	})
 }
 
 // copyFile gives gitleaks f as it is now and returns what it gave. When f

@@ -276,7 +276,7 @@ func (r *Runner) execute(ctx context.Context, g *Gate, req Request, files []stri
 	// its key also hashes all tracked files even for a one-file commit.
 	if !fixing && !r.NoCache && !r.splits(g, argv) {
 		key = r.cacheKey(ctx, g, argv, files) // "" = uncacheable this run
-		if c, ok := r.cacheGet(key, g.cacheMaxAge()); key != "" && ok {
+		if c, ok := r.cacheGet(key, g.cacheMaxAge()); key != "" && ok && g.replayable(argv, c) {
 			return StatusCached, c
 		}
 	}

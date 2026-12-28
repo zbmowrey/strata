@@ -242,6 +242,28 @@ func TestSecretsScanUnreadableFile(t *testing.T) {
 	wantLeaks(t, r, "ignored.txt", noteFile)
 }
 
+// A file that could not be opened at first but can be before the run ends
+// was there for a whole scan to read.
+func TestSecretsScanMissedFileComesBack(t *testing.T) {
+	t.Parallel()
+	if os.Getuid() == 0 {
+		t.Skip("root reads every file")
+	}
+	inst, dir := secretsRepo(t, map[string]string{noteFile: "ok"})
+	bin, log := fakeGitleaks(t)
+	r := secretsRunner(inst, bin)
+	wantLeaks(t, r)
+	p := filepath.Join(dir, "ignored.txt")
+	testutil.WriteFile(t, dir, "ignored.txt", leak)
+	if err := os.Chmod(p, 0); err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteFile(t, dir, noteFile, "edited")
+	misbehave(t, log, "chmod 600 '"+p+"'")
+	wantLeaks(t, r, "ignored.txt")
+	lastScan(t, log, 3, ".gitignore ignored.txt note.md")
+}
+
 // What one batch reports stands, whatever becomes of the rest of the run.
 func TestSecretsScanKeepsFindings(t *testing.T) {
 	t.Parallel()
@@ -284,6 +306,7 @@ func TestSecretsScanRealGitDirectory(t *testing.T) {
 	}
 	inst, dir := repo(t, map[string]string{noteFile: "ok", gitleaksConfig: scaffold.GitleaksAllowlist(config.Default().Paths) + fixtureRule})
 	r := secretsRunner(inst, bin)
+	wantLeaks(t, r)
 	testutil.WriteFile(t, dir, ".git/extra", "TEST_MARKER_123")
 	for range 2 {
 		wantLeaks(t, r, ".git/extra")
@@ -462,6 +485,7 @@ func TestSecretsScanFallsBackToWholeTree(t *testing.T) {
 		"unknown flag":  {conf: block, extra: []string{"--max-decode-depth", "2"}},
 		"extended file": {conf: "[extend]\nuseDefault = true\npath = \"other.toml\"\n" + own},
 		"own rules":     {conf: own},
+		"key case":      {conf: "[Extend]\nuseDefault = false\n" + block},
 		"no block":      {conf: scaffold.GitleaksHeader},
 		"broken config": {conf: block + "]"},
 		"hidden log":    {conf: block, extra: []string{"--log-level", "error"}},
@@ -477,7 +501,7 @@ func TestSecretsScanFallsBackToWholeTree(t *testing.T) {
 			testutil.WriteFile(t, dir, "ignored.txt", leak)
 			wantLeaks(t, r, "ignored.txt")
 			lastScan(t, log, 2, ".gitignore ignored.txt note.md")
-			// An unchanged tree answers from the whole-result cache.
+			// An unchanged tree is refused again from the whole-result cache.
 			want := 2
 			if tc.off {
 				want = 3
