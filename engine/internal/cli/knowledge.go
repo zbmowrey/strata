@@ -234,11 +234,12 @@ to file the item before the session stops.`,
 
 // relatedShard is one related shard in capture's output.
 type relatedShard struct {
-	ID    string  `json:"id"`
-	Type  string  `json:"type,omitempty"`
-	Title string  `json:"title"`
-	Path  string  `json:"path"`
-	Score float64 `json:"score"`
+	ID     string  `json:"id"`                // local filing target for --into
+	ShowID string  `json:"show_id,omitempty"` // qualified for show from the calling store
+	Type   string  `json:"type,omitempty"`
+	Title  string  `json:"title"`
+	Path   string  `json:"path"`
+	Score  float64 `json:"score"`
 	// Cosine is the embedding similarity of the capture to the shard, when
 	// the model and the shard's vector are available.
 	Cosine float64 `json:"cosine,omitempty"`
@@ -278,6 +279,9 @@ func (a *app) printCapture(ctx context.Context, rel, text, format string) error 
 	next := "strata file " + rel
 	if a.g.targetModule != "" {
 		next += " --module " + a.g.targetModule
+		for i := range related {
+			related[i].ShowID = a.g.targetModule + ":" + related[i].ID
+		}
 	}
 	if format == fmtJSON {
 		return render.JSON(a.io.Out, map[string]any{"v": 1, "path": rel, "related": related, "file": next})
@@ -287,9 +291,13 @@ func (a *app) printCapture(ctx context.Context, rel, text, format string) error 
 	}
 	width := a.width()
 	for _, r := range related {
-		line := "related: " + r.ID + "  " + render.OneLine(r.Title)
+		id := r.ShowID
+		if id == "" {
+			id = r.ID
+		}
+		line := "related: " + id + "  " + render.OneLine(r.Title)
 		if r.Duplicate {
-			line = fmt.Sprintf("related: %s  (likely duplicate, cosine %.2f)  %s", r.ID, r.Cosine, render.OneLine(r.Title))
+			line = fmt.Sprintf("related: %s  (likely duplicate, cosine %.2f)  %s", id, r.Cosine, render.OneLine(r.Title))
 		}
 		if err := a.printf("%s\n", render.Truncate(line, width)); err != nil {
 			return err

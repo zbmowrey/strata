@@ -537,6 +537,53 @@ func TestLiveModule(t *testing.T) {
 	}
 }
 
+func TestModuleCaptureRelated(t *testing.T) {
+	t.Parallel()
+	home, red := t.TempDir(), t.TempDir()
+	for dir, body := range map[string]string{home: "Home procedure", red: "Red procedure"} {
+		testutil.WriteFile(t, dir, ".strata/config.toml", "[search]\ndense='off'\n")
+		testutil.WriteFile(t, dir, "knowledge/ops/test/quartz.md", note("quartz", "Quartz protocol", body))
+	}
+	call := func(args ...string) string { return mustRun(t, append([]string{"--root", home}, args...)...) }
+	call("modules", "register", "red", red, "--direct")
+	for _, module := range []bool{false, true} {
+		args := []string{"capture", "quartz protocol"}
+		id, body, showID := "quartz", "Home procedure", ""
+		if module {
+			args = append(args, "--module", "red")
+			id, body, showID = "red:quartz", "Red procedure", "red:quartz"
+		}
+		out := call(args...)
+		_, rest, ok := strings.Cut(out, "related: ")
+		displayed, _, _ := strings.Cut(rest, " ")
+		if !ok || displayed != id || !strings.Contains(call("show", displayed), body) {
+			t.Errorf("capture: %s", out)
+		}
+		out = call(append(args, "--format", "json")...)
+		var res struct {
+			Related []struct {
+				ID     string
+				ShowID string `json:"show_id"`
+			}
+		}
+		if json.Unmarshal([]byte(out), &res) != nil || len(res.Related) != 1 || res.Related[0].ID != "quartz" || res.Related[0].ShowID != showID {
+			t.Errorf("json: %s", out)
+		}
+	}
+}
+
+func TestModuleCaptureDuplicate(t *testing.T) {
+	t.Setenv(NowEnv, "2026-11-07T12:00:00Z")
+	withModel(t, func() (denseModel, error) { return &fixedModel{vec: angleVec(0)}, nil })
+	home := t.TempDir()
+	testutil.WriteFile(t, home, ".strata/config.toml", "")
+	mustRun(t, "--root", home, "modules", "register", "red", vectorInstance(t, ""), "--direct")
+	out := mustRun(t, "--root", home, "capture", paraphrase, "--module", "red")
+	if !strings.Contains(out, "related: red:api-error-format  (likely duplicate,") {
+		t.Fatal(out)
+	}
+}
+
 func TestDirectModule(t *testing.T) {
 	t.Parallel()
 	home, app := t.TempDir(), t.TempDir()
