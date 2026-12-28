@@ -129,7 +129,9 @@ note, and whether its `main` still has the pin. One module that cannot be synced
   When a module has a hit, this repository heads the listing even with none, and telemetry records the search as one of
   its own notes. Each header gives its store's full count; `total` counts every local match but only the module hits
   listed, because `--limit` brings no more of them (`--module <name>` does).
-  A module without a readable copy is left out with a warning that names the sync command.
+  A module without a readable copy is left out with a warning that names the sync command (or, for a missing
+  live checkout, `strata modules status`). JSON output lists it in `skipped` as `{module, reason}`, the reason being
+  `not_synced` or `unavailable`. The exit code stays 0. Automatic listings carry no suggestions.
   `strata modules list --format json` includes each declared path for local authoring.
   Session start names the modules only when automatic search is enabled: those a search includes, and
   apart from them those without a readable copy. A standalone instance has no extra messaging.
@@ -137,9 +139,15 @@ note, and whether its `main` still has the pin. One module that cannot be synced
 - `--module local,pool` lists this repository's hits, then the module's, each under a header line.
   `--limit` is split between the stores, with at least one hit each. Scores of two stores are not comparable, so they are never
   merged. `all` stands for every declared module.
+- When some of several selected stores fail, the others' hits are still listed and the command exits 3; JSON output adds
+  `error` with `message`, `hint`, `code` and `modules` (the stores that failed). When none can be searched, or the one
+  selected store fails, there is no listing. A search of one store without a hit keeps its suggestions, with ids as `pool:<id>`.
+- When another process is refreshing a module's index, `search` and `show` say on stderr which module may be slightly stale.
 - Hits print as `pool:<id>`; `strata show pool:<id>` reads one. An id of this instance always wins.
+  `--budget` covers all documents of the call together, whichever store they come from. An id that cannot be read costs
+  only itself: JSON output is one object with `docs`, `missing` and `error`, and the exit code is that of the error.
 - `show` marks a module's note: it informs here, and its decisions and standards bind only work in
-  the provider. Its trust level is printed as the provider set it.
+  the provider. Its trust level is printed as the provider set it. `--brief` says so once per module.
 - The query and the ids shown are recorded in the consumer's telemetry, never in the provider's. The gardener does
   not count a search of modules alone as a gap in this instance's notes.
 
