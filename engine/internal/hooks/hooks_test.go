@@ -321,7 +321,9 @@ func TestStopLoopGuard(t *testing.T) {
 	var canBlock bool
 	env := Env{Gates: func(ctx context.Context, inst *config.Instance, req GateRequest) (GateResult, error) {
 		canBlock = req.CanBlock
-		return fakeGates(2, "same")(ctx, inst, req)
+		gr, err := fakeGates(2, "same")(ctx, inst, req)
+		gr.ScanNotes = []string{"secrets: list may be incomplete"}
+		return gr, err
 	}}
 	for i := range 3 {
 		r := run(t, "stop", stdin, env)
@@ -332,6 +334,9 @@ func TestStopLoopGuard(t *testing.T) {
 	r := run(t, "stop", stdin, env)
 	if canBlock || strings.Contains(r.out, `"decision":"block"`) || !strings.Contains(r.err, "✗ 2 blocking findings unresolved") {
 		t.Fatalf("abandon: out %q err %q", r.out, r.err)
+	}
+	if !strings.Contains(r.out, "may be incomplete") || !strings.Contains(r.err, "may be incomplete") {
+		t.Error("lost scan note on abandonment")
 	}
 	// Changed findings reset the guard.
 	if r := run(t, "stop", stdin, Env{Gates: fakeGates(1, "other")}); !strings.Contains(r.out, `"decision":"block"`) {

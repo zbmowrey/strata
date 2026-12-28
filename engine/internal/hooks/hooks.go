@@ -20,11 +20,12 @@ var Events = []string{sessionStart, preEdit, "post-edit", "pre-bash", "post-bash
 
 // GateResult is the outcome of running a gate stage.
 type GateResult struct {
-	Report   string // formatted findings (docs/spec/06 §3), empty when clean
-	Hash     string // stable hash of the blocking finding set
-	Rules    map[string]int
-	Blocked  []Blocked // the blocking findings, for the lapse record
-	Blocking int
+	ScanNotes []string
+	Report    string // formatted findings (docs/spec/06 §3), empty when clean
+	Hash      string // stable hash of the blocking finding set
+	Rules     map[string]int
+	Blocked   []Blocked // the blocking findings, for the lapse record
+	Blocking  int
 	// NotYours are the findings that would block but sit in files another
 	// session changed last (GateRequest.NotYours): advisory here.
 	NotYours []Blocked

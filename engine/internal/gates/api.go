@@ -76,6 +76,11 @@ func AcceptBaseline(ctx context.Context, inst *config.Instance, cfg *Config, id 
 	if err != nil {
 		return 0, err
 	}
+	for _, f := range res.Findings {
+		if f.Rule == ruleCrashed {
+			return 0, fail.New(fail.Runtime, f.FixHint, "gate %q failed to run successfully; nothing was recorded", id)
+		}
+	}
 	if _, timeouts := g.splitTimeouts(res.Findings); len(timeouts) > 0 {
 		return 0, fail.New(fail.Runtime, timeouts[0].FixHint, "gate %q did not finish in time; nothing was recorded", id)
 	}

@@ -870,6 +870,9 @@ parser = "golangci-json"
 				want, count := tc.status, 1
 				if want == StatusError {
 					count = i
+					if !strings.Contains(Format(rep), "--output.json.path=stdout") || strings.Contains(Format(rep), "private-marker") {
+						t.Error("missing safe JSON output guidance")
+					}
 					if len(g.Findings) != 1 || g.Findings[0].Rule != ruleCrashed || strings.Contains(g.Findings[0].Message, "private-marker") {
 						t.Errorf("run %d: expected a sanitized tool error", i)
 					}
@@ -884,5 +887,34 @@ parser = "golangci-json"
 				}
 			}
 		})
+	}
+}
+
+func TestBrokenReportBaseline(t *testing.T) {
+	t.Parallel()
+	inst, _ := repo(t, map[string]string{"a.go": "package a\n"})
+	bin := tool(t, "lint", `echo '{"Issues":'`)
+	cfg := cfgOf(t, `
+[[gate]]
+id = "lint"
+cmd = ["`+bin+`"]
+parser = "golangci-json"
+baseline = "baseline.json"
+`)
+	for _, accept := range []bool{false, true} {
+		if n, err := AcceptBaseline(t.Context(), inst, cfg, "lint", accept); err == nil || n != 0 {
+			t.Errorf("accepted tool failure: %d %v", n, err)
+		}
+	}
+	r := Runner{Inst: inst, Cfg: cfg}
+	req := Request{Stage: StageStop, Files: []string{"a.go"}}
+	_, fs := cfg.Gates[0].parseResult(Output{Stdout: []byte(`{"Issues":`)})
+	b := Baseline{Gate: "lint", Entries: []BaselineEntry{{Rule: ruleCrashed, Fingerprint: NewFingerprinter(inst.Root).Of(&fs[0])}}}
+	if err := b.Save(inst.Path("baseline.json")); err != nil {
+		t.Fatal(err)
+	}
+	rep, err := r.Run(t.Context(), req)
+	if err != nil || !rep.Blocked() {
+		t.Errorf("legacy baseline hid failure: %v", err)
 	}
 }
