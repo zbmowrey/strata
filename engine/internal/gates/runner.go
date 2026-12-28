@@ -261,7 +261,7 @@ func (r *Runner) execute(ctx context.Context, g *Gate, req Request, files []stri
 			return StatusCached, c
 		}
 	}
-	status, fs := r.runTool(ctx, g, argv)
+	status, fs := r.runBatched(ctx, g, cmd, files, argv)
 	if fixing && status == StatusPass {
 		status = StatusFixed
 	}
