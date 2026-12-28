@@ -175,6 +175,13 @@ func newModulesExportsCmd(a *app) *cobra.Command {
 	return cmd
 }
 
+type partialSearch struct {
+	error
+	modules []string
+}
+
+func (e *partialSearch) Unwrap() error { return e.error }
+
 // searchModules runs reqs in each selected store (modules.Local is this
 // instance) and lists the stores one after the other. Scores of different
 // stores are not comparable, so nothing is merged; the listing budget is
@@ -189,6 +196,8 @@ func (a *app) searchModules(ctx context.Context, inst *config.Instance, reqs []s
 		limit = inst.Config.Search.DefaultLimit
 	}
 	out := &search.Result{Query: reqs[0].Raw}
+	var failed []string
+	var problems []error
 	for i, name := range names {
 		share := limit / len(names)
 		if i < limit%len(names) {
@@ -196,10 +205,22 @@ func (a *app) searchModules(ctx context.Context, inst *config.Instance, reqs []s
 		}
 		label, res, err := a.searchStore(ctx, inst, name, reqs, max(share, 1), false)
 		if err != nil {
-			return nil, err
+			if len(names) == 1 {
+				return nil, err
+			}
+			failed = append(failed, name)
+			problems = append(problems, err)
+			continue
 		}
 		appendStore(out, res, name, label)
 		out.Total += res.Total
+	}
+	if len(failed) > 0 {
+		problem := errors.Join(problems...)
+		if len(out.Groups) == 0 {
+			return nil, problem
+		}
+		return out, &partialSearch{fail.Wrap(fail.Partial, fail.HintOf(problem), problem), failed}
 	}
 	return out, nil
 }

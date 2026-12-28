@@ -617,3 +617,30 @@ func TestModuleFailuresStayApartJSON(t *testing.T) {
 		}
 	}
 }
+
+func TestExplicitPartialSearch(t *testing.T) {
+	t.Parallel()
+	home, _ := directPair(t)
+	for _, selector := range []string{"red,lost", "lost,red", "all"} {
+		out, stderr, code := run(t, "--root", home, "search", "quartz", "--module", selector, "--kind", "shard", "--format", "json")
+		var got struct {
+			V, Total int
+			Results  []struct{ ID string }
+			Error    struct {
+				Code    int
+				Modules []string
+			}
+		}
+		if err := json.Unmarshal([]byte(out), &got); err != nil {
+			t.Fatal(err)
+		}
+		if code != fail.Partial || !strings.Contains(stderr, "lost") || got.V != 1 || got.Error.Code != code || strings.Join(got.Error.Modules, ",") != "lost" || got.Total != 1 || len(got.Results) != 1 || got.Results[0].ID != "red:quartz" {
+			t.Errorf("%s: code=%d %+v %s", selector, code, got, stderr)
+		}
+	}
+	for _, selector := range []string{"red,unknown", "lost"} {
+		if out, _, code := run(t, "--root", home, "search", "quartz", "--module", selector); code == 0 || out != "" {
+			t.Errorf("%s: %d %s", selector, code, out)
+		}
+	}
+}
