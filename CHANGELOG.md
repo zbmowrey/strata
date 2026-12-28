@@ -10,8 +10,7 @@ Claude Code plugin are versioned together.
 
 - **Type changes reach the changed and staged gates.** A symlink or gitlink replaced
   by a regular file (git status T) was not checked by the stop and commit stages,
-  so a secret in it was not scanned. Gates now also leave out symlinks that lead
-  outside the repository and every absolute symlink, even one pointing inside it.
+  so a secret in it was not scanned.
 
 ### Fixed
 

@@ -81,7 +81,7 @@ func Files(ctx context.Context, root string, sel Selection, explicit []string) (
 	if err != nil {
 		return nil, fail.Wrap(fail.Runtime, "run inside a git repository, or pass explicit paths", err)
 	}
-	return existing(root, paths)
+	return existing(root, paths), nil
 }
 
 // StagedAdded lists the files the index adds (git status A), sorted: the
@@ -91,7 +91,7 @@ func StagedAdded(ctx context.Context, root string) ([]string, error) {
 	if err != nil {
 		return nil, fail.Wrap(fail.Runtime, "run inside a git repository", err)
 	}
-	return existing(root, paths)
+	return existing(root, paths), nil
 }
 
 func changed(ctx context.Context, root string) ([]string, error) {
@@ -155,24 +155,16 @@ func walkFiles(root, dir string) ([]string, error) {
 	return out, nil
 }
 
-func existing(root string, paths []string) ([]string, error) {
-	// Resolve relative links within the repository, including links in parent
-	// directories. Never hand a gate a path through an escaping link.
-	repoRoot, err := os.OpenRoot(root)
-	if err != nil {
-		return nil, fail.Wrap(fail.Runtime, "open repository root", err)
-	}
-	defer func() { _ = repoRoot.Close() }()
-
+func existing(root string, paths []string) []string {
 	out := make([]string, 0, len(paths))
 	for _, p := range paths {
 		p = path.Clean(filepath.ToSlash(p))
-		if fi, err := repoRoot.Stat(filepath.FromSlash(p)); err == nil && fi.Mode().IsRegular() {
+		if fi, err := os.Stat(filepath.Join(root, filepath.FromSlash(p))); err == nil && fi.Mode().IsRegular() {
 			out = append(out, p)
 		}
 	}
 	slices.Sort(out)
-	return slices.Compact(out), nil
+	return slices.Compact(out)
 }
 
 // Targets expands a gate's {targets} for the matched files according to its

@@ -60,10 +60,33 @@ func TestFilesTypeChanges(t *testing.T) {
 			t.Errorf("selection %d: got %v, want %v", sel, got, want)
 		}
 	}
-	want := []string{"from-link", "from-submodule", "to-link"}
+	// A link that leaves the repository stays listed: the secrets gate is skipped
+	// when nothing is selected, so dropping paths can pass a commit unscanned.
+	want := []string{"escape", "from-link", "from-submodule", "to-link"}
 	check(SelectChanged, want...)
 	check(SelectStaged)
 	sh(t, dir, "git", "add", "-A")
 	check(SelectStaged, want...)
 	check(SelectChanged, want...)
+}
+
+// Moving a file and leaving an absolute link to it must not empty the selection.
+func TestFilesAbsoluteLinkInsideRepo(t *testing.T) {
+	t.Parallel()
+	_, dir := repo(t, map[string]string{"moved": "old"})
+	testutil.WriteFile(t, dir, "copy", "new")
+	if err := os.Remove(filepath.Join(dir, "moved")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "copy"), filepath.Join(dir, "moved")); err != nil {
+		t.Fatal(err)
+	}
+	sh(t, dir, "git", "add", "moved")
+	got, err := Files(t.Context(), dir, SelectStaged, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got, []string{"moved"}) {
+		t.Errorf("got %v, want [moved]", got)
+	}
 }
