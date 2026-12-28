@@ -101,20 +101,24 @@ func (a *app) runShow(ctx context.Context, req search.ShowRequest, format, qid s
 	}
 	moduleErr := a.showModules(ctx, inst, req, res)
 	a.emitShow(inst, res, strings.TrimPrefix(qid, "q:"))
+	if moduleErr == nil {
+		moduleErr = a.reportMissing(res.Missing)
+	}
 	if format == fmtJSON {
 		if err := render.JSON(a.io.Out, struct {
 			*search.ShowResult
-			V int `json:"v"`
-		}{res, 1}); err != nil {
+			V     int            `json:"v"`
+			Error map[string]any `json:"error,omitempty"`
+		}{res, 1, errorDetail(moduleErr)}); err != nil {
 			return err
+		}
+		if moduleErr != nil {
+			return renderedError{moduleErr}
 		}
 	} else if err := a.showMD(res, req.Mode); err != nil {
 		return err
 	}
-	if moduleErr != nil {
-		return moduleErr
-	}
-	return a.reportMissing(res.Missing)
+	return moduleErr
 }
 
 func (a *app) showMD(res *search.ShowResult, mode search.ShowMode) error {

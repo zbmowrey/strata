@@ -584,3 +584,36 @@ func TestModuleDestination(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func directPair(t *testing.T) (home, lost string) {
+	t.Helper()
+	home, red := t.TempDir(), t.TempDir()
+	lost = filepath.Join(home, "lost")
+	for _, dir := range []string{home, red} {
+		testutil.WriteFile(t, dir, ".strata/config.toml", "[search]\nmodule_limit=2\ndense='off'\n")
+	}
+	testutil.WriteFile(t, red, "knowledge/ops/quartz.md", note("quartz", "Quartz protocol", "Check the clock."))
+	mustRun(t, "--root", home, "modules", "register", "red", red, "--direct")
+	mustRun(t, "--root", home, "modules", "register", "lost", lost, "--direct")
+	return home, lost
+}
+
+func TestModuleFailuresStayApartJSON(t *testing.T) {
+	t.Parallel()
+	home, _ := directPair(t)
+	for _, id := range []string{"lost:quartz", "red:missing"} {
+		out, stderr, code := run(t, "--root", home, "show", "red:quartz", id, "--format", "json")
+		var got struct {
+			V             int
+			Docs, Missing []struct{ ID string }
+			Error         struct{ Code int }
+		}
+		if err := json.Unmarshal([]byte(out), &got); err != nil {
+			t.Errorf("%s: %v", id, err)
+			continue
+		}
+		if code == 0 || stderr == "" || got.V != 1 || got.Error.Code != code || len(got.Docs) != 1 || got.Docs[0].ID != "red:quartz" || len(got.Missing) != 1 || got.Missing[0].ID != id {
+			t.Errorf("%s: code=%d %+v %s", id, code, got, stderr)
+		}
+	}
+}
