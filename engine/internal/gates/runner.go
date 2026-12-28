@@ -271,10 +271,10 @@ func (r *Runner) execute(ctx context.Context, g *Gate, req Request, files []stri
 	fixing := g.Mode == ModeFix && req.Fix
 	argv := Argv(cmd, g.Targets(files))
 	var key string
-	// A whole-result hit would bypass the clean record's integrity check,
-	// tool version and daily refresh. Building its key also hashes all
-	// tracked files even for a one-file commit.
-	if !fixing && !r.NoCache && (g.Scope != ScopeRepo || !isTreeScan(g, argv)) {
+	// For an incremental secrets scan, a whole-result hit would bypass the
+	// clean record's integrity check, tool version and daily refresh. Building
+	// its key also hashes all tracked files even for a one-file commit.
+	if !fixing && !r.NoCache && !r.splits(g, argv) {
 		key = r.cacheKey(ctx, g, argv, files) // "" = uncacheable this run
 		if c, ok := r.cacheGet(key, g.cacheMaxAge()); key != "" && ok {
 			return StatusCached, c

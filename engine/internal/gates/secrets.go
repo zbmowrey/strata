@@ -266,20 +266,40 @@ func (s *secretScan) readCleanFiles(root string) *cleanFiles {
 	return c
 }
 
-// newSecretScan prepares an incremental scan; ok is false when argv or the
-// config is one whose result might not split by file.
+// treeConfig is the config file of a whole-tree gitleaks scan; ok is false
+// when the scan's result might not split by file, whatever the config says.
+func (r *Runner) treeConfig(g *Gate, argv []string) (conf string, ok bool) {
+	if g.Scope != ScopeRepo || !isTreeScan(g, argv) || g.Workdir != "" || os.Getenv("GITLEAKS_CONFIG") != "" || os.Getenv("GITLEAKS_CONFIG_TOML") != "" {
+		return "", false
+	}
+	conf, ok = gitleaksFlags(argv[3:])
+	conf = cmp.Or(conf, gitleaksConfig)
+	if !filepath.IsAbs(conf) {
+		conf = r.Inst.Path(conf)
+	}
+	return conf, ok
+}
+
+// splits reports whether the gate's scan can run incrementally.
+func (r *Runner) splits(g *Gate, argv []string) bool {
+	conf, ok := r.treeConfig(g, argv)
+	if !ok {
+		return false
+	}
+	rules, err := os.ReadFile(conf) //nolint:gosec // G304: the gate's own gitleaks config
+	return err == nil && r.splittable(rules)
+}
+
+// newSecretScan prepares an incremental scan; ok is false when the scan does
+// not split by file or gitleaks cannot be identified.
 func (r *Runner) newSecretScan(ctx context.Context, g *Gate, argv []string) (*secretScan, bool) {
-	named, ok := gitleaksFlags(argv[3:])
-	if r.NoCache || !ok || g.Workdir != "" || os.Getenv("GITLEAKS_CONFIG") != "" || os.Getenv("GITLEAKS_CONFIG_TOML") != "" {
+	conf, ok := r.treeConfig(g, argv)
+	if r.NoCache || !ok {
 		return nil, false
 	}
 	bin, err := exec.LookPath(argv[0])
 	if err != nil || !filepath.IsAbs(bin) {
 		return nil, false
-	}
-	conf := cmp.Or(named, gitleaksConfig)
-	if !filepath.IsAbs(conf) {
-		conf = r.Inst.Path(conf)
 	}
 	ignorePath := r.Inst.Path(gitleaksIgnore)
 	// Taken before the contents are read, so that a later change shows.
@@ -311,7 +331,7 @@ func (r *Runner) gitleaksIdentity(ctx context.Context, g *Gate, bin string) (dig
 	if err != nil {
 		return digest{}, false
 	}
-	probe, cancel := context.WithTimeout(ctx, min(g.timeout(), 5*time.Second))
+	probe, cancel := context.WithTimeout(ctx, g.timeout())
 	defer cancel()
 	cmd := gateCommand(probe, []string{bin, "version"})
 	cmd.Dir = r.Inst.Root
@@ -397,15 +417,17 @@ func gitleaksFlags(args []string) (conf string, ok bool) {
 }
 
 // splittable reports whether a config is self-contained and keeps gitleaks
-// out of strata's derived data, which the incremental scan never offers it.
+// out of what the incremental scan never offers it: strata's derived data,
+// and .git, which only gitleaks' default allowlist skips.
 func (r *Runner) splittable(raw []byte) bool {
 	var c struct {
 		Extend struct {
-			Path string `toml:"path"`
-			URL  string `toml:"url"`
+			UseDefault bool   `toml:"useDefault"`
+			Path       string `toml:"path"`
+			URL        string `toml:"url"`
 		} `toml:"extend"`
 	}
-	return toml.Unmarshal(raw, &c) == nil && c.Extend.Path == "" && c.Extend.URL == "" &&
+	return toml.Unmarshal(raw, &c) == nil && c.Extend.UseDefault && c.Extend.Path == "" && c.Extend.URL == "" &&
 		strings.Contains(string(raw), scaffold.GitleaksAllowlist(r.Inst.Config.Paths))
 }
 
@@ -428,10 +450,16 @@ func (s *secretScan) stat(f diskFile) digest {
 	return newDigest("stat", s.r.Inst.Root, f.rel, f.size, f.mtime, f.ctime)
 }
 
+// errUnreadable marks a scan input that is gone or closed to this user.
+var errUnreadable = errors.New("unreadable scan input")
+
 // hashFileAt streams the file at rel under root to dst and returns the
 // digest of the bytes written, however large the file.
 func hashFileAt(root, rel string, dst io.Writer) (digest, error) {
 	f, err := os.OpenInRoot(root, filepath.FromSlash(rel))
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) {
+		return digest{}, fmt.Errorf("%w: %w", errUnreadable, err)
+	}
 	if err != nil {
 		return digest{}, fmt.Errorf("open scan input: %w", err)
 	}
@@ -453,51 +481,41 @@ func (s *secretScan) run(ctx context.Context) (string, []finding.Finding) {
 		}
 	}
 	if known.due(s.start) {
-		return s.first(ctx)
+		return s.first(ctx, nil)
 	}
-	clean, pending, err := s.collect(known)
-	if err != nil {
-		// In a busy repository a file can go between the walk and its
-		// hash. A second walk settles that without a whole scan.
-		clean, pending, err = s.collect(known)
-	}
-	if err != nil {
-		return s.first(ctx)
-	}
+	clean, pending, complete := s.collect(known)
+	status := StatusPass
 	var all []finding.Finding
-	for len(pending) > 0 {
+	for len(pending) > 0 && ctx.Err() == nil {
 		n, size := 1, pending[0].size
 		for n < len(pending) && pending[n].size <= maxMirrorBytes-size {
 			size += pending[n].size
 			n++
 		}
-		status, fs, ok := s.batch(ctx, pending[:n])
+		st, fs, ok := s.batch(ctx, clean, pending[:n])
+		all = addNew(all, fs)
 		if !ok {
-			return s.first(ctx)
+			return s.first(ctx, all)
 		}
-		all = append(all, fs...)
-		if status != StatusPass {
-			return status, all
-		}
-		dirty := s.reported(fs)
-		for _, p := range pending[:n] {
-			if !dirty[p.rel] {
-				clean.add(p.stat, p.content)
-			}
-		}
+		// A batch that timed out or failed does not hide what is in the next.
+		status = worseStatus(status, st)
 		pending = pending[n:]
 	}
-	if !s.sameRules(ctx) {
-		return s.first(ctx)
+	if status != StatusPass {
+		return status, all
+	}
+	if !complete || len(pending) > 0 || !s.sameRules(ctx) {
+		return s.first(ctx, all)
 	}
 	s.save(clean)
 	return StatusPass, all
 }
 
-// batch removes its copies before another batch or a whole-tree fallback.
-// A failed tool run propagates its status. A suspect copy or log asks the
-// caller to discard every batch and scan in place instead.
-func (s *secretScan) batch(ctx context.Context, files []scanned) (string, []finding.Finding, bool) {
+// batch scans copies of files and adds the clean ones to clean. It removes
+// the copies before another batch or a whole-tree fallback. A failed tool
+// run propagates its status. After a suspect copy or log ok is false: the
+// findings stand, but the caller has to scan in place.
+func (s *secretScan) batch(ctx context.Context, clean *cleanFiles, files []scanned) (status string, fs []finding.Finding, ok bool) {
 	mirror, err := s.newMirror()
 	if err != nil {
 		return "", nil, false
@@ -508,14 +526,32 @@ func (s *secretScan) batch(ctx context.Context, files []scanned) (string, []find
 		return "", nil, false
 	}
 	defer func() { _ = root.Close() }()
-	for i := range files {
-		if !s.copyFile(root, &files[i]) {
+	given := make([]scanned, 0, len(files))
+	for _, f := range files {
+		f, err := s.copyFile(root, f)
+		if errors.Is(err, errUnreadable) {
+			continue
+		}
+		if err != nil {
 			return "", nil, false
 		}
+		given = append(given, f)
 	}
 	var log bytes.Buffer
-	status, fs := s.r.invoke(ctx, s.g, s.mirrorArgv(), child{dir: mirror, throttle: true, stderr: &log})
-	return status, fs, status != StatusPass || (readAll(log.Bytes()) && intact(mirror, files))
+	status, fs = s.r.invoke(ctx, s.g, s.mirrorArgv(), child{dir: mirror, throttle: true, stderr: &log})
+	if status != StatusPass {
+		return status, fs, true
+	}
+	if !readAll(log.Bytes()) || !intact(mirror, given) {
+		return status, fs, false
+	}
+	dirty := s.reported(fs)
+	for _, f := range given {
+		if !dirty[f.rel] {
+			clean.add(f.stat, f.content)
+		}
+	}
+	return status, fs, true
 }
 
 type scanned struct {
@@ -540,11 +576,13 @@ func intact(mirror string, given []scanned) bool {
 }
 
 // collect compares content before sizing batches. A touched file, however
-// large, costs a hash but no copy or gitleaks scan.
-func (s *secretScan) collect(known *cleanFiles) (*cleanFiles, []scanned, error) {
+// large, costs a hash but no copy or gitleaks scan. A file that is gone or
+// closed to this user is one gitleaks cannot read either: it stays off the
+// record, so every run tries it again, and it must not cost a whole scan that
+// could time out. After any other error complete is false.
+func (s *secretScan) collect(known *cleanFiles) (clean *cleanFiles, pending []scanned, complete bool) {
 	files := s.files()
-	clean := newCleanFiles(known.whole, len(files))
-	var pending []scanned
+	clean, complete = newCleanFiles(known.whole, len(files)), true
 	for _, f := range files {
 		stat := s.stat(f)
 		if content, ok := known.byStat[stat]; ok {
@@ -552,38 +590,40 @@ func (s *secretScan) collect(known *cleanFiles) (*cleanFiles, []scanned, error) 
 			continue
 		}
 		content, err := hashFileAt(s.r.Inst.Root, f.rel, io.Discard)
-		if err != nil {
-			return nil, nil, err
-		}
-		if known.contents[content] {
+		switch {
+		case errors.Is(err, errUnreadable):
+		case err != nil:
+			complete = false
+		case known.contents[content]:
 			clean.add(stat, content)
-		} else {
+		default:
 			pending = append(pending, scanned{f.rel, f.size, stat, content})
 		}
 	}
-	return clean, pending, nil
+	return clean, pending, complete
 }
 
-// copyFile gives gitleaks f as it is now. When f changed since it was
-// hashed, the copy's own bytes are what the scan vouches for, and the stat
-// from before the change stands for nothing.
-func (s *secretScan) copyFile(mirror *os.Root, f *scanned) bool {
+// copyFile gives gitleaks f as it is now and returns what it gave. When f
+// changed since it was hashed, the copy's own bytes are what the scan vouches
+// for, and the stat from before the change stands for nothing.
+func (s *secretScan) copyFile(mirror *os.Root, f scanned) (scanned, error) {
 	rel := filepath.FromSlash(f.rel)
 	if err := mirror.MkdirAll(filepath.Dir(rel), 0o700); err != nil {
-		return false
+		return f, fmt.Errorf("mirror: %w", err)
 	}
 	dst, err := mirror.OpenFile(rel, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
-		return false
+		return f, fmt.Errorf("mirror: %w", err)
 	}
 	got, err := hashFileAt(s.r.Inst.Root, f.rel, dst)
-	if dst.Close() != nil || err != nil {
-		return false
+	if err = errors.Join(err, dst.Close()); err != nil {
+		// An empty copy could still match a rule on the file's name.
+		return f, errors.Join(err, mirror.Remove(rel))
 	}
 	if got != f.content {
 		f.stat, f.content = digest{}, got
 	}
-	return true
+	return f, nil
 }
 
 // newMirror makes an empty directory in the cache, which gitleaks, git and
@@ -609,15 +649,21 @@ func (s *secretScan) mirrorArgv() []string {
 // first scans the whole tree in place and records the clean files, unless
 // gitleaks logged a problem or the rules changed meanwhile. Only a file with
 // the same stat before the scan and after it was hashed counts: that is the
-// content gitleaks read.
-func (s *secretScan) first(ctx context.Context) (string, []finding.Finding) {
+// content gitleaks read. found is what batches of this run already reported:
+// only a whole scan that can be trusted overrules it.
+func (s *secretScan) first(ctx context.Context, found []finding.Finding) (string, []finding.Finding) {
 	before := s.files()
 	var log bytes.Buffer
 	status, fs := s.r.wholeScan(ctx, s.g, s.argv, &log)
 	if status != StatusPass || !readAll(log.Bytes()) || !s.sameRules(ctx) {
-		return status, fs
+		return status, addNew(fs, found)
 	}
 	dirty := s.reported(fs)
+	for rel := range dirty {
+		if !slices.ContainsFunc(before, func(f diskFile) bool { return f.rel == rel }) {
+			return status, fs // gitleaks reads files that the walk does not offer
+		}
+	}
 	contents := make(map[diskFile]digest, len(before))
 	for _, f := range before {
 		if dirty[f.rel] || s.stat(f) == (digest{}) {

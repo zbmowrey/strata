@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/zbmowrey/strata/engine/internal/config"
+	"github.com/zbmowrey/strata/engine/internal/finding"
 	"github.com/zbmowrey/strata/engine/internal/fsutil"
 	"github.com/zbmowrey/strata/engine/internal/scaffold"
 	"github.com/zbmowrey/strata/engine/internal/testutil"
@@ -204,15 +205,88 @@ func TestSecretsScanCopyChangedSinceHash(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = mirror.Close() }()
-	f := scanned{rel: noteFile, stat: newDigest("stat", "before"), content: old}
-	if !s.copyFile(mirror, &f) {
-		t.Fatal("copy failed")
+	f, err := s.copyFile(mirror, scanned{rel: noteFile, stat: newDigest("stat", "before"), content: old})
+	if err != nil {
+		t.Fatal(err)
 	}
 	if f.content != now || f.stat != (digest{}) {
 		t.Fatal("the copy is recorded under the bytes or the stat from before the change")
 	}
 	if got := text(t, filepath.Join(mirror.Name(), noteFile)); got != leak {
 		t.Fatalf("copy = %q", got)
+	}
+}
+
+// A file that this user may not read must not cost a whole scan on every
+// run: one that times out would hide what the incremental scan finds.
+func TestSecretsScanUnreadableFile(t *testing.T) {
+	t.Parallel()
+	if os.Getuid() == 0 {
+		t.Skip("root reads every file")
+	}
+	inst, dir := secretsRepo(t, map[string]string{noteFile: "ok"})
+	bin, log := fakeGitleaks(t)
+	r := secretsRunner(inst, bin)
+	wantLeaks(t, r)
+	p := filepath.Join(dir, "ignored.txt")
+	testutil.WriteFile(t, dir, "ignored.txt", leak)
+	if err := os.Chmod(p, 0); err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteFile(t, dir, noteFile, leak)
+	wantLeaks(t, r, noteFile)
+	lastScan(t, log, 2, noteFile)
+	if err := os.Chmod(p, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wantLeaks(t, r, "ignored.txt", noteFile)
+}
+
+// What one batch reports stands, whatever becomes of the rest of the run.
+func TestSecretsScanKeepsFindings(t *testing.T) {
+	t.Parallel()
+	const report = `[{"RuleID":"fake","File":"note.md","StartLine":1}]`
+	for name, tc := range map[string]struct{ batch, whole, status string }{
+		"whole scan after it fails": {batch: "echo '10:54PM WRN odd' >&2; echo '" + report + "'", whole: "exit 3", status: StatusError},
+		"batch before it times out": {batch: "[ -f ignored.txt ] && exec sleep 30; echo '" + report + "'", whole: "exit 3", status: StatusTimeout},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			inst, dir := secretsRepo(t, map[string]string{noteFile: "ok"})
+			warm := filepath.Join(t.TempDir(), "warm")
+			bin := tool(t, gitleaksTool, "[ \"$1\" = version ] && { echo v1; exit; }\n[ -f '"+warm+"' ] || { : > '"+warm+"'; echo '[]'; exit; }\ncase $PWD in *"+mirrorPrefix+"*) "+tc.batch+";; *) "+tc.whole+";; esac")
+			r := secretsRunner(inst, bin)
+			wantLeaks(t, r)
+			r.Cfg.Gates[0].Timeout = "3s"
+			testutil.WriteFile(t, dir, noteFile, leak)
+			testutil.WriteFile(t, dir, "ignored.txt", "ok")
+			if err := os.Truncate(filepath.Join(dir, "ignored.txt"), maxMirrorBytes+1); err != nil {
+				t.Fatal(err)
+			}
+			rep, err := r.Run(t.Context(), Request{Stage: StageCommit, Files: []string{noteFile}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := rep.Gates[0]
+			if got.Status != tc.status || !slices.ContainsFunc(got.Findings, func(f finding.Finding) bool { return f.File == noteFile }) {
+				t.Fatalf("status %s, findings %+v", got.Status, got.Findings)
+			}
+		})
+	}
+}
+
+// Without the default rules gitleaks reads .git, which the walk skips.
+func TestSecretsScanRealGitDirectory(t *testing.T) {
+	t.Parallel()
+	bin, err := exec.LookPath(gitleaksTool)
+	if err != nil {
+		t.Skip("gitleaks not installed")
+	}
+	inst, dir := repo(t, map[string]string{noteFile: "ok", gitleaksConfig: scaffold.GitleaksAllowlist(config.Default().Paths) + fixtureRule})
+	r := secretsRunner(inst, bin)
+	testutil.WriteFile(t, dir, ".git/extra", "TEST_MARKER_123")
+	for range 2 {
+		wantLeaks(t, r, ".git/extra")
 	}
 }
 
@@ -289,14 +363,16 @@ func TestSecretsScanVersionAndRecord(t *testing.T) {
 	lastScan(t, log, 6, whole)
 }
 
+// fixtureRule finds a marker that is not a token of any service.
+const fixtureRule = "[[rules]]\nid = 'fixture'\nregex = '''TEST_MARKER_[0-9]+'''\n"
+
 func TestSecretsScanRealParity(t *testing.T) {
 	t.Parallel()
 	bin, err := exec.LookPath(gitleaksTool)
 	if err != nil {
 		t.Skip("gitleaks not installed")
 	}
-	const rule = "[[rules]]\nid = 'fixture'\nregex = '''TEST_MARKER_[0-9]+'''\n"
-	conf := scaffold.GitleaksAllowlist(config.Default().Paths) + rule
+	conf := scaffold.GitleaksHeader + scaffold.GitleaksAllowlist(config.Default().Paths) + fixtureRule
 	inst, dir := secretsRepo(t, map[string]string{noteFile: "ok", gitleaksConfig: conf})
 	r := secretsRunner(inst, bin)
 	write := func(p string) { testutil.WriteFile(t, dir, p, "TEST_MARKER_123") }
@@ -376,14 +452,16 @@ func TestSecretsScanRuleChangeRescansAll(t *testing.T) {
 // Whatever the engine cannot split by file is scanned whole, every time.
 func TestSecretsScanFallsBackToWholeTree(t *testing.T) {
 	t.Parallel()
-	block := scaffold.GitleaksAllowlist(config.Default().Paths)
+	own := scaffold.GitleaksAllowlist(config.Default().Paths)
+	block := scaffold.GitleaksHeader + own
 	for name, tc := range map[string]struct {
 		conf  string
 		extra []string
 		off   bool
 	}{
 		"unknown flag":  {conf: block, extra: []string{"--max-decode-depth", "2"}},
-		"extended file": {conf: "[extend]\npath = \"other.toml\"\n" + block},
+		"extended file": {conf: "[extend]\nuseDefault = true\npath = \"other.toml\"\n" + own},
+		"own rules":     {conf: own},
 		"no block":      {conf: scaffold.GitleaksHeader},
 		"broken config": {conf: block + "]"},
 		"hidden log":    {conf: block, extra: []string{"--log-level", "error"}},
@@ -399,6 +477,13 @@ func TestSecretsScanFallsBackToWholeTree(t *testing.T) {
 			testutil.WriteFile(t, dir, "ignored.txt", leak)
 			wantLeaks(t, r, "ignored.txt")
 			lastScan(t, log, 2, ".gitignore ignored.txt note.md")
+			// An unchanged tree answers from the whole-result cache.
+			want := 2
+			if tc.off {
+				want = 3
+			}
+			wantLeaks(t, r, "ignored.txt")
+			lastScan(t, log, want, ".gitignore ignored.txt note.md")
 		})
 	}
 }
