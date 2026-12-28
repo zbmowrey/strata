@@ -27,7 +27,7 @@ func Format(rep *Report) string {
 		head += fmt.Sprintf(" + %d baselined", rep.Baselined)
 	}
 	lines := []string{head}
-	lines = append(lines, cutNotes(rep.Gates)...)
+	lines = append(lines, rep.ScanNotes()...)
 	var order []string
 	byFile := map[string][]finding.Finding{}
 	for _, f := range rep.Blocking { // already severity-first
@@ -69,9 +69,9 @@ func Format(rep *Report) string {
 	return strings.Join(lines, "\n") + "\n"
 }
 
-// cutNotes says which lists a time limit may have cut short.
-func cutNotes(results []GateResult) (notes []string) {
-	for _, g := range results {
+// ScanNotes says which lists a time limit may have cut short.
+func (rep *Report) ScanNotes() (notes []string) {
+	for _, g := range rep.Gates {
 		if g.cutScan {
 			notes = append(notes, g.ID+": the secret scan stopped at its time limit, so this list may be incomplete")
 		}

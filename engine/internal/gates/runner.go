@@ -221,6 +221,7 @@ func (r *Runner) runGate(ctx context.Context, g *Gate, req Request) GateResult {
 			cached = res.Status == StatusCached
 		}
 		g.label(fs)
+		res.cutScan = g.cutShort(fs) // A baseline can absorb the timeout, but the scan still ended early.
 		fs, res.Baselined = r.baseline(g, files, fs, r.Ratchet && !cached && g.shrinks(req.Stage))
 	}
 	// After the tree: what it found clean need not be scanned again.
@@ -233,7 +234,7 @@ func (r *Runner) runGate(ctx context.Context, g *Gate, req Request) GateResult {
 	fs = g.explainTimeouts(req, files, fs)
 	g.label(fs)
 	res.Findings, res.ToolFailed = fs, g.hasFailed()
-	res.cutScan = g.cutShort(fs)
+	res.cutScan = res.cutScan || g.cutShort(fs)
 	for _, f := range fs {
 		if g.blocks(f) {
 			res.Blocking++
@@ -381,7 +382,8 @@ func (g *Gate) parseResult(out Output) (string, []finding.Finding) {
 	// a clean result, and the decoder error may contain tool output.
 	if out.Exit == 0 && g.Parser == ParserGolangci && perr != nil && !errors.Is(perr, errNoJSON) {
 		return StatusError, []finding.Finding{{
-			Rule: ruleCrashed, Severity: finding.Error, Message: "invalid golangci JSON report", FixHint: crashedHint(g),
+			Rule: ruleCrashed, Severity: finding.Error, Message: "invalid golangci JSON report",
+			FixHint: "check for truncated output and configure golangci-lint with --output.json.path=stdout --output.text.path=stderr --show-stats=false",
 		}}
 	}
 	// A non-zero exit that explains itself with no finding is a tool failure

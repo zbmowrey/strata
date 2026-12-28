@@ -37,7 +37,16 @@ func (h *handler) preSnapshot() ([]byte, error) {
 }
 
 func (h *handler) batchSnapshot(base string, seen []byte) ([]byte, error) {
-	lock, err := fsutil.LockWait(base+".lock", 2*time.Second)
+	// After the leader publishes its epoch and before it writes data,
+	// a new arrival cannot reuse that walk. Try once in case the leader
+	// died, so the next caller can still repair the missing snapshot.
+	wait := 2 * time.Second
+	if len(seen) > 0 {
+		if _, err := os.Stat(base + ".data"); errors.Is(err, os.ErrNotExist) {
+			wait = 0
+		}
+	}
+	lock, err := fsutil.LockWait(base+".lock", wait)
 	if err != nil {
 		return h.scanSnapshot()
 	}
