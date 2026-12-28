@@ -3,6 +3,7 @@ package gates
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -40,7 +41,11 @@ func secretsRepo(t *testing.T, files map[string]string) (*config.Instance, strin
 func fakeGitleaks(t *testing.T) (bin, log string) {
 	t.Helper()
 	log = filepath.Join(t.TempDir(), "log")
-	return tool(t, gitleaksTool, `conf=.gitleaks.toml
+	return tool(t, gitleaksTool, `if [ "$1" = version ]; then
+  if [ -f '`+log+`.version' ]; then cat '`+log+`.version'; else echo v1; fi
+  exit 0
+fi
+conf=.gitleaks.toml
 after() { :; }
 skip=
 [ -f '`+log+`.hook' ] && mv '`+log+`.hook' '`+log+`.ran' && . '`+log+`.ran'
@@ -143,6 +148,189 @@ func TestSecretsScanOnlyWhatChanged(t *testing.T) {
 	}
 }
 
+// A size limit is a batch boundary, even when just one file exceeds it.
+func TestSecretsScanLargeMiss(t *testing.T) {
+	t.Parallel()
+	inst, dir := secretsRepo(t, map[string]string{noteFile: "ok", "unchanged": "ok"})
+	bin, log := fakeGitleaks(t)
+	r := secretsRunner(inst, bin)
+	wantLeaks(t, r)
+	p := filepath.Join(dir, "ignored.txt")
+	testutil.WriteFile(t, dir, "ignored.txt", "ok")
+	if err := os.Truncate(p, maxMirrorBytes+1); err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteFile(t, dir, noteFile, leak)
+	wantLeaks(t, r, noteFile)
+	got := scans(t, log)
+	if len(got) != 3 {
+		t.Fatalf("expected two batches after warmup, got %q", got)
+	}
+	slices.Sort(got[1:])
+	if !slices.Equal(got[1:], []string{"ignored.txt", noteFile}) {
+		t.Fatalf("unexpected batch inputs %q", got[1:])
+	}
+	if err := os.Chtimes(p, time.Now(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteFile(t, dir, noteFile, "fixed")
+	wantLeaks(t, r)
+	lastScan(t, log, 4, noteFile)
+}
+
+// A file rewritten between its hash and its copy is judged by the copy: the
+// old bytes and the old stat must not end up in the record.
+func TestSecretsScanCopyChangedSinceHash(t *testing.T) {
+	t.Parallel()
+	inst, dir := secretsRepo(t, map[string]string{noteFile: "ok"})
+	bin, _ := fakeGitleaks(t)
+	r := secretsRunner(inst, bin)
+	g := &r.Cfg.Gates[0]
+	s, ok := r.newSecretScan(t.Context(), g, Argv(g.Cmd, []string{"."}))
+	if !ok {
+		t.Fatal("expected incremental scan")
+	}
+	old, err := hashFileAt(dir, noteFile, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteFile(t, dir, noteFile, leak)
+	now, err := hashFileAt(dir, noteFile, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mirror, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = mirror.Close() }()
+	f := scanned{rel: noteFile, stat: newDigest("stat", "before"), content: old}
+	if !s.copyFile(mirror, &f) {
+		t.Fatal("copy failed")
+	}
+	if f.content != now || f.stat != (digest{}) {
+		t.Fatal("the copy is recorded under the bytes or the stat from before the change")
+	}
+	if got := text(t, filepath.Join(mirror.Name(), noteFile)); got != leak {
+		t.Fatalf("copy = %q", got)
+	}
+}
+
+func TestSecretsScanVersionAndRecord(t *testing.T) {
+	t.Parallel()
+	inst, dir := secretsRepo(t, map[string]string{noteFile: "ok"})
+	bin, log := fakeGitleaks(t)
+	r := secretsRunner(inst, bin)
+	const whole = ".gitignore note.md"
+	wantLeaks(t, r)
+	// Change a wrapper's reported version without changing the wrapper.
+	if err := os.WriteFile(log+".version", []byte("v2"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wantLeaks(t, r)
+	lastScan(t, log, 2, whole)
+
+	// A replaced binary can retain its version, size and mtime.
+	info, err := os.Stat(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated := strings.Replace(text(t, bin), "echo v1", "echo v3", 1)
+	if err := os.WriteFile(bin, []byte(updated), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(bin, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	wantLeaks(t, r)
+	lastScan(t, log, 3, whole)
+
+	g := &r.Cfg.Gates[0]
+	s, ok := r.newSecretScan(t.Context(), g, Argv(g.Cmd, []string{"."}))
+	if !ok {
+		t.Fatal("expected incremental scan")
+	}
+	path := s.cachePath(s.store)
+	if err := os.Truncate(path, 17); err != nil {
+		t.Fatal(err)
+	}
+	wantLeaks(t, r)
+	lastScan(t, log, 4, whole)
+
+	// A well-formed extra clean entry must not suppress a new finding,
+	// even in the staged path that reads the record independently.
+	testutil.WriteFile(t, dir, noteFile, leak)
+	sh(t, dir, "git", "add", noteFile)
+	d, err := hashFileAt(dir, noteFile, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := s.readCleanFiles(dir)
+	if c == nil {
+		t.Fatal("missing repaired record")
+	}
+	c.add(digest{}, d)
+	if err := os.WriteFile(path, c.encode(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteFile(t, dir, noteFile, "ok")
+	req := Request{Stage: StageCommit, Files: []string{noteFile}}
+	files, err := r.stagedFiles(t.Context(), g, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.tmp = t.TempDir()
+	if _, fs := r.scanStaged(t.Context(), g, req, files); len(fs) != 1 || fs[0].File != noteFile {
+		t.Fatal("forged entry suppressed staged finding")
+	}
+	sh(t, dir, "git", "restore", "--staged", noteFile)
+	testutil.WriteFile(t, dir, noteFile, leak)
+	wantLeaks(t, r, noteFile)
+	lastScan(t, log, 6, whole)
+}
+
+func TestSecretsScanRealParity(t *testing.T) {
+	t.Parallel()
+	bin, err := exec.LookPath(gitleaksTool)
+	if err != nil {
+		t.Skip("gitleaks not installed")
+	}
+	const rule = "[[rules]]\nid = 'fixture'\nregex = '''TEST_MARKER_[0-9]+'''\n"
+	conf := scaffold.GitleaksAllowlist(config.Default().Paths) + rule
+	inst, dir := secretsRepo(t, map[string]string{noteFile: "ok", gitleaksConfig: conf})
+	r := secretsRunner(inst, bin)
+	write := func(p string) { testutil.WriteFile(t, dir, p, "TEST_MARKER_123") }
+	check := func(want ...string) {
+		t.Helper()
+		wantLeaks(t, r, want...)
+		full := secretsRunner(inst, bin)
+		full.NoCache = true
+		wantLeaks(t, full, want...)
+	}
+	check()
+	write("new.txt")
+	check("new.txt")
+	write(noteFile)
+	check("new.txt", noteFile)
+	sh(t, dir, "mv", "new.txt", "renamed.txt")
+	check(noteFile, "renamed.txt")
+	remove(t, dir, "renamed.txt")
+	check(noteFile)
+	write("ignored.txt")
+	check("ignored.txt", noteFile)
+	testutil.WriteFile(t, dir, gitleaksConfig, conf+"[[allowlists]]\npaths = ['''^ignored[.]txt$''']\n")
+	check(noteFile)
+	sh(t, dir, "git", "add", noteFile)
+	testutil.WriteFile(t, dir, noteFile, "ok")
+	for _, off := range []bool{false, true} {
+		r.NoCache = off
+		res := stagedRun(t, r)
+		if res.Blocking != 1 || len(res.Findings) != 1 || res.Findings[0].File != noteFile || res.Findings[0].Rule != "fixture" {
+			t.Fatalf("staged parity failed (no cache %t), status %s", off, res.Status)
+		}
+	}
+}
+
 // A same-size rewrite that restores the mtime (cp -p) still moves the ctime.
 func TestSecretsScanSeesRestoredMtime(t *testing.T) {
 	t.Parallel()
@@ -160,7 +348,7 @@ func TestSecretsScanSeesRestoredMtime(t *testing.T) {
 	if err := os.Chtimes(p, fi.ModTime(), fi.ModTime()); err != nil {
 		t.Fatal(err)
 	}
-	testutil.WriteFile(t, dir, noteFile, "another file changed, so the whole result is not reused")
+	// No other file changes. A generic whole-result hit would miss this.
 	wantLeaks(t, r, "ignored.txt")
 }
 
@@ -227,7 +415,9 @@ func TestSecretsScanWorktreeStartsFromMainCheckout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantLeaks(t, secretsRunner(other, bin), "b.txt")
+	r := secretsRunner(other, bin)
+	r.scanLock = wholeLock(inst)
+	wantLeaks(t, r, "b.txt")
 	if got := scans(t, log); len(got) != 2 || strings.Contains(got[1], "a.txt") {
 		t.Fatalf("worktree scans = %q, want no rescan of a.txt", got)
 	}
@@ -303,6 +493,7 @@ func TestSecretsScanRecordsNothingUnproven(t *testing.T) {
 		"unopened, whole scan":       {first: true, hook: func(_, _ string) string { return tooMany }},
 		"unopened, incremental scan": {hook: func(_, _ string) string { return tooMany }},
 		"cache deleted":              {hook: func(dir, _ string) string { return "exec 2>/dev/null; rm -rf '" + dir + "/.strata/cache'" }},
+		"copy replaced":              {hook: func(_, _ string) string { return "printf 'changed' > ignored.txt" }},
 		"rules changed, whole scan":  {first: true, hook: laxFor},
 		"rules changed, incremental": {hook: laxFor},
 	} {
@@ -396,7 +587,7 @@ func TestSecretsScanRealGitleaksOutOfFiles(t *testing.T) {
 		want = append(want, name)
 	}
 	once := filepath.Join(t.TempDir(), "limited")
-	bin := tool(t, gitleaksTool, "[ -f '"+once+"' ] || { : > '"+once+"'; ulimit -n 6; }\nexec '"+installed+"' \"$@\"")
+	bin := tool(t, gitleaksTool, "[ \"$1\" = version ] || [ -f '"+once+"' ] || { : > '"+once+"'; ulimit -n 6; }\nexec '"+installed+"' \"$@\"")
 	r := secretsRunner(inst, bin)
 	// What this run reports, and whether it fails, is up to gitleaks.
 	if _, err := r.Run(t.Context(), Request{Stage: StageCommit, Files: []string{noteFile}}); err != nil {

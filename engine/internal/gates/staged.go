@@ -124,8 +124,8 @@ func (r *Runner) scanStaged(ctx context.Context, g *Gate, req Request, files []s
 	defer resume()
 	argv := g.stagedArgv(req)
 	s := &stagedScan{r: r, g: g, toolRun: mirroredRun(argv, realPath(r.Inst.Path(filepath.FromSlash(g.Workdir)))), known: map[digest]bool{}}
-	if scan, ok := r.newSecretScan(g, argv); ok && !r.NoCache {
-		if clean := readCleanFiles(scan.cachePath(scan.store)); !clean.due(scan.start) {
+	if scan, ok := r.newSecretScan(ctx, g, argv); ok {
+		if clean := scan.readCleanFiles(r.Inst.Root); !clean.due(scan.start) {
 			s.known = clean.contents
 		}
 	}

@@ -12,6 +12,11 @@ Claude Code plugin are versioned together.
   tree, so a staged secret passed when the file was then cleaned, deleted or moved, or staged in part. It now scans the
   staged content too, also when the Strata root is a subfolder of the git repository. Content the tree scan found clean
   is not scanned twice. A gate with a `module` still reads only the working tree (ERG-3291).
+- **One large changed file no longer costs a whole secrets scan.** A touched file over 64 MiB, or that much changed in
+  total, sent every file back through gitleaks. The gate now compares content first and scans what really changed in
+  batches. The record of clean files must match a digest kept in the user's cache, outside the checkout; the rules also
+  cover the bytes and the reported version of gitleaks; and a cached result never stands in for that record. The first
+  scan after the upgrade is a whole one ([06-gates](docs/spec/06-gates.md) §8, ERG-3339).
 - **Type changes reach the changed and staged gates.** A symlink or gitlink replaced
   by a regular file (git status T) was not checked by the stop and commit stages,
   so a secret in it was not scanned.
