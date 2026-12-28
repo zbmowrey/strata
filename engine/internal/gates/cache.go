@@ -28,6 +28,9 @@ const CacheDir = ".strata/cache/gates"
 // incomplete because git could not list the files.
 func (r *Runner) cacheKey(ctx context.Context, g *Gate, argv, files []string) string {
 	h := sha256.New()
+	// Unversioned entries can contain partial findings from a killed
+	// tool or a false pass from a malformed report.
+	writeField(h, "outcome-version", "1")
 	gj, _ := json.Marshal(g)
 	writeField(h, "gate", string(gj))
 	writeField(h, "argv", fmt.Sprint(argv))
