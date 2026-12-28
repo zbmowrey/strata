@@ -90,6 +90,10 @@ type Gate struct {
 	ConfigFiles []string `toml:"config_files" json:"config_files,omitempty"`
 	Disabled    bool     `toml:"disabled" json:"disabled,omitempty"`
 
+	// TimeoutBlocks makes a run that did not finish in time block, instead of
+	// passing with a warning.
+	TimeoutBlocks bool `toml:"timeout_blocks" json:"timeout_blocks,omitempty"`
+
 	// failed records, for one run of the gate, that something broke that the
 	// status may not show. runGate sets it; per-module copies share it.
 	failed *atomic.Bool
@@ -264,6 +268,7 @@ func (g *Gate) validate() error {
 		errs = append(errs, err)
 	}
 	errs = append(errs, g.validateCacheMaxAge()...)
+	errs = append(errs, g.validateTimeoutBlocks()...)
 	if g.Disabled && strings.TrimSpace(g.Reason) == "" {
 		errs = append(errs, errors.New("disabled gates need a reason"))
 	}

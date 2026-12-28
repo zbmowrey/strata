@@ -6,8 +6,8 @@ import (
 )
 
 // SwitchedOff lists, one phrase per gate, the gates that before enforces and
-// after no longer does: removed (or renamed), disabled, made advisory, or
-// dropped from a stage. Narrower globs and other settings are not judged.
+// after no longer does: removed (or renamed), disabled, made advisory, no
+// longer blocking on a timeout, or dropped from a stage. Narrower globs and other settings are not judged.
 func SwitchedOff(before, after *Config) []string {
 	var out []string
 	for i := range before.Gates {
@@ -25,6 +25,8 @@ func SwitchedOff(before, after *Config) []string {
 			continue
 		case b.IsBlocking() && !a.IsBlocking():
 			out = append(out, fmt.Sprintf("makes gate %q advisory", b.ID))
+		case b.TimeoutBlocks && !a.TimeoutBlocks:
+			out = append(out, fmt.Sprintf("lets gate %q pass on a timeout", b.ID))
 		}
 		for _, s := range b.Stages {
 			if !slices.Contains(a.Stages, s) {
