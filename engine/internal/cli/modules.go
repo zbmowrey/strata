@@ -297,10 +297,11 @@ func (a *app) searchStore(ctx context.Context, inst *config.Instance, name strin
 		reqs[i].Scope.Private = false
 		reqs[i].Activate = search.Activate{} // search scopes are this instance's
 	}
-	ix, err := m.OpenIndex(ctx, index.Options{NoRefresh: a.g.noRefresh, StrictFresh: a.g.strictFresh})
+	ix, stats, err := m.OpenIndex(ctx, index.Options{NoRefresh: a.g.noRefresh, StrictFresh: a.g.strictFresh})
 	if err != nil {
 		return "", nil, fmt.Errorf("module %s: %w", name, err)
 	}
+	a.warnSkippedRefresh(stats, "module "+name+": ")
 	defer func() { _ = ix.Close() }()
 	if m.Live && !m.Direct {
 		s := search.New(ix)
@@ -399,10 +400,11 @@ func (a *app) showInModule(ctx context.Context, inst *config.Instance, name stri
 	if err != nil {
 		return nil, "", fmt.Errorf("show: %w", err)
 	}
-	ix, err := m.OpenIndex(ctx, index.Options{NoRefresh: a.g.noRefresh, StrictFresh: a.g.strictFresh})
+	ix, stats, err := m.OpenIndex(ctx, index.Options{NoRefresh: a.g.noRefresh, StrictFresh: a.g.strictFresh})
 	if err != nil {
 		return nil, "", fmt.Errorf("module %s: %w", name, err)
 	}
+	a.warnSkippedRefresh(stats, "module "+name+": ")
 	defer func() { _ = ix.Close() }()
 	got, err := search.New(ix).Show(ctx, m.Inst.Root, req)
 	if err != nil {

@@ -854,7 +854,7 @@ func TestLiveRegistrationAndScope(t *testing.T) {
 	if m.Label() != "current (live)" {
 		t.Fatal(m.Label())
 	}
-	ix, err := m.OpenIndex(t.Context(), index.Options{})
+	ix, _, err := m.OpenIndex(t.Context(), index.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -885,7 +885,7 @@ func TestDirectIndexAndOfflineStatus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ix, err := m.OpenIndex(t.Context(), index.Options{})
+	ix, _, err := m.OpenIndex(t.Context(), index.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

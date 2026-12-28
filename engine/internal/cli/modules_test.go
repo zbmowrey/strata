@@ -11,7 +11,9 @@ import (
 	"testing"
 
 	"github.com/zbmowrey/strata/engine/internal/fail"
+	"github.com/zbmowrey/strata/engine/internal/fsutil"
 	"github.com/zbmowrey/strata/engine/internal/gitenv"
+	"github.com/zbmowrey/strata/engine/internal/index"
 	"github.com/zbmowrey/strata/engine/internal/testutil"
 )
 
@@ -681,5 +683,41 @@ func TestMissingProviderAdvice(t *testing.T) {
 	testutil.WriteFile(t, lost, ".strata/config.toml", "[broken")
 	if _, stderr, code := run(t, "--root", home, "search", "quartz", "--module", "lost"); code != fail.NotInstance || !strings.Contains(stderr, "fix .strata/config.toml") || strings.Contains(stderr, "strata modules status") {
 		t.Errorf("malformed config: %d %s", code, stderr)
+	}
+}
+
+func TestModuleSkippedRefresh(t *testing.T) {
+	t.Parallel()
+	home, blue := t.TempDir(), t.TempDir()
+	for _, dir := range []string{home, blue} {
+		testutil.WriteFile(t, dir, ".strata/config.toml", "[search]\nmodule_limit=2\ndense='off'\n")
+	}
+	mustRun(t, "--root", home, "modules", "register", "blue", blue, "--direct")
+	testutil.WriteFile(t, blue, "knowledge/ops/old.md", note("old", "Existing procedure", ""))
+	mustRun(t, "--root", home, "show", "blue:old")
+	lock, err := fsutil.TryLock(filepath.Join(blue, index.LockFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteFile(t, blue, "knowledge/ops/crimson.md", strings.Replace(note("crimson", "Crimson procedure", ""), "tags: []", "tags: [crimsontag]", 1))
+	check := func(warn bool, args ...string) string {
+		t.Helper()
+		out, stderr, code := run(t, append([]string{"--root", home}, args...)...)
+		if code != 0 || strings.Contains(stderr, "--strict-fresh") != warn || (warn && !strings.Contains(stderr, "blue")) {
+			t.Errorf("%v: code %d stderr %q", args, code, stderr)
+		}
+		return out
+	}
+	query := []string{"search", "crimson", "--tag", "crimsontag", "--format", "json"}
+	explicit := append(query, "--module", "blue")
+	check(true, explicit...)
+	check(true, query...)
+	check(true, "show", "blue:old")
+	check(false, append(explicit, "--no-refresh")...)
+	if err := lock.Unlock(); err != nil {
+		t.Fatal(err)
+	}
+	if out := check(false, explicit...); !strings.Contains(out, "blue:crimson") {
+		t.Fatal(out)
 	}
 }
