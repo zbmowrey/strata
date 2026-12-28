@@ -75,6 +75,9 @@ func AcceptBaseline(ctx context.Context, inst *config.Instance, cfg *Config, id 
 	if err != nil {
 		return 0, err
 	}
+	if _, timeouts := g.splitTimeouts(res.Findings); len(timeouts) > 0 {
+		return 0, fail.New(fail.Runtime, timeouts[0].FixHint, "gate %q did not finish in time; nothing was recorded", id)
+	}
 	fresh, _, _ := b.apply(res.Findings, NewFingerprinter(inst.Root), func(string) bool { return false })
 	if !accept || len(fresh) == 0 {
 		return len(fresh), nil

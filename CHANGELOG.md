@@ -6,6 +6,13 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+### Added
+
+- **A gate can block when it runs out of time.** With `timeout_blocks = true` in `gates.toml`, a run that does not finish
+  blocks and says how to repeat the check, also by hand, instead of passing with a warning. A baseline cannot absorb it,
+  and the owner guard refuses an edit that turns it off. Meant for secrets scans; no gate has it by default. An older
+  strata refuses a `gates.toml` with this key, so install first ([06-gates](docs/spec/06-gates.md) §1, ERG-3491).
+
 ### Fixed
 
 - **One failing module no longer hides the others.** `strata search --module a,b` lists the stores that work, exits 3 and

@@ -58,8 +58,9 @@ type Request struct {
 	Scope lint.Scope // whose work strata-lint's write-time rules cover
 	Fix   bool       // run fix-mode gates' cmd (else their check_cmd, if any)
 
-	// Deadline, when set, ends a secrets scan that has a known finding to
-	// report: one that blocks and is not in a file of NotYours (file → session).
+	// Deadline, when set, ends a gate whose timeout blocks, and a secrets scan
+	// that has a known finding to report: one that blocks and is not in a file
+	// of NotYours (file → session).
 	Deadline time.Time
 	NotYours map[string]string
 }
@@ -158,7 +159,7 @@ func sortBySeverity(fs []finding.Finding) {
 // blocks reports whether f blocks: the gate is blocking and f's severity is
 // error (or warning, for gates other than strata-lint).
 func (g *Gate) blocks(f finding.Finding) bool {
-	if !g.IsBlocking() || f.Rule == ruleToolMissing || f.Rule == ruleTimeout {
+	if !g.IsBlocking() || f.Rule == ruleToolMissing || f.Rule == ruleTimeout && !g.TimeoutBlocks {
 		return false
 	}
 	threshold := finding.Warning
@@ -193,6 +194,12 @@ func (r *Runner) runGate(ctx context.Context, g *Gate, req Request) GateResult {
 	run := *g
 	run.failed = new(atomic.Bool)
 	g = &run
+	if g.TimeoutBlocks && !req.Deadline.IsZero() {
+		// A killed hook reports nothing, so end in time to block.
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, req.Deadline)
+		defer cancel()
+	}
 	files := g.Select(req.Files)
 	staged, stagedErr := r.stagedFiles(ctx, g, req)
 	res := GateResult{ID: g.ID, Status: StatusSkipped, Files: max(len(files), len(staged))}
@@ -218,6 +225,7 @@ func (r *Runner) runGate(ctx context.Context, g *Gate, req Request) GateResult {
 		status, more := r.scanStaged(ctx, g, req, staged)
 		res.Status, fs = worseStatus(res.Status, status), addNew(fs, more)
 	}
+	fs = g.explainTimeouts(req, fs)
 	g.label(fs)
 	res.Findings, res.ToolFailed = fs, g.hasFailed()
 	for _, f := range fs {
@@ -347,11 +355,7 @@ func (r *Runner) invoke(ctx context.Context, g *Gate, argv []string, how child) 
 		how.stderr.Write(stderr.Bytes())
 	}
 	if cctx.Err() != nil && errors.Is(cctx.Err(), context.DeadlineExceeded) {
-		msg := "gate timed out after " + g.Timeout
-		if ctx.Err() != nil { // see Request.Deadline
-			msg = "scan stopped early, so that the findings already known are reported in time"
-		}
-		return StatusTimeout, []finding.Finding{{Rule: ruleTimeout, Severity: finding.Warning, Message: msg}}
+		return StatusTimeout, []finding.Finding{{Rule: ruleTimeout, Severity: finding.Warning, Message: g.timeoutMessage(ctx.Err() != nil)}}
 	}
 	out := Output{Stdout: stdout.Bytes(), Stderr: stderr.Bytes()}
 	var ee *exec.ExitError
@@ -470,7 +474,9 @@ func (r *Runner) baseline(g *Gate, files []string, fs []finding.Finding, shrink 
 		return append(fs, finding.Finding{Gate: g.ID, Rule: "baseline", Severity: finding.Warning, File: g.Baseline, Message: err.Error(), FixHint: baselineHint(g)}), 0
 	}
 	covered := coverage(g, files)
+	fs, timeouts := g.splitTimeouts(fs)
 	fresh, n, stale := b.apply(fs, NewFingerprinter(r.Inst.Root), covered)
+	fresh = append(fresh, timeouts...)
 	// Shrink only on an otherwise clean run. Baselined findings that vanish while new
 	// ones appear usually mean the tool's environment degraded (a missing virtualenv
 	// turns pyright's type errors into import errors), not that the debt was paid.
