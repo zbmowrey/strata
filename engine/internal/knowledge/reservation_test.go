@@ -162,7 +162,8 @@ func TestInboxRestart(t *testing.T) {
 	}
 	claim := filepath.Join(inbox, "."+filepath.Base(rel)+".claim-2")
 	orphan := filepath.Join(inbox, ".capture.tmp-3")
-	for _, name := range []string{claim, orphan} {
+	malformed := filepath.Join(inbox, ".manual.md.claim-example")
+	for _, name := range []string{claim, orphan, malformed} {
 		if err := os.WriteFile(name, []byte("KEEP-EDIT"), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -182,10 +183,18 @@ func TestInboxRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if got, err := os.ReadFile(malformed); err != nil || string(got) != "KEEP-EDIT" {
+		t.Fatalf("malformed claim changed: %q, %v", got, err)
+	}
+	reported := make(map[string]bool)
 	for _, f := range rep.Findings {
-		if f.Rule == "inbox/recovery" && filepath.Base(f.File) == filepath.Base(orphan) {
-			return
+		if f.Rule == "inbox/recovery" {
+			reported[filepath.Base(f.File)] = true
 		}
 	}
-	t.Fatal("orphan not reported")
+	for _, name := range []string{orphan, malformed} {
+		if !reported[filepath.Base(name)] {
+			t.Errorf("%s not reported", name)
+		}
+	}
 }

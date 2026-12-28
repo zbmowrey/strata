@@ -2,6 +2,7 @@ package fsutil
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -97,5 +98,20 @@ func TestBlockBodyAndRemove(t *testing.T) {
 	plain := Markers{Begin: "# >>> x", End: "# <<< x"}
 	if out, _ := ReplaceBlock(nil, plain, "y"); string(out) != "# >>> x\ny\n# <<< x\n" {
 		t.Fatalf("plain markers %q", out)
+	}
+}
+
+func TestLockRejectsDirectory(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	path := filepath.Join(root, KnowledgeLockFile)
+	if err := os.MkdirAll(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if lock, err := LockKnowledge(root); lock != nil || err == nil {
+		t.Fatalf("directory lock = %v, %v, want a lock error", lock, err)
+	}
+	if info, err := os.Stat(path); err != nil || !info.IsDir() {
+		t.Fatalf("lock directory changed: %v, %v", info, err)
 	}
 }

@@ -95,3 +95,44 @@ func TestExclusiveRename(t *testing.T) {
 		t.Fatalf("unexpected destination %s: %v", got, err)
 	}
 }
+
+func TestReplaceChecked(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "draft.md")
+	writeRecoveryFile(t, dir, "draft.md", "before")
+	original, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// An editor changes the bytes while retaining the inode.
+	writeRecoveryFile(t, dir, "draft.md", "editor's text")
+	if err := ReplaceChecked(path, []byte("before"), []byte("replacement"), original); err == nil {
+		t.Fatal("stale replacement succeeded")
+	}
+	assertRecoveryFile(t, dir, "draft.md", "editor's text")
+
+	// The same pathname and bytes can also be backed by a different inode.
+	if err := os.Rename(path, filepath.Join(dir, "original.md")); err != nil {
+		t.Fatal(err)
+	}
+	writeRecoveryFile(t, dir, "draft.md", "editor's text")
+	if err := ReplaceChecked(path, []byte("editor's text"), []byte("replacement"), original); err == nil {
+		t.Fatal("replacement of a different inode succeeded")
+	}
+	assertRecoveryFile(t, dir, "draft.md", "editor's text")
+	current, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ReplaceChecked(path, []byte("editor's text"), []byte("replacement"), current); err != nil {
+		t.Fatal(err)
+	}
+	assertRecoveryFile(t, dir, "draft.md", "replacement")
+	assertRecoveryFile(t, dir, "original.md", "editor's text")
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("staging files remained: %v, %v", entries, err)
+	}
+}
