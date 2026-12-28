@@ -346,6 +346,7 @@ func (r *Runner) anyBlocks(g *Gate, req Request, fs []finding.Finding) bool {
 	for i := range fs {
 		fs[i].File = r.normalize(g, fs[i].File)
 	}
+	fs = addNew(nil, fs) // one finding can be kept with several contents
 	g.label(fs)
 	fs, _ = r.baseline(g, nil, fs, false)
 	return slices.ContainsFunc(fs, func(f finding.Finding) bool {
@@ -388,10 +389,11 @@ type pastScan struct {
 	before    map[string]found // contents of files read before it
 }
 
-// stood reports whether file held the content of now before the scan too.
+// stood reports whether file held the content of now before the scan too and
+// was not touched since: not rewritten and restored, nor closed to gitleaks.
 func (p pastScan) stood(file string, now found) bool {
 	was, ok := p.before[file]
-	return ok && was.content != digest{} && was.content == now.content
+	return ok && was.content != digest{} && was.content == now.content && now.ctime < p.start.UnixNano()
 }
 
 // unsure reports whether file changed since the scan began.

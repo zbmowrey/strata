@@ -21,7 +21,7 @@ const stopScanLimit = 100 * time.Second
 func runHookGates(ctx context.Context, inst *config.Instance, req hooks.GateRequest) (hooks.GateResult, error) {
 	stage, files := req.Stage, req.Paths
 	opt := gates.StageOptions{Now: time.Now, Fix: true, Scope: req.Scope, NotYours: req.NotYours}
-	if stage == gates.StageStop {
+	if req.CanBlock {
 		opt.Deadline = time.Now().Add(stopScanLimit)
 	}
 	if files == nil {

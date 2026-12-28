@@ -439,6 +439,34 @@ func TestSecretsScanSecretRemovedDuringScan(t *testing.T) {
 	}
 }
 
+// A completed scan settles an unsure finding only when the file was left alone:
+// gitleaks may not have read one that was closed to it for a moment.
+func TestSecretsScanTouchedFileStaysUnsure(t *testing.T) {
+	t.Parallel()
+	inst, dir := secretsRepo(t, map[string]string{noteFile: leak})
+	r := secretsRunner(inst, gitleaksTool)
+	g := &r.Cfg.Gates[0]
+	f := finding.Finding{File: noteFile, Rule: "fake"}
+	rules := newDigest("rules", 1)
+	before := map[string]found{}
+	kept := []refusal{{Finding: f, Rules: rules, Content: r.foundIn(g, f, before).content, Unsure: true}}
+	settle := func(start time.Time) int {
+		return len(r.refusals(kept, rules, g, nil, pastScan{true, start, before}, map[string]found{}))
+	}
+	start := time.Now()
+	time.Sleep(2 * clockTick)
+	if err := os.Chmod(filepath.Join(dir, noteFile), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if n := settle(start); n != 1 {
+		t.Fatalf("%d kept after a scan during which the file was touched, want 1", n)
+	}
+	time.Sleep(2 * clockTick)
+	if n := settle(time.Now()); n != 0 {
+		t.Fatalf("%d kept after a scan that left the file alone, want 0", n)
+	}
+}
+
 // A finding in a file that was rewritten during the scan stays bound to its
 // content: a clean scan of other content does not settle it.
 func TestSecretsScanRewrittenSecretStaysKnown(t *testing.T) {

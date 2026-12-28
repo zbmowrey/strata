@@ -44,6 +44,9 @@ type GateRequest struct {
 	// NotYours maps files another session changed last to its id; their
 	// blocking findings become advisory (stop stage, docs/spec/06 §2.3).
 	NotYours map[string]string
+	// CanBlock is false once the loop guard lets the stop through whatever
+	// the known findings are (docs/spec/06 §2.1).
+	CanBlock bool
 }
 
 // Gates runs a gate stage. Wired by the CLI to internal/gates.
