@@ -150,6 +150,20 @@ func TestCheckToolFailureIsNotAdvisory(t *testing.T) {
 	}
 }
 
+func TestCheckKilledToolIsNotReplayed(t *testing.T) {
+	t.Parallel()
+	dir := gateInstance(t)
+	bin := filepath.Join(t.TempDir(), "tool")
+	testutil.WriteExecutable(t, bin, "#!/bin/sh\necho src/a.txt:1: info: partial; kill -9 $$\n")
+	testutil.WriteFile(t, dir, ".strata/gates.toml", "[[gate]]\nid = \"x\"\ndesc = \"x\"\napplies_to = [\"src/**\"]\ncmd = [\""+bin+"\"]\nparser = \"lines\"\nstages = [\"ci\"]\nseverity = \"info\"\n")
+	for range 2 {
+		out, errOut, code := run(t, "--root", dir, "check", "--all")
+		if code != 0 || !strings.Contains(errOut, "x:fail") {
+			t.Fatalf("%d %s %s", code, out, errOut)
+		}
+	}
+}
+
 func TestGatesCommands(t *testing.T) {
 	t.Parallel()
 	dir := gateInstance(t)
