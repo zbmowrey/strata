@@ -102,13 +102,9 @@ func (h *handler) preBash() (outcome, error) {
 	if h.in.SessionID == "" {
 		return outcome{label: "skipped"}, nil
 	}
-	snap, err := snapshot(h.ctx, h.inst.Root)
+	b, err := h.preSnapshot()
 	if err != nil {
 		return outcome{label: "skipped"}, nil //nolint:nilerr // no git work tree: nothing to attribute, by design
-	}
-	b, err := json.Marshal(snap)
-	if err != nil {
-		return outcome{}, fmt.Errorf("pre-bash snapshot: %w", err)
 	}
 	p := snapPath(h.inst.Root, h.in.SessionID, h.bashKey())
 	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {

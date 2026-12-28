@@ -110,6 +110,9 @@ func TestPreBashOutsideGit(t *testing.T) {
 	if r := run(t, "pre-bash", bashCall(t, root, "n", "toolu_1", "ls"), Env{}); r.code != 0 || r.err != "" {
 		t.Fatalf("pre-bash outside git: %+v", r)
 	}
+	if _, err := os.Stat(filepath.Join(root, SessionDir)); !os.IsNotExist(err) {
+		t.Fatalf("non-Git snapshot artifacts: %v", err)
+	}
 	if r := run(t, "pre-bash", bashCall(t, root, "", "toolu_1", "ls"), Env{}); r.code != 0 || r.err != "" {
 		t.Fatalf("pre-bash without session: %+v", r)
 	}
