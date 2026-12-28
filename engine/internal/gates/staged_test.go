@@ -1,6 +1,7 @@
 package gates
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"os/exec"
@@ -51,6 +52,15 @@ func wantStaged(t *testing.T, r *Runner, want ...string) {
 	if !slices.Equal(got, want) || res.Blocking != len(want) {
 		t.Fatalf("status %s, %d blocking, findings in %v, want %v", res.Status, res.Blocking, got, want)
 	}
+}
+
+func text(t *testing.T, p string) string {
+	t.Helper()
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
 }
 
 func remove(t *testing.T, dir, rel string) {
@@ -227,31 +237,36 @@ func TestStagedScanBaseline(t *testing.T) {
 	wantStaged(t, r, noteFile)
 }
 
-func TestMirroredArgv(t *testing.T) {
+func TestMirroredRun(t *testing.T) {
 	base := t.TempDir()
-	own := filepath.Join(base, gitleaksConfig)
+	at := func(p string) string { return filepath.Join(base, p) }
 	testutil.WriteFile(t, base, gitleaksConfig, "")
 	end := []string{"--gitleaks-ignore-path", base, "--log-level", "warn"}
 	for name, tc := range map[string]struct {
 		args, want []string
 		conf       string
+		own        []string
 	}{
-		"defaults":      {[]string{"--redact"}, slices.Concat([]string{"--redact"}, end), own},
-		"named config":  {[]string{"-c", "a.toml", "--redact"}, slices.Concat([]string{"-c", filepath.Join(base, "a.toml"), "--redact"}, end), filepath.Join(base, "a.toml")},
-		"inline paths":  {[]string{"--config=/x.toml", "--baseline-path=b.json", "-i", "ig"}, []string{"--config", "/x.toml", "--baseline-path", filepath.Join(base, "b.json"), "-i", filepath.Join(base, "ig"), "--log-level", "warn"}, "/x.toml"},
-		"unknown flags": {[]string{"--max-decode-depth", "3"}, slices.Concat([]string{"--max-decode-depth", "3"}, end), own},
+		"defaults":       {[]string{"--redact"}, slices.Concat([]string{"--redact"}, end), at(gitleaksConfig), []string{at(gitleaksConfig)}},
+		"named config":   {[]string{"-c", "a.toml", "--redact"}, slices.Concat([]string{"-c", at("a.toml"), "--redact"}, end), at("a.toml"), []string{at("a.toml")}},
+		"attached value": {[]string{"-ca.toml", "-v", "-b=b.json"}, slices.Concat([]string{"-c", at("a.toml"), "-v", "-b", at("b.json")}, end), at("a.toml"), []string{at("a.toml"), at("b.json")}},
+		"inline paths":   {[]string{"--config=/x.toml", "--baseline-path=b.json", "-i", "ig"}, []string{"--config", "/x.toml", "--baseline-path", at("b.json"), "-i", at("ig"), "--log-level", "warn"}, "/x.toml", []string{"/x.toml", at("b.json")}},
+		"unknown flags":  {[]string{"--max-decode-depth", "3"}, slices.Concat([]string{"--max-decode-depth", "3"}, end), at(gitleaksConfig), []string{at(gitleaksConfig)}},
 	} {
-		got, conf := mirroredArgv(append([]string{gitleaksTool, "dir", "."}, tc.args...), base)
-		if !slices.Equal(got[3:], tc.want) || conf != tc.conf {
-			t.Errorf("%s: %q, config %s; want %q, %s", name, got[3:], conf, tc.want, tc.conf)
+		got := mirroredRun(append([]string{gitleaksTool, "dir", "."}, tc.args...), base)
+		if !slices.Equal(got.argv[3:], tc.want) || got.conf != tc.conf {
+			t.Errorf("%s: %q, config %s; want %q, %s", name, got.argv[3:], got.conf, tc.want, tc.conf)
+		}
+		if own := sortedKeys(got.own); !slices.Equal(own, slices.Sorted(slices.Values(tc.own))) {
+			t.Errorf("%s: own files %q, want %q", name, own, tc.own)
 		}
 	}
-	if got, _ := mirroredArgv([]string{"bin/gitleaks", "dir", "."}, base); got[0] != filepath.Join(base, "bin", "gitleaks") {
-		t.Errorf("tool = %s", got[0])
+	if got := mirroredRun([]string{"bin/gitleaks", "dir", "."}, base); got.argv[0] != at("bin/gitleaks") {
+		t.Errorf("tool = %s", got.argv[0])
 	}
 	t.Setenv("GITLEAKS_CONFIG", "env.toml")
-	if _, conf := mirroredArgv([]string{gitleaksTool, "dir", "."}, base); conf != filepath.Join(base, "env.toml") {
-		t.Errorf("config from the environment = %s", conf)
+	if got := mirroredRun([]string{gitleaksTool, "dir", "."}, base); got.conf != at("env.toml") {
+		t.Errorf("config from the environment = %s", got.conf)
 	}
 }
 
@@ -262,6 +277,8 @@ func TestUnread(t *testing.T) {
 		"9:15PM WRN skipping error=\"open x: too many open files\" path=x":                    true,
 		"9:15PM ERR could not copy archive file path=x":                                       true,
 		"9:15PM ERR failed scan directory error=\"x\"":                                        true,
+		"9:15PM ERR error=\"could not read file: x\" path=x":                                  true,
+		"9:15PM WRN skipping archive: exceeds max archive depth path=x":                       false,
 		"9:15PM WRN partial scan completed in 1s":                                             true,
 		"9:15PM WRN skipping file: too large max_size=1MB, size=2MB path=x":                   false,
 		"9:15PM WRN Invalid .gitleaksignore entry fingerprint=\"skipping path=x\"":            false,
@@ -287,14 +304,22 @@ func TestMirrorKeepsNamesApart(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Stand in for a directory and a file whose names differ only in case.
-	testutil.WriteFile(t, m.tree(), "dir2/x", "")
+	testutil.WriteFile(t, m.tree.Name(), "dir2/x", "")
 	for _, rel := range []string{"dir2/b", "dir2/x", "Dir/a"} {
 		if err := m.add(rel, []byte("2")); !errors.Is(err, os.ErrExist) {
 			t.Errorf("add %s: %v, want a clash", rel, err)
 		}
 	}
-	if len(m.given) != 1 || !intact(m.tree(), m.given) {
+	// A path the system takes only relative to a directory.
+	if err := m.add(strings.Repeat(strings.Repeat("d", 199)+"/", 5)+"f", []byte("3")); err != nil {
+		t.Error(err)
+	}
+	if len(m.given) != 2 || !m.intact() {
 		t.Errorf("given = %+v", m.given)
+	}
+	m.remove()
+	if _, err := os.Stat(m.dir); !os.IsNotExist(err) {
+		t.Errorf("mirror left behind: %v", err)
 	}
 }
 
@@ -327,40 +352,68 @@ func TestStagedScanRemovesOldCopies(t *testing.T) {
 	}
 }
 
-// A signal still ends the process, but only once the copies are gone.
+// A signal still ends the process, but only once the copies are gone; one
+// that the process was started to ignore stays ignored.
 func TestStagedScanInterrupted(t *testing.T) {
 	t.Parallel()
-	if tmp := os.Getenv("STRATA_TEST_INTERRUPT"); tmp != "" {
-		ctx, resume := holdInterrupts(t.Context())
-		testutil.WriteFile(t, tmp, "held", "")
-		<-ctx.Done()
-		testutil.WriteFile(t, tmp, "cleaned", "")
-		resume()
-		time.Sleep(time.Minute)
+	const env = "STRATA_TEST_INTERRUPT"
+	if os.Getenv(env) != "" { // the child, with its own TMPDIR and PATH
+		inst, err := config.Open(filepath.Join(filepath.Dir(os.TempDir()), "root"), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		rep, err := secretsRunner(inst, gitleaksTool).Run(t.Context(), Request{Stage: StageCommit})
+		if err != nil || rep.Blocked() {
+			time.Sleep(time.Minute) // the signal is on its way
+		}
 		return
 	}
-	tmp := t.TempDir()
-	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestStagedScanInterrupted$")
-	cmd.Env = append(os.Environ(), "STRATA_TEST_INTERRUPT="+tmp)
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	for range 200 {
-		if _, err := os.Stat(filepath.Join(tmp, "held")); err == nil {
-			break
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
-		t.Fatal(err)
-	}
-	err := cmd.Wait()
-	if _, serr := os.Stat(filepath.Join(tmp, "cleaned")); serr != nil {
-		t.Errorf("ended before the clean-up: %v", serr)
-	}
-	var ee *exec.ExitError
-	if !errors.As(err, &ee) || !strings.Contains(ee.String(), "terminated") {
-		t.Errorf("process ended with %v, want SIGTERM", err)
+	for name, ignored := range map[string]bool{"signal": false, "ignored signal": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, dir := secretsRepo(t, map[string]string{noteFile: "ok"})
+			sh(t, dir, "sh", "-ec", "echo staged > note.md; git add -A; rm note.md")
+			flags := t.TempDir()
+			tmp := filepath.Join(flags, "tmp")
+			if err := errors.Join(os.Mkdir(tmp, 0o700), os.Symlink(dir, filepath.Join(flags, "root"))); err != nil {
+				t.Fatal(err)
+			}
+			bin := tool(t, gitleaksTool, "cd '"+flags+"'; : > held; for i in $(seq 200); do [ -f go ] && break; sleep 0.05; done; echo '[]'")
+			argv := []string{os.Args[0], "-test.run=^TestStagedScanInterrupted$"}
+			if ignored {
+				argv = append([]string{"nohup"}, argv...)
+			}
+			cmd := exec.CommandContext(t.Context(), argv[0], argv[1:]...)
+			cmd.Env = append(os.Environ(), env+"=1", "TMPDIR="+tmp, "PATH="+filepath.Dir(bin)+string(filepath.ListSeparator)+os.Getenv("PATH"))
+			var out bytes.Buffer
+			cmd.Stdout, cmd.Stderr = &out, &out
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			for range 200 {
+				if _, err := os.Stat(filepath.Join(flags, "held")); err == nil {
+					break
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+			if during, _ := os.ReadDir(tmp); len(during) != 1 {
+				t.Errorf("copies during the scan: %v", during)
+			}
+			if err := cmd.Process.Signal(syscall.SIGHUP); err != nil {
+				t.Fatal(err)
+			}
+			if ignored {
+				testutil.WriteFile(t, flags, "go", "")
+			}
+			err := cmd.Wait()
+			if left, _ := os.ReadDir(tmp); len(left) != 0 {
+				t.Errorf("copies left: %v", left)
+			}
+			var ee *exec.ExitError
+			if killed := errors.As(err, &ee) && strings.Contains(ee.String(), "hangup"); killed == ignored || (ignored && err != nil) {
+				t.Errorf("process ended with %v\n%s", err, out.String())
+			}
+		})
 	}
 }
 
@@ -396,6 +449,7 @@ func TestStagedScanRealGitleaks(t *testing.T) {
 		"extended config":                {files: map[string]string{gitleaksConfig: "[extend]\npath = \"conf/base.toml\"\n" + managed, "conf/base.toml": scaffold.GitleaksHeader + allow}, want: []string{"a/" + leakFile, leakFile}},
 		"extended config above the root": {files: map[string]string{gitleaksConfig: "[Extend]\nPath = \"../${root}/conf/base.toml\"\n" + managed, "conf/base.toml": "[extend]\npath = \"conf/more.toml\"\n", "conf/more.toml": "[[rules]]\nid = \"github-pat\"\nregex = '''ghp_[0-9a-zA-Z]{36}'''\n" + allow}, want: []string{"a/" + leakFile, leakFile}},
 		"config warning":                 {files: map[string]string{gitleaksConfig: "minVersion = \"99.0.0\"\n[extend]\nuseDefault = true\ndisabledRules = [\"no-such-rule\"]\n" + managed + allow}, want: []string{"a/" + leakFile, leakFile}},
+		"own rules, token in the config": {files: map[string]string{gitleaksConfig: "# " + key + "\n[[rules]]\nid = \"github-pat\"\nregex = '''ghp_[0-9a-zA-Z]{36}'''\n" + allow}, want: []string{"a/" + leakFile, leakFile}},
 		"ignore file":                    {files: map[string]string{gitleaksIgnore: leakFile + ":github-pat:1\nnot valid\n"}, want: []string{"a/" + leakFile, "ok/" + leakFile}},
 		"workdir":                        {workdir: "a", want: []string{"a/" + leakFile}},
 	} {
@@ -411,6 +465,9 @@ func TestStagedScanRealGitleaks(t *testing.T) {
 			}
 			for _, p := range []string{leakFile, "a/" + leakFile, "ok/" + leakFile} {
 				testutil.WriteFile(t, dir, p, key)
+			}
+			if tc.files[gitleaksConfig] != "" { // stage the config too
+				testutil.WriteFile(t, dir, gitleaksConfig, text(t, filepath.Join(dir, gitleaksConfig))+"\n")
 			}
 			sh(t, dir, "git", "add", "-A")
 			for _, p := range []string{leakFile, "a/" + leakFile, "ok/" + leakFile} {
@@ -430,5 +487,45 @@ func TestStagedScanRealGitleaks(t *testing.T) {
 				t.Errorf("findings in %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+// Relative paths in the rules start at the real directory, as for gitleaks:
+// in a config from the environment, and below a link to the repository.
+func TestStagedScanRelativeRules(t *testing.T) {
+	bin, err := exec.LookPath(gitleaksTool)
+	if err != nil {
+		t.Skip("gitleaks not installed")
+	}
+	t.Setenv("GITLEAKS_CONFIG_TOML", "")
+	_, dir := repo(t, map[string]string{noteFile: "ok"})
+	testutil.WriteFile(t, filepath.Dir(dir), "base.toml", scaffold.GitleaksHeader+"[[allowlists]]\npaths = ['''^ok/''']\n")
+	key := "token = ghp_" + "a8Kq2ZxW9bLm4RtY7uVn" + "3CpD6sEf1GhJ5iQo"
+	testutil.WriteFile(t, dir, "ok/"+leakFile, key)
+	testutil.WriteFile(t, dir, leakFile, key)
+	sh(t, dir, "git", "add", "-A")
+	remove(t, dir, "ok")
+	remove(t, dir, leakFile)
+	link := filepath.Join(t.TempDir(), "deep", "link")
+	testutil.WriteFile(t, filepath.Dir(link), "x", "")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Skip(err)
+	}
+	for _, root := range []string{dir, link} {
+		inst, err := config.Open(root, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		inst.Root = root
+		wantOne := func(r *Runner) {
+			t.Helper()
+			if fs := stagedRun(t, r).Findings; len(fs) != 1 || fs[0].File != leakFile || fs[0].Rule != "github-pat" {
+				t.Errorf("%s: findings %+v, want one in %s", root, fs, leakFile)
+			}
+		}
+		t.Setenv("GITLEAKS_CONFIG_TOML", "[extend]\npath = \"../base.toml\"\n")
+		wantOne(secretsRunner(inst, bin))
+		t.Setenv("GITLEAKS_CONFIG_TOML", "")
+		wantOne(secretsRunner(inst, bin, "-c../base.toml"))
 	}
 }

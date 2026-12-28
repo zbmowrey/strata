@@ -122,14 +122,19 @@ func (r *Runner) scanStaged(ctx context.Context, g *Gate, req Request, files []s
 	// An interrupt must not leave the copies behind.
 	ctx, resume := holdInterrupts(ctx)
 	defer resume()
-	s := &stagedScan{r: r, g: g, argv: g.stagedArgv(req), known: map[digest]bool{}}
-	if scan, ok := r.newSecretScan(g, s.argv); ok && !r.NoCache {
+	argv := g.stagedArgv(req)
+	s := &stagedScan{r: r, g: g, toolRun: mirroredRun(argv, realPath(r.Inst.Path(filepath.FromSlash(g.Workdir)))), known: map[digest]bool{}}
+	if scan, ok := r.newSecretScan(g, argv); ok && !r.NoCache {
 		if clean := readCleanFiles(scan.cachePath(scan.store)); !clean.due(scan.start) {
 			s.known = clean.contents
 		}
 	}
 	files = slices.DeleteFunc(slices.Clone(files), func(f stagedFile) bool {
-		return g.Workdir != "" && !strings.HasPrefix(f.rel, g.Workdir+"/")
+		in, ok := strings.CutPrefix(f.rel, g.Workdir+"/")
+		if g.Workdir == "" {
+			in, ok = f.rel, true
+		}
+		return !ok || s.own[filepath.Join(s.base, filepath.FromSlash(in))]
 	})
 	status := StatusCached
 	var all []finding.Finding
@@ -147,9 +152,6 @@ func (r *Runner) scanStaged(ctx context.Context, g *Gate, req Request, files []s
 // process; resume then ends it, once the caller has cleaned up.
 func holdInterrupts(ctx context.Context) (held context.Context, resume func()) {
 	fatal := slices.DeleteFunc([]os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP}, signal.Ignored)
-	if len(fatal) == 0 {
-		return ctx, func() {} // Notify would take none to mean all
-	}
 	held, cancel := context.WithCancel(ctx)
 	caught := make(chan os.Signal, 1)
 	signal.Notify(caught, fatal...)
@@ -167,6 +169,10 @@ func holdInterrupts(ctx context.Context) (held context.Context, resume func()) {
 		cancel()
 		<-done
 		signal.Stop(caught)
+		select {
+		case got = <-caught: // it came after the scan
+		default:
+		}
 		if p, err := os.FindProcess(os.Getpid()); err == nil && got != nil {
 			_ = p.Signal(got)
 		}
@@ -181,9 +187,9 @@ func stagedError(err error) finding.Finding {
 }
 
 type stagedScan struct {
-	r     *Runner
-	g     *Gate
-	argv  []string
+	r *Runner
+	g *Gate
+	toolRun
 	known map[digest]bool // content the tree scan found clean, by path
 }
 
@@ -191,22 +197,24 @@ type stagedScan struct {
 // rewritten configs beside it.
 type mirror struct {
 	dir   string
+	tree  *os.Root        // reaches paths that are too long once dir precedes them
 	made  map[string]bool // directories made under tree, by their exact name
 	given []scanned
 }
 
-func (m *mirror) tree() string { return filepath.Join(m.dir, "tree") }
+func (m *mirror) remove() {
+	if m != nil {
+		_ = m.tree.Close()
+		_ = os.RemoveAll(m.dir)
+	}
+}
 
 // round copies files into a mirror and scans it. It returns the files that
 // clash with another one there (names that differ only in case, on a file
 // system that ignores it); they need a round of their own.
 func (s *stagedScan) round(ctx context.Context, files []stagedFile) (status string, fs []finding.Finding, rest []stagedFile, err error) {
 	var m *mirror
-	defer func() {
-		if m != nil {
-			_ = os.RemoveAll(m.dir)
-		}
-	}()
+	defer func() { m.remove() }()
 	err = s.r.eachBlob(ctx, files, func(f stagedFile, raw []byte) error {
 		sum := sha256.Sum256(raw)
 		if s.known[newDigest("content", f.rel, hex.EncodeToString(sum[:]))] {
@@ -234,7 +242,10 @@ func (s *stagedScan) round(ctx context.Context, files []stagedFile) (status stri
 
 // newMirror makes an empty mirror and removes old ones a killed run left.
 func (r *Runner) newMirror() (*mirror, error) {
-	tmp := cmp.Or(r.tmp, os.TempDir())
+	tmp, err := filepath.Abs(cmp.Or(r.tmp, os.TempDir()))
+	if err != nil {
+		return nil, fmt.Errorf("mirror: %w", err)
+	}
 	old, _ := filepath.Glob(filepath.Join(tmp, stagedPrefix+"*"))
 	for _, d := range old {
 		if fi, err := os.Lstat(d); err == nil && time.Since(fi.ModTime()) > staleMirror {
@@ -245,12 +256,15 @@ func (r *Runner) newMirror() (*mirror, error) {
 	if err != nil {
 		return nil, fmt.Errorf("mirror: %w", err)
 	}
-	m := &mirror{dir: dir, made: map[string]bool{".": true}}
-	if err := os.Mkdir(m.tree(), 0o700); err != nil {
-		_ = os.RemoveAll(dir)
-		return nil, fmt.Errorf("mirror: %w", err)
+	tree := filepath.Join(dir, "tree")
+	if err = os.Mkdir(tree, 0o700); err == nil {
+		var root *os.Root
+		if root, err = os.OpenRoot(tree); err == nil {
+			return &mirror{dir: dir, tree: root, made: map[string]bool{".": true}}, nil
+		}
 	}
-	return m, nil
+	_ = os.RemoveAll(dir)
+	return nil, fmt.Errorf("mirror: %w", err)
 }
 
 // add writes raw at rel. The error is os.ErrExist when the name, or that of a
@@ -259,7 +273,7 @@ func (m *mirror) add(rel string, raw []byte) error {
 	if err := m.mkdir(path.Dir(rel)); err != nil {
 		return err
 	}
-	out, err := os.OpenFile(filepath.Join(m.tree(), filepath.FromSlash(rel)), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	out, err := m.tree.OpenFile(filepath.FromSlash(rel), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return fmt.Errorf("mirror: %w", err)
 	}
@@ -278,22 +292,33 @@ func (m *mirror) mkdir(rel string) error {
 	if err := m.mkdir(path.Dir(rel)); err != nil {
 		return err
 	}
-	if err := os.Mkdir(filepath.Join(m.tree(), filepath.FromSlash(rel)), 0o700); err != nil {
+	if err := m.tree.Mkdir(filepath.FromSlash(rel), 0o700); err != nil {
 		return fmt.Errorf("mirror: %w", err)
 	}
 	m.made[rel] = true
 	return nil
 }
 
+// intact reports whether every copy is still there after the scan.
+func (m *mirror) intact() bool {
+	return !slices.ContainsFunc(m.given, func(f scanned) bool {
+		fi, err := m.tree.Lstat(filepath.FromSlash(f.rel))
+		return err != nil || fi.Size() != f.size
+	})
+}
+
 // scan runs the gate's command in m. Fingerprints for the baseline come from
 // the staged text, which the working tree may no longer hold.
 func (s *stagedScan) scan(ctx context.Context, m *mirror) (string, []finding.Finding, error) {
-	argv, err := m.argv(s.argv, s.r.Inst.Path(filepath.FromSlash(s.g.Workdir)))
+	argv, err := m.argv(s.toolRun)
 	if err != nil {
 		return "", nil, err
 	}
+	dir := filepath.Join(m.tree.Name(), filepath.FromSlash(s.g.Workdir))
+	// gitleaks reads this one also when a flag names another. It scans no links.
+	_ = os.Symlink(filepath.Join(s.base, gitleaksIgnore), filepath.Join(dir, gitleaksIgnore))
 	var log bytes.Buffer
-	status, fs := s.r.invoke(ctx, s.g, argv, child{dir: filepath.Join(m.tree(), filepath.FromSlash(s.g.Workdir)), throttle: true, stderr: &log})
+	status, fs := s.r.invoke(ctx, s.g, argv, child{dir: dir, throttle: true, stderr: &log})
 	for i := range fs {
 		if fs[i].File != "" {
 			fs[i].File = path.Join(s.g.Workdir, filepath.ToSlash(fs[i].File))
@@ -305,12 +330,12 @@ func (s *stagedScan) scan(ctx context.Context, m *mirror) (string, []finding.Fin
 	if line := unread(log.Bytes()); line != "" {
 		return "", nil, fmt.Errorf("gitleaks reported: %s", line)
 	}
-	if !intact(m.tree(), m.given) {
+	if !m.intact() {
 		return "", nil, errors.New("a copy vanished during the scan")
 	}
 	if s.g.Baseline != "" {
 		if b, err := LoadBaseline(s.r.Inst.Path(filepath.FromSlash(s.g.Baseline)), s.g.ID); err == nil {
-			fs, _, _ = b.apply(fs, NewFingerprinter(m.tree()), func(string) bool { return false })
+			fs, _, _ = b.apply(fs, NewFingerprinter(m.tree.Name()), func(string) bool { return false })
 		}
 	}
 	return status, fs, nil
@@ -320,9 +345,9 @@ var (
 	// notRead matches gitleaks' messages about a file or directory it did not
 	// scan. Others are about its config, and refusing on those would refuse
 	// every commit.
-	notRead = regexp.MustCompile(`^\S+ \S+ (?:skipping|could |issue reading file|failed scan directory|partial scan)`)
+	notRead = regexp.MustCompile(`^\S+ \S+ (?:skipping|could |error=|issue reading file|failed scan directory|partial scan)`)
 	// chosen matches what the gate's own command or rules leave out.
-	chosen = regexp.MustCompile(`^\S+ \S+ (?:skipping file: too large|skipping unknown archive type|Invalid \.gitleaksignore entry) `)
+	chosen = regexp.MustCompile(`^\S+ \S+ (?:skipping file: too large|skipping archive: exceeds|skipping unknown archive type|Invalid \.gitleaksignore entry) `)
 )
 
 // unread returns the first line of gitleaks' log that says a file was not
@@ -339,25 +364,32 @@ func unread(log []byte) string {
 // pathFlags are the gitleaks flags that name a file it reads.
 var pathFlags = []string{flagConfig, "-c", "--gitleaks-ignore-path", "-i", "--baseline-path", "-b"}
 
-// mirroredArgv makes a command that ran in base run in a copy of it: the
-// files its flags name, and those gitleaks looks for by itself, stay the ones
-// in base. conf is the config gitleaks will read, or "".
-func mirroredArgv(argv []string, base string) (out []string, conf string) {
+// toolRun is a gitleaks command that ran in base, made ready to run in a copy
+// of it: the files its flags name stay the ones in base.
+type toolRun struct {
+	base string
+	argv []string
+	conf string // the config gitleaks reads, or ""
+	// own holds the config and the baseline: gitleaks does not scan them.
+	own map[string]bool
+}
+
+func mirroredRun(argv []string, base string) toolRun {
 	abs := func(p string) string {
 		if p == "" || filepath.IsAbs(p) {
 			return p
 		}
 		return filepath.Join(base, p)
 	}
-	out = append(out, argv[:3]...)
-	if strings.ContainsRune(out[0], filepath.Separator) {
-		out[0] = abs(out[0])
+	t := toolRun{base: base, argv: slices.Clone(argv[:3]), own: map[string]bool{}}
+	if strings.ContainsRune(argv[0], filepath.Separator) {
+		t.argv[0] = abs(argv[0])
 	}
 	ignore := ""
 	for args := argv[3:]; len(args) > 0; args = args[1:] {
-		name, value, inline := strings.Cut(args[0], "=")
+		name, value, inline := splitFlag(args[0])
 		if !slices.Contains(pathFlags, name) {
-			out = append(out, args[0])
+			t.argv = append(t.argv, args[0])
 			continue
 		}
 		if !inline && len(args) > 1 {
@@ -365,22 +397,35 @@ func mirroredArgv(argv []string, base string) (out []string, conf string) {
 			value = args[0]
 		}
 		value = abs(value)
-		out = append(out, name, value)
+		t.argv = append(t.argv, name, value)
 		switch name {
 		case flagConfig, "-c":
-			conf = value
+			t.conf = value
 		case "--gitleaks-ignore-path", "-i":
 			ignore = value
+		default:
+			t.own[value] = true
 		}
 	}
 	if ignore == "" {
-		out = append(out, "--gitleaks-ignore-path", base)
+		t.argv = append(t.argv, "--gitleaks-ignore-path", base)
 	}
-	if conf == "" {
-		conf = abs(defaultConfig(base))
+	if t.conf == "" {
+		t.conf = abs(defaultConfig(base))
 	}
+	// Without a config the tree has none either: a staged one does not count.
+	t.own[cmp.Or(t.conf, abs(gitleaksConfig))] = true
 	// A higher level would hide the warning about a skipped file.
-	return append(out, "--log-level", "warn"), conf
+	t.argv = append(t.argv, "--log-level", "warn")
+	return t
+}
+
+// splitFlag splits --name=value, -n=value and -nvalue.
+func splitFlag(arg string) (name, value string, inline bool) {
+	if len(arg) > 2 && arg[0] == '-' && arg[1] != '-' {
+		return arg[:2], strings.TrimPrefix(arg[2:], "="), true
+	}
+	return strings.Cut(arg, "=")
 }
 
 // defaultConfig is the config file gitleaks reads in base when no flag names
@@ -395,21 +440,21 @@ func defaultConfig(base string) string {
 	return gitleaksConfig
 }
 
-// argv makes the gate's command, which ran in base, run in the mirror. Its
-// config may extend another by a path relative to base.
-func (m *mirror) argv(argv []string, base string) ([]string, error) {
-	out, conf := mirroredArgv(argv, base)
+// argv is the command for this mirror. The config may extend another by a
+// path relative to base.
+func (m *mirror) argv(t toolRun) ([]string, error) {
+	conf := t.conf
 	if text := os.Getenv("GITLEAKS_CONFIG_TOML"); conf == "" && text != "" {
 		conf = filepath.Join(m.dir, "env.toml")
 		if err := os.WriteFile(conf, []byte(text), 0o600); err != nil { //nolint:gosec // G703: a file in our own directory
 			return nil, fmt.Errorf("mirror: %w", err)
 		}
 	}
-	conf, err := m.absExtend(conf, base, 0)
+	conf, err := m.absExtend(conf, t.base, 0)
 	if err != nil || conf == "" {
-		return out, err
+		return t.argv, err
 	}
-	return append(out, flagConfig, conf), nil // the last one counts
+	return append(slices.Clone(t.argv), flagConfig, conf), nil // the last one counts
 }
 
 // maxExtend is how many configs gitleaks lets one extend, one after another.
