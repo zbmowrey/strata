@@ -289,9 +289,6 @@ type refusal struct {
 	Rules, Content digest
 }
 
-// maxRefusals bounds the record; the oldest go first.
-const maxRefusals = 5000
-
 func (g *Gate) scansRepoForSecrets() bool {
 	return g.Scope == ScopeRepo && g.Parser == ParserGitleaks
 }
@@ -316,24 +313,25 @@ func (r *Runner) scanRepo(ctx context.Context, g *Gate, argv []string) (string, 
 	if raw, err := os.ReadFile(path); err == nil && json.Unmarshal(raw, &kept) != nil { //nolint:gosec // G304: cache file under the instance
 		kept = nil
 	}
-	if status != StatusPass {
-		fs = addNew(fs, r.refused(kept, rules, g))
-	}
-	now := r.refusals(kept, rules, g, fs, status == StatusPass)
+	seen := map[string]found{}
+	now := r.refusals(kept, rules, g, fs, status == StatusPass, seen)
 	if raw, err := json.Marshal(now); err == nil && !slices.Equal(now, kept) {
 		_ = fsutil.WriteAtomic(path, raw, 0o600)
+	}
+	if status != StatusPass {
+		fs = addNew(fs, r.refused(kept, rules, g, seen))
 	}
 	return status, fs
 }
 
 // refused returns the kept findings that still hold.
-func (r *Runner) refused(kept []refusal, rules digest, g *Gate) []finding.Finding {
+func (r *Runner) refused(kept []refusal, rules digest, g *Gate, seen map[string]found) []finding.Finding {
 	var fs []finding.Finding
 	for _, k := range kept {
 		if k.Rules != rules {
 			continue
 		}
-		if content, gone := r.foundIn(g, k.Finding); !gone && (k.Content == content || k.Content == digest{}) {
+		if in := r.foundIn(g, k.Finding, seen); !in.gone && (k.Content == in.content || k.Content == digest{}) {
 			fs = append(fs, k.Finding)
 		}
 	}
@@ -341,48 +339,72 @@ func (r *Runner) refused(kept []refusal, rules digest, g *Gate) []finding.Findin
 }
 
 // refusals adds fs to kept. A completed scan settles the findings whose
-// content is not known.
-func (r *Runner) refusals(kept []refusal, rules digest, g *Gate, fs []finding.Finding, completed bool) []refusal {
+// content is not known, unless their file is away.
+func (r *Runner) refusals(kept []refusal, rules digest, g *Gate, fs []finding.Finding, completed bool, seen map[string]found) []refusal {
 	now := slices.DeleteFunc(slices.Clone(kept), func(k refusal) bool {
-		return completed && k.Rules == rules && k.Content == digest{}
+		return completed && k.Rules == rules && k.Content == digest{} && !r.foundIn(g, k.Finding, seen).gone
 	})
+	known := make(map[refusal]bool, len(now))
+	for _, k := range now {
+		known[k] = true
+	}
 	for _, f := range fs {
 		if f.File == "" { // about the run, not a secret
 			continue
 		}
-		content, _ := r.foundIn(g, f)
-		if k := (refusal{f, rules, content}); !slices.Contains(now, k) {
+		if k := (refusal{f, rules, r.foundIn(g, f, seen).content}); !known[k] {
+			known[k] = true
 			now = append(now, k)
 		}
 	}
-	return now[max(0, len(now)-maxRefusals):]
+	return now
 }
 
-// foundIn is the content now of the file that f is in. gitleaks names files
-// relative to its workdir, and one inside an archive as archive!file.
-func (r *Runner) foundIn(g *Gate, f finding.Finding) (content digest, gone bool) {
-	names := []string{r.normalize(g, f.File)}
-	if g.Workdir != "" && !filepath.IsAbs(f.File) {
-		names = slices.Insert(names, 0, filepath.ToSlash(filepath.Join(g.Workdir, f.File)))
+// found is the content of a reported file, zero if it cannot be read.
+type found struct {
+	content digest
+	gone    bool
+}
+
+// foundIn is the content now of the file that f is in, hashed once per run.
+func (r *Runner) foundIn(g *Gate, f finding.Finding, seen map[string]found) found {
+	in, ok := seen[f.File]
+	if !ok {
+		in = r.contentOf(g, f.File)
+		seen[f.File] = in
+	}
+	return in
+}
+
+// contentOf reads a file gitleaks reported. It names files relative to its
+// workdir, and one inside an archive as archive!file.
+func (r *Runner) contentOf(g *Gate, file string) found {
+	names := []string{r.normalize(g, file)}
+	if g.Workdir != "" && !filepath.IsAbs(file) {
+		names = slices.Insert(names, 0, filepath.ToSlash(filepath.Join(g.Workdir, file)))
 	}
 	for _, name := range names {
 		for i := len(name); i > 0; i = strings.LastIndex(name[:i], "!") {
 			content, err := hashFileAt(r.Inst.Root, name[:i], io.Discard)
 			if !errors.Is(err, os.ErrNotExist) {
-				return content, false
+				return found{content: content}
 			}
 		}
 	}
-	return digest{}, true
+	return found{gone: true}
 }
 
 // refusalRules changes with gitleaks, its argv and the rules it is given, so
 // that an allowlisted finding is not repeated.
 func (r *Runner) refusalRules(g *Gate, argv []string) digest {
 	names := slices.Concat([]string{gitleaksConfig, gitleaksIgnore, os.Getenv("GITLEAKS_CONFIG")}, g.ConfigFiles, argv[1:])
-	fields := make([]any, 0, len(names)+3)
-	bin, _ := exec.LookPath(argv[0])
-	fields = append(fields, argv, os.Getenv("GITLEAKS_CONFIG_TOML"), fileState(bin))
+	fields := make([]any, 0, len(names)+5)
+	fields = append(fields, argv, os.Getenv("GITLEAKS_CONFIG_TOML"))
+	if bin, err := exec.LookPath(argv[0]); err == nil {
+		if fi, err := os.Stat(bin); err == nil {
+			fields = append(fields, bin, fi.Size(), fi.ModTime().UnixNano())
+		}
+	}
 	for _, name := range names {
 		if _, value, ok := strings.Cut(name, "="); ok {
 			name = value
@@ -390,7 +412,11 @@ func (r *Runner) refusalRules(g *Gate, argv []string) digest {
 		if !filepath.IsAbs(name) {
 			name = r.Inst.Path(filepath.FromSlash(g.Workdir), filepath.FromSlash(name))
 		}
-		raw, _ := os.ReadFile(name) //nolint:gosec // G304: the gate's own config files
+		var raw []byte
+		// A name such as /dev/stdout would wait for input.
+		if fi, err := os.Stat(name); err == nil && fi.Mode().IsRegular() { //nolint:gosec // G703: the gate's own argv and config files
+			raw, _ = os.ReadFile(name) //nolint:gosec // G304: the gate's own config files
+		}
 		fields = append(fields, string(raw))
 	}
 	return newDigest("refusal rules", fields...)

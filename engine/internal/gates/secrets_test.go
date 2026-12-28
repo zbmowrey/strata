@@ -337,13 +337,17 @@ func TestSecretsScanRefusalOutlivesTimeout(t *testing.T) {
 			remove(t, filepath.Dir(slow), filepath.Base(slow))
 			wantLeaks(t, r)
 			testutil.WriteFile(t, dir, noteFile, leak)
+			// Nor does linking the same gitleaks again.
+			if err := errors.Join(os.Rename(bin, bin+".real"), os.Symlink(bin+".real", bin)); err != nil {
+				t.Fatal(err)
+			}
 			timesOut(1)
 		})
 	}
 }
 
 // gitleaks names a file relative to its workdir and inside its archive.
-func TestSecretsFoundIn(t *testing.T) {
+func TestSecretsContentOf(t *testing.T) {
 	t.Parallel()
 	inst, dir := secretsRepo(t, map[string]string{noteFile: "root", "sub/" + noteFile: "sub", "sub/a.zip": "zip", "sub/odd!name": "odd"})
 	r := &Runner{Inst: inst}
@@ -362,9 +366,8 @@ func TestSecretsFoundIn(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		got, gone := r.foundIn(&Gate{Workdir: "sub"}, finding.Finding{File: file})
-		if got != content || gone != (want == "") {
-			t.Errorf("%s: gone %t, want the content of %q", file, gone, want)
+		if got := r.contentOf(&Gate{Workdir: "sub"}, file); got.content != content || got.gone != (want == "") {
+			t.Errorf("%s: gone %t, want the content of %q", file, got.gone, want)
 		}
 	}
 }
