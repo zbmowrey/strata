@@ -163,6 +163,10 @@ func TestSecretsScanTimeoutBlocksCommit(t *testing.T) {
 				if rep.Gates[0].Status != StatusTimeout || rep.Blocked() != blocks {
 					t.Errorf("timeout_blocks=%v: status %s, blocked %v", blocks, rep.Gates[0].Status, rep.Blocked())
 				}
+				// The finding that blocks already says what was not checked.
+				if strings.Contains(Format(rep), "may be incomplete") {
+					t.Errorf("timeout_blocks=%v: said twice:\n%s", blocks, Format(rep))
+				}
 			}
 		})
 	}

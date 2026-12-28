@@ -79,6 +79,9 @@ type GateResult struct {
 	// ToolFailed is set when a tool was killed or a baseline could not be used,
 	// which the status may not show. It only affects the human summary.
 	ToolFailed bool `json:"-"`
+	// cutScan is set when a secret scan reached a time limit that does not
+	// block, which the blocking findings alone would not show.
+	cutScan bool
 }
 
 // Report is the outcome of a stage run.
@@ -230,6 +233,7 @@ func (r *Runner) runGate(ctx context.Context, g *Gate, req Request) GateResult {
 	fs = g.explainTimeouts(req, files, fs)
 	g.label(fs)
 	res.Findings, res.ToolFailed = fs, g.hasFailed()
+	res.cutScan = g.cutShort(fs)
 	for _, f := range fs {
 		if g.blocks(f) {
 			res.Blocking++

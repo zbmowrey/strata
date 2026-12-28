@@ -396,6 +396,10 @@ func TestSecretsScanDeadlineReportsKnown(t *testing.T) {
 			if took := time.Since(begun); (took < 4*time.Second) != tc.limited {
 				t.Fatalf("took %s, limited should be %v", took, tc.limited)
 			}
+			const note = "secrets: the secret scan stopped at its time limit, so this list may be incomplete"
+			if out := Format(rep); strings.Contains(out, note) != (tc.blocking > 0) {
+				t.Fatalf("report with %d blocking:\n%s", tc.blocking, out)
+			}
 		})
 	}
 }
