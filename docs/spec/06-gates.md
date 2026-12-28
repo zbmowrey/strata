@@ -223,6 +223,22 @@ The built-in `suppressions` gate rejects bare suppressions, suppressions without
   - The files to scan are copied, from the bytes that were hashed, into a private directory under `.strata/cache/gates/` that is removed after the scan, and gitleaks runs there with the repository's config and ignore file.
   - The tree is scanned whole, in place, when there is no record yet or it is due (above), when more than 64 MiB changed, with `--no-cache`, and whenever the result might not split by file: a gate `workdir`, a flag the engine does not know, a `--log-level` that hides warnings, `GITLEAKS_CONFIG`/`GITLEAKS_CONFIG_TOML`, a config that extends another file, or one without the current `strata:derived` block.
   - gitleaks runs under `nice -n 10` with `GOMAXPROCS` at a third of the CPUs (at least 4; a value set by the user wins). Runs in one repository take turns, and one whole-tree scan runs at a time per user. A run that has waited for the gate's `timeout` for another repository's scan, or three times that for runs in its own (about the longest one of them can take), scans anyway: a scan is delayed, never skipped.
+- At the commit stage, a repo-scope gate using the gitleaks parser and running `gitleaks dir .`
+  without a `module` also reads blobs for paths added or changed in the Git index under its
+  workdir. Once a staged path triggers the gate, `applies_to` and `exclude` do not filter the staged
+  scan. Staged deletions and submodule pointers add no blobs to scan. Gates that invoke a wrapper
+  under another name, use file scope, or run per module keep their working-tree behavior.
+  - The usual path selection still determines when to check the working tree. A current clean
+    record for the same path and bytes under the same rules lets the gate skip the staged copy.
+    Otherwise gitleaks reads the staged bytes at their original relative paths in a private
+    temporary directory. It uses the working-tree configuration, ignore files and baselines. The
+    configuration and baseline files are not themselves part of the staged scan.
+    This catches staged content even after the working-tree file has been edited, deleted or
+    moved. The staged scan covers the index changes for this commit, with no history scan.
+  - Findings from both scans are combined. Errors reading or scanning the staged copies block the
+    commit under the gate's normal blocking rules. The gate timeout policy still applies.
+    Strata removes the temporary copy on completion or a handled interrupt. When a staged scan
+    makes a new copy, it removes copies more than an hour old from the same temporary directory.
 - The `sast` gate gives semgrep `--jobs 2`. Its default, about one job per core, cost 3 to 8 times the CPU on a 14-core machine for the same findings, and rules hit semgrep's own 5 s timeout more often. Scans take no lock: at two jobs, several fit beside each other, and a queue would only delay commits.
 - `strata check --changed|--staged|--all|<paths>` is the manual entry point and is exactly what hooks call.
 
