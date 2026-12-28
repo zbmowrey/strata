@@ -204,17 +204,22 @@ func TestTimeoutHintCommand(t *testing.T) {
 	}{
 		"files":         {Gate{Cmd: []string{"scan", "{targets}"}}, []string{"a b.txt", "it's $(x).md"}, "`scan 'a b.txt' 'it'\\''s $(x).md'`"},
 		"arguments":     {Gate{Cmd: []string{"bash", "-c", "sleep 30; echo $1", "{targets}"}}, []string{"a"}, "`bash -c 'sleep 30; echo $1' a`"},
-		"too many":      {Gate{Cmd: []string{"scan", "{targets}"}}, many, "`scan <the files to check>`"},
-		"line break":    {Gate{Cmd: []string{"scan", "{targets}"}}, []string{"a\nb"}, "`scan <the files to check>`"},
-		"module":        {Gate{Cmd: []string{"scan", "{targets}"}, Module: "go.mod"}, []string{"m/a.go"}, "`scan <the files to check>` in each folder with a go.mod"},
-		"staged source": {Gate{Cmd: []string{"gitleaks", "dir", "{targets}"}, Scope: ScopeRepo, RepoTarget: ".", Parser: ParserGitleaks}, nil, "`gitleaks dir .`, which reads the working tree and not what is staged"},
+		"too many":      {Gate{Cmd: []string{"scan", "{targets}"}}, many, "`scan (<the files to check>)`"},
+		"line break":    {Gate{Cmd: []string{"scan", "{targets}"}}, []string{"a\nb"}, "`scan (<the files to check>)`"},
+		"hidden":        {Gate{Cmd: []string{"scan", "{targets}"}}, []string{"a\xe2\x80\xaeb"}, "`scan (<the files to check>)`"},
+		"not UTF-8":     {Gate{Cmd: []string{"scan", "{targets}"}}, []string{"a\x9bb"}, "`scan (<the files to check>)`"},
+		"zsh":           {Gate{Cmd: []string{"scan", "{targets}"}}, []string{"=ls"}, "`scan '=ls'`"},
+		"module":        {Gate{Cmd: []string{"scan", "{targets}"}, Module: "go.mod"}, []string{"m/a.go"}, "`scan (<the files to check>)` in each folder with a go.mod"},
+		"staged source": {Gate{Cmd: []string{"gitleaks", "dir", "{targets}"}, Scope: ScopeRepo, RepoTarget: ".", Parser: ParserGitleaks}, nil, "`gitleaks dir .` in the repository's top folder, which reads the working tree and not what is staged"},
 	} {
 		if got := tc.gate.timeoutHint(Request{Stage: StageCommit}, tc.files); !strings.Contains(got, tc.want) {
 			t.Errorf("%s: %s\nwant %s", name, got, tc.want)
 		}
 	}
-	if err := exec.CommandContext(t.Context(), "sh", "-n", "-c", "scan <the files to check>").Run(); err == nil {
-		t.Error("a shell accepts the placeholder")
+	for _, rest := range []string{"", " --redact"} {
+		if err := exec.CommandContext(t.Context(), "sh", "-n", "-c", "scan (<the files to check>)"+rest).Run(); err == nil {
+			t.Errorf("a shell accepts the placeholder before %q", rest)
+		}
 	}
 }
 

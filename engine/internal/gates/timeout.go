@@ -83,6 +83,8 @@ func (g *Gate) timeoutHint(req Request, files []string) string {
 		hint += " in each folder with a " + g.Module
 	case g.Workdir != "":
 		hint += " in " + g.Workdir
+	default:
+		hint += " in the repository's top folder"
 	}
 	if g.scansStaged(req) {
 		hint += ", which reads the working tree and not what is staged"
@@ -95,8 +97,8 @@ func (g *Gate) timeoutHint(req Request, files []string) string {
 // a tool given a name that does not exist may well report nothing.
 func (g *Gate) manualCommand(req Request, files []string) string {
 	targets := shellWords(g.Targets(files))
-	if g.Module != "" && g.Scope != ScopeRepo || len(targets) > maxHintTargets || strings.ContainsFunc(targets, unicode.IsControl) {
-		targets = "<the files to check>"
+	if g.Module != "" && g.Scope != ScopeRepo || len(targets) > maxHintTargets || strings.ContainsFunc(targets, hidden) {
+		targets = "(<the files to check>)"
 	}
 	var out []string
 	for _, a := range g.command(req) {
@@ -109,7 +111,12 @@ func (g *Gate) manualCommand(req Request, files []string) string {
 	return strings.Join(out, " ")
 }
 
-var plainWord = regexp.MustCompile(`^[A-Za-z0-9_@%+=:,./-]+$`)
+// hidden reports a character that a terminal does not show as it is: a control
+// or format character, or a byte that is not UTF-8.
+func hidden(r rune) bool { return r == unicode.ReplacementChar || !unicode.IsPrint(r) }
+
+// plainWord needs no quotes. zsh replaces a word that starts with "=".
+var plainWord = regexp.MustCompile(`^[A-Za-z0-9_@%+:,./-][A-Za-z0-9_@%+=:,./-]*$`)
 
 // shellWords quotes words for a POSIX shell and joins them.
 func shellWords(words []string) string {
