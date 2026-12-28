@@ -15,8 +15,9 @@ Claude Code plugin are versioned together.
 - **One large changed file no longer costs a whole secrets scan.** A touched file over 64 MiB, or that much changed in
   total, sent every file back through gitleaks. The gate now compares content first and scans what really changed in
   batches. The record of clean files must match a digest kept in the user's cache, outside the checkout; the rules also
-  cover the bytes and the reported version of gitleaks; and a cached result never stands in for that record. A config without
-  `useDefault = true` never passes without a whole scan. The first scan after the upgrade is a whole one ([06-gates](docs/spec/06-gates.md) §8, ERG-3339).
+  cover the bytes and the reported version of gitleaks; and the generic result cache is no longer
+  used for secrets. A finding is reported again when a later scan times out. A config without `useDefault = true` is always
+  scanned whole. The first scan after the upgrade is a whole one ([06-gates](docs/spec/06-gates.md) §8, ERG-3339).
 - **Type changes reach the changed and staged gates.** A symlink or gitlink replaced
   by a regular file (git status T) was not checked by the stop and commit stages,
   so a secret in it was not scanned.

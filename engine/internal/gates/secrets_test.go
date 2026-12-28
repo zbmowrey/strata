@@ -298,28 +298,42 @@ func TestSecretsScanKeepsFindings(t *testing.T) {
 	}
 }
 
-// A refusal outlives a later scan of the same tree that times out.
+// A refusal outlives later scans that time out, until its file changes.
 func TestSecretsScanRefusalOutlivesTimeout(t *testing.T) {
 	t.Parallel()
-	inst, dir := secretsRepo(t, map[string]string{noteFile: leak})
-	slow := filepath.Join(t.TempDir(), "slow")
-	// The warning keeps every scan off the record, so each one is whole.
-	bin := tool(t, gitleaksTool, "[ \"$1\" = version ] && { echo v1; exit; }\n[ -f '"+slow+"' ] && exec sleep 30\necho '10:54PM WRN odd' >&2; echo '[{\"RuleID\":\"fake\",\"File\":\"note.md\",\"StartLine\":1}]'")
-	r := secretsRunner(inst, bin)
-	r.Cfg.Gates[0].Timeout = "5s"
-	wantLeaks(t, r, noteFile)
-	if err := os.WriteFile(slow, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []int{1, 0} {
-		rep, err := r.Run(t.Context(), Request{Stage: StageCommit, Files: []string{noteFile}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := rep.Gates[0]; got.Status != StatusTimeout || got.Blocking != want {
-			t.Fatalf("status %s with %d blocking, want a timeout with %d", got.Status, got.Blocking, want)
-		}
-		testutil.WriteFile(t, dir, noteFile, "fixed")
+	for name, set := range map[string]func(*Gate){
+		"incremental": func(*Gate) {},
+		"baseline":    func(g *Gate) { g.Baseline = "baseline.json" },
+		"target last": func(g *Gate) { g.Cmd = append(append([]string{g.Cmd[0], g.Cmd[1]}, g.Cmd[3:]...), g.Cmd[2]) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			inst, dir := secretsRepo(t, map[string]string{noteFile: leak})
+			slow := filepath.Join(t.TempDir(), "slow")
+			// The warning keeps every scan off the record, so each one is whole.
+			bin := tool(t, gitleaksTool, "[ \"$1\" = version ] && { echo v1; exit; }\n[ -f '"+slow+"' ] && { echo more >> growing.log; exec sleep 30; }\necho '10:54PM WRN odd' >&2; grep -q PLANTED note.md && echo '[{\"RuleID\":\"fake\",\"File\":\"note.md\",\"StartLine\":1}]' || echo '[]'")
+			r := secretsRunner(inst, bin)
+			set(&r.Cfg.Gates[0])
+			wantLeaks(t, r, noteFile)
+			r.Cfg.Gates[0].Timeout = "2s"
+			timesOut := func(blocking int) {
+				t.Helper()
+				if err := os.WriteFile(slow, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				rep, err := r.Run(t.Context(), Request{Stage: StageCommit, Files: []string{noteFile}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := rep.Gates[0]; got.Status != StatusTimeout || got.Blocking != blocking {
+					t.Fatalf("status %s with %d blocking, want a timeout with %d", got.Status, got.Blocking, blocking)
+				}
+			}
+			timesOut(1)
+			timesOut(1)
+			testutil.WriteFile(t, dir, noteFile, "fixed")
+			timesOut(0)
+		})
 	}
 }
 
@@ -352,6 +366,8 @@ func TestSecretsScanRealGitDirectory(t *testing.T) {
 		wantLeaks(t, r, ".git/extra")
 		wantLeaks(t, other, ".git/extra")
 	}
+	remove(t, dir, ".git/extra")
+	wantLeaks(t, r)
 }
 
 func TestSecretsScanVersionAndRecord(t *testing.T) {
@@ -543,13 +559,9 @@ func TestSecretsScanFallsBackToWholeTree(t *testing.T) {
 			testutil.WriteFile(t, dir, "ignored.txt", leak)
 			wantLeaks(t, r, "ignored.txt")
 			lastScan(t, log, 2, ".gitignore ignored.txt note.md")
-			// An unchanged tree is refused again from the whole-result cache.
-			want := 2
-			if tc.off {
-				want = 3
-			}
+			// The whole-result cache is not used, also on an unchanged tree.
 			wantLeaks(t, r, "ignored.txt")
-			lastScan(t, log, want, ".gitignore ignored.txt note.md")
+			lastScan(t, log, 3, ".gitignore ignored.txt note.md")
 		})
 	}
 }

@@ -270,13 +270,13 @@ func (r *Runner) execute(ctx context.Context, g *Gate, req Request, files []stri
 	}
 	fixing := g.Mode == ModeFix && req.Fix
 	argv := Argv(cmd, g.Targets(files))
-	if !fixing && r.splits(g, argv) {
-		return r.incremental(ctx, g, argv, files)
+	if !fixing && g.scansRepoForSecrets() {
+		return r.scanRepo(ctx, g, argv)
 	}
 	var key string
 	if !fixing && !r.NoCache {
 		key = r.cacheKey(ctx, g, argv, files) // "" = uncacheable this run
-		if c, ok := r.replay(g, key); ok {
+		if c, ok := r.cacheGet(key, g.cacheMaxAge()); key != "" && ok {
 			return StatusCached, c
 		}
 	}
@@ -288,12 +288,6 @@ func (r *Runner) execute(ctx context.Context, g *Gate, req Request, files []stri
 		r.cachePut(key, fs)
 	}
 	return status, fs
-}
-
-// replay returns the cached result under key when it may stand in for a run.
-func (r *Runner) replay(g *Gate, key string) ([]finding.Finding, bool) {
-	c, ok := r.cacheGet(key, g.cacheMaxAge())
-	return c, key != "" && ok && g.replayable(c)
 }
 
 // child says how to start a gate's tool. The zero value is the gate's own

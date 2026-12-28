@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -281,50 +282,96 @@ func (r *Runner) treeConfig(g *Gate, argv []string) (conf string, ok bool) {
 	return conf, ok
 }
 
-// refuses reports whether findings block for certain: a baseline could still
-// accept them.
-func (g *Gate) refuses(fs []finding.Finding) bool {
-	return g.Baseline == "" && slices.ContainsFunc(fs, g.blocks)
+// refusal is a finding with the content of its file, zero if unreadable.
+type refusal struct {
+	Finding finding.Finding
+	Content digest
 }
 
-// replayable reports whether a cached result may stand in for a run. The
-// cache key does not cover all that gitleaks reads (.git, rules outside the
-// repository, a file whose rights changed), so its result for a repository
-// may refuse again but never pass.
-func (g *Gate) replayable(cached []finding.Finding) bool {
-	return g.Scope != ScopeRepo || g.Parser != ParserGitleaks || g.refuses(cached)
+func (g *Gate) scansRepoForSecrets() bool {
+	return g.Scope == ScopeRepo && g.Parser == ParserGitleaks
 }
 
-// incremental runs a scan that splits by file, without the whole-result
-// cache: a hit would bypass the clean record's integrity check, the tool's
-// version and the daily refresh, and its key hashes every tracked file. Only
-// a refusal is worth that: a later scan of the same tree that times out must
-// not let it through.
-func (r *Runner) incremental(ctx context.Context, g *Gate, argv, files []string) (string, []finding.Finding) {
+// scanRepo runs a repo-scope gitleaks gate without the whole-result cache. A
+// hit there would bypass the clean record's checks and the daily refresh, and
+// its key misses part of what gitleaks reads (.git, rules outside the
+// repository, a file whose rights changed). Findings are kept until a scan
+// completes without them: one that times out must not let through a secret
+// that is known and still there.
+func (r *Runner) scanRepo(ctx context.Context, g *Gate, argv []string) (string, []finding.Finding) {
 	status, fs := r.runTool(ctx, g, argv)
-	if status != StatusTimeout && !g.refuses(fs) {
+	if r.NoCache {
 		return status, fs
 	}
-	key := r.cacheKey(ctx, g, argv, files)
-	if key == "" {
-		return status, fs
+	name := newDigest("refusals", g.ID, g.Workdir)
+	path := r.Inst.Path(filepath.FromSlash(CacheDir), "gitleaks-found-"+hex.EncodeToString(name[:]))
+	rules := r.refusalRules(g, argv)
+	if status != StatusPass {
+		fs = addNew(fs, r.refused(path, rules, g))
 	}
-	if status == StatusPass {
-		r.cachePut(key, fs)
-	} else if c, ok := r.replay(g, key); ok && status == StatusTimeout {
-		fs = addNew(fs, c)
-	}
+	r.saveRefusals(path, rules, g, fs)
 	return status, fs
 }
 
-// splits reports whether the gate's scan can run incrementally.
-func (r *Runner) splits(g *Gate, argv []string) bool {
-	conf, ok := r.treeConfig(g, argv)
-	if r.NoCache || !ok {
-		return false
+// refused returns the findings kept at path whose files still hold what they
+// held then.
+func (r *Runner) refused(path string, rules digest, g *Gate) []finding.Finding {
+	raw, err := os.ReadFile(path) //nolint:gosec // G304: cache file under the instance
+	var kept []refusal
+	if err != nil || !bytes.HasPrefix(raw, rules[:]) || json.Unmarshal(raw[len(rules):], &kept) != nil {
+		return nil
 	}
-	rules, err := os.ReadFile(conf) //nolint:gosec // G304: the gate's own gitleaks config
-	return err == nil && r.splittable(rules)
+	var fs []finding.Finding
+	for _, k := range kept {
+		if content, gone := r.foundIn(g, k.Finding); !gone && content == k.Content {
+			fs = append(fs, k.Finding)
+		}
+	}
+	return fs
+}
+
+func (r *Runner) saveRefusals(path string, rules digest, g *Gate, fs []finding.Finding) {
+	var kept []refusal
+	for _, f := range fs {
+		if f.File == "" { // about the run, not a secret
+			continue
+		}
+		if content, gone := r.foundIn(g, f); !gone {
+			kept = append(kept, refusal{f, content})
+		}
+	}
+	if len(kept) == 0 {
+		_ = os.Remove(path)
+		return
+	}
+	if raw, err := json.Marshal(kept); err == nil {
+		_ = fsutil.WriteAtomic(path, append(rules[:], raw...), 0o600)
+	}
+}
+
+// foundIn is the content now of the file that f is in.
+func (r *Runner) foundIn(g *Gate, f finding.Finding) (content digest, gone bool) {
+	content, err := hashFileAt(r.Inst.Root, r.normalize(g, f.File), io.Discard)
+	return content, errors.Is(err, os.ErrNotExist)
+}
+
+// refusalRules changes with the rules inside the repository, so that an
+// allowlisted finding is not repeated.
+func (r *Runner) refusalRules(g *Gate, argv []string) digest {
+	names := slices.Concat([]string{gitleaksConfig, gitleaksIgnore}, g.ConfigFiles, argv[1:])
+	fields := make([]any, 0, len(names)+1)
+	fields = append(fields, argv)
+	for _, name := range names {
+		if _, value, ok := strings.Cut(name, "="); ok {
+			name = value
+		}
+		if !filepath.IsAbs(name) {
+			name = r.Inst.Path(filepath.FromSlash(g.Workdir), filepath.FromSlash(name))
+		}
+		raw, _ := os.ReadFile(name) //nolint:gosec // G304: the gate's own config files
+		fields = append(fields, string(raw))
+	}
+	return newDigest("refusal rules", fields...)
 }
 
 // newSecretScan prepares an incremental scan; ok is false when the scan does
