@@ -46,6 +46,7 @@ const (
 	gitleaksTool   = "gitleaks"
 	gitleaksConfig = ".gitleaks.toml"
 	gitleaksIgnore = ".gitleaksignore"
+	flagConfig     = "--config"
 	cleanPrefix    = "gitleaks-clean-"
 	mirrorPrefix   = "gitleaks-scan-"
 
@@ -327,7 +328,7 @@ func gitleaksFlags(args []string) (conf string, ok bool) {
 		switch name {
 		case "--no-banner", "--redact":
 			continue
-		case "--config", "-c", "--report-format", "--report-path", "--exit-code", "--log-level":
+		case flagConfig, "-c", "--report-format", "--report-path", "--exit-code", "--log-level":
 		default:
 			return "", false
 		}
@@ -342,7 +343,7 @@ func gitleaksFlags(args []string) (conf string, ok bool) {
 		if name == "--log-level" && !slices.Contains([]string{"trace", "debug", "info", "warn"}, value) {
 			return "", false
 		}
-		if name == "--config" || name == "-c" {
+		if name == flagConfig || name == "-c" {
 			conf = value
 		}
 	}
@@ -512,7 +513,7 @@ func (s *secretScan) newMirror() (string, error) {
 // mirrorArgv points the gate's command at the repository's config and
 // ignore file, which gitleaks otherwise looks for in the directory it scans.
 func (s *secretScan) mirrorArgv() []string {
-	return append(slices.Clone(s.argv), "--config", s.config, "--gitleaks-ignore-path", s.r.Inst.Root)
+	return append(slices.Clone(s.argv), flagConfig, s.config, "--gitleaks-ignore-path", s.r.Inst.Root)
 }
 
 // first scans the whole tree in place and records the clean files, unless

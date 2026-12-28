@@ -8,6 +8,10 @@ Claude Code plugin are versioned together.
 
 ### Fixed
 
+- **The secrets gate checks what is committed.** At the commit stage a `gitleaks dir .` gate read only the working
+  tree, so a staged secret passed when the file was then cleaned, deleted or moved, or staged in part. It now scans the
+  staged content too, also when the Strata root is a subfolder of the git repository. Content the tree scan found clean
+  is not scanned twice (ERG-3291).
 - **Type changes reach the changed and staged gates.** A symlink or gitlink replaced
   by a regular file (git status T) was not checked by the stop and commit stages,
   so a secret in it was not scanned.

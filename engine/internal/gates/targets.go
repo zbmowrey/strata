@@ -40,12 +40,16 @@ func DefaultStage(sel Selection) string {
 
 // git runs git in root and returns NUL-separated paths.
 func git(ctx context.Context, root string, args ...string) ([]string, error) {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", root}, args...)...) //nolint:gosec // G204: fixed git subcommands
+	return nulFields(exec.CommandContext(ctx, "git", append([]string{"-C", root}, args...)...)) //nolint:gosec // G204: fixed git subcommands
+}
+
+// nulFields runs a git command and returns its NUL-separated output.
+func nulFields(cmd *exec.Cmd) ([]string, error) {
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
+		return nil, fmt.Errorf("git %s: %w: %s", strings.Join(cmd.Args[3:], " "), err, strings.TrimSpace(stderr.String()))
 	}
 	var paths []string
 	for _, p := range bytes.Split(out, []byte{0}) {

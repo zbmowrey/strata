@@ -181,26 +181,31 @@ func crashedHint(g *Gate) string {
 func (r *Runner) runGate(ctx context.Context, g *Gate, req Request) GateResult {
 	start := time.Now()
 	files := g.Select(req.Files)
-	res := GateResult{ID: g.ID, Files: len(files)}
-	if len(files) == 0 {
-		res.Status = StatusSkipped
+	staged, stagedErr := r.stagedFiles(ctx, g, req)
+	res := GateResult{ID: g.ID, Status: StatusSkipped, Files: max(len(files), len(staged))}
+	if res.Files == 0 && stagedErr == nil {
 		return res
 	}
 	var fs []finding.Finding
-	var cached bool // some of fs is a replayed result
-	if g.Module != "" {
-		res.Status, cached, fs = r.perModule(ctx, g, req, files)
-	} else {
-		res.Status, fs = r.executeIn(ctx, g, req, files)
-		cached = res.Status == StatusCached
-	}
-	for i := range fs {
-		fs[i].Gate = g.ID
-		if fs[i].Docs == "" && g.Docs != "" {
-			fs[i].Docs = g.Docs
+	if len(files) > 0 {
+		var cached bool // some of fs is a replayed result
+		if g.Module != "" {
+			res.Status, cached, fs = r.perModule(ctx, g, req, files)
+		} else {
+			res.Status, fs = r.executeIn(ctx, g, req, files)
+			cached = res.Status == StatusCached
 		}
+		g.label(fs)
+		fs, res.Baselined = r.baseline(g, files, fs, r.Ratchet && !cached && g.shrinks(req.Stage))
 	}
-	fs, res.Baselined = r.baseline(g, files, fs, r.Ratchet && !cached && g.shrinks(req.Stage))
+	// After the tree: what it found clean need not be scanned again.
+	if stagedErr != nil {
+		res.Status, fs = StatusError, append(fs, stagedError(stagedErr))
+	} else if len(staged) > 0 {
+		status, more := r.scanStaged(ctx, g, req, staged)
+		res.Status, fs = worseStatus(res.Status, status), addNew(fs, more)
+	}
+	g.label(fs)
 	res.Findings = fs
 	for _, f := range fs {
 		if g.blocks(f) {
@@ -213,6 +218,16 @@ func (r *Runner) runGate(ctx context.Context, g *Gate, req Request) GateResult {
 	res.MS = time.Since(start).Milliseconds()
 	r.emit(g, req.Stage, res)
 	return res
+}
+
+// label names the gate, and its docs where a finding has none.
+func (g *Gate) label(fs []finding.Finding) {
+	for i := range fs {
+		fs[i].Gate = g.ID
+		if fs[i].Docs == "" && g.Docs != "" {
+			fs[i].Docs = g.Docs
+		}
+	}
 }
 
 // builtin runs a built-in gate. strata-lint runs its write-time rules at
