@@ -326,7 +326,11 @@ func (r *Runner) scanRepo(ctx context.Context, g *Gate, req Request, argv []stri
 	}
 	start := time.Now()
 	status, fs := r.runTool(scanCtx, g, argv)
-	lock := waitLock(ctx, path+".lock", 5*time.Second)
+	lockCtx := ctx
+	if g.TimeoutBlocks { // ctx may have ended at Request.HookLimit
+		lockCtx = context.WithoutCancel(ctx)
+	}
+	lock := waitLock(lockCtx, path+".lock", 5*time.Second)
 	defer func() { _ = lock.Unlock() }()
 	kept = readRefusals(path) // again: another run may have added to it
 	seen := map[string]found{}

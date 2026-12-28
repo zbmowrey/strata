@@ -58,11 +58,13 @@ type Request struct {
 	Scope lint.Scope // whose work strata-lint's write-time rules cover
 	Fix   bool       // run fix-mode gates' cmd (else their check_cmd, if any)
 
-	// Deadline, when set, ends a gate whose timeout blocks, and a secrets scan
-	// that has a known finding to report: one that blocks and is not in a file
-	// of NotYours (file → session).
+	// Deadline, when set, ends a secrets scan that has a known finding to
+	// report: one that blocks and is not in a file of NotYours (file → session).
 	Deadline time.Time
 	NotYours map[string]string
+	// HookLimit, when set, ends every gate whose timeout blocks, before the
+	// hook that runs it is killed.
+	HookLimit time.Time
 }
 
 // GateResult is one gate's outcome.
@@ -194,10 +196,10 @@ func (r *Runner) runGate(ctx context.Context, g *Gate, req Request) GateResult {
 	run := *g
 	run.failed = new(atomic.Bool)
 	g = &run
-	if g.TimeoutBlocks && !req.Deadline.IsZero() {
+	if g.TimeoutBlocks && !req.HookLimit.IsZero() {
 		// A killed hook reports nothing, so end in time to block.
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithDeadline(ctx, req.Deadline)
+		ctx, cancel = context.WithDeadline(ctx, req.HookLimit)
 		defer cancel()
 	}
 	files := g.Select(req.Files)
@@ -225,7 +227,7 @@ func (r *Runner) runGate(ctx context.Context, g *Gate, req Request) GateResult {
 		status, more := r.scanStaged(ctx, g, req, staged)
 		res.Status, fs = worseStatus(res.Status, status), addNew(fs, more)
 	}
-	fs = g.explainTimeouts(req, fs)
+	fs = g.explainTimeouts(req, files, fs)
 	g.label(fs)
 	res.Findings, res.ToolFailed = fs, g.hasFailed()
 	for _, f := range fs {

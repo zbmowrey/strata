@@ -3,7 +3,7 @@ package gates
 import (
 	"bytes"
 	"os"
-	"path/filepath"
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -78,7 +78,7 @@ func TestTimeoutBlocksOnlyWhereSet(t *testing.T) {
 					return
 				}
 				out := Format(rep)
-				for _, want := range []string{"timed out after 1s", "did not finish", rerun, "--redact"} {
+				for _, want := range []string{"timed out after 1s", "did not finish", rerun, "--redact a.txt`"} {
 					if !strings.Contains(out, want) {
 						t.Errorf("the report lacks %q:\n%s", want, out)
 					}
@@ -96,7 +96,7 @@ func TestTimeoutBlocksBeforeTheHookIsKilled(t *testing.T) {
 	for i := range r.Cfg.Gates {
 		r.Cfg.Gates[i].Timeout = "4s"
 	}
-	rep, err := r.Run(t.Context(), Request{Stage: StageStop, Files: []string{slowFile}, Deadline: time.Now().Add(500 * time.Millisecond)})
+	rep, err := r.Run(t.Context(), Request{Stage: StageStop, Files: []string{slowFile}, HookLimit: time.Now().Add(500 * time.Millisecond)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,10 +189,39 @@ func TestTimeoutBlocksSwitchedOff(t *testing.T) {
 	}
 }
 
+// The command must do what it says when pasted: names are filled in and quoted,
+// and a list that is not spelled out leaves a command that no shell runs.
+func TestTimeoutHintCommand(t *testing.T) {
+	t.Parallel()
+	many := make([]string, 200)
+	for i := range many {
+		many[i] = "some/file.txt"
+	}
+	for name, tc := range map[string]struct {
+		gate  Gate
+		files []string
+		want  string
+	}{
+		"files":         {Gate{Cmd: []string{"scan", "{targets}"}}, []string{"a b.txt", "it's $(x).md"}, "`scan 'a b.txt' 'it'\\''s $(x).md'`"},
+		"arguments":     {Gate{Cmd: []string{"bash", "-c", "sleep 30; echo $1", "{targets}"}}, []string{"a"}, "`bash -c 'sleep 30; echo $1' a`"},
+		"too many":      {Gate{Cmd: []string{"scan", "{targets}"}}, many, "`scan <the files to check>`"},
+		"line break":    {Gate{Cmd: []string{"scan", "{targets}"}}, []string{"a\nb"}, "`scan <the files to check>`"},
+		"module":        {Gate{Cmd: []string{"scan", "{targets}"}, Module: "go.mod"}, []string{"m/a.go"}, "`scan <the files to check>` in each folder with a go.mod"},
+		"staged source": {Gate{Cmd: []string{"gitleaks", "dir", "{targets}"}, Scope: ScopeRepo, RepoTarget: ".", Parser: ParserGitleaks}, nil, "`gitleaks dir .`, which reads the working tree and not what is staged"},
+	} {
+		if got := tc.gate.timeoutHint(Request{Stage: StageCommit}, tc.files); !strings.Contains(got, tc.want) {
+			t.Errorf("%s: %s\nwant %s", name, got, tc.want)
+		}
+	}
+	if err := exec.CommandContext(t.Context(), "sh", "-n", "-c", "scan <the files to check>").Run(); err == nil {
+		t.Error("a shell accepts the placeholder")
+	}
+}
+
 func TestTimeoutHintNamesTheWorkdir(t *testing.T) {
 	t.Parallel()
 	g := Gate{ID: "g", Scope: ScopeRepo, RepoTarget: ".", Workdir: "sub", Cmd: []string{"scan", "{targets}"}}
-	if got := g.timeoutHint(Request{Stage: StageEdit}); !strings.Contains(got, "`scan .` in "+filepath.ToSlash("sub")) || !strings.Contains(got, "--stage edit") {
+	if got := g.timeoutHint(Request{Stage: StageEdit}, nil); !strings.Contains(got, "`scan .` in sub") || !strings.Contains(got, "--stage edit") {
 		t.Error(got)
 	}
 }

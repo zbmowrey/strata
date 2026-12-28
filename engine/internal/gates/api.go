@@ -24,8 +24,9 @@ type StageOptions struct {
 	Ratchet bool
 	NoCache bool
 
-	Deadline time.Time         // see Request.Deadline
-	NotYours map[string]string // file → session
+	Deadline  time.Time         // see Request.Deadline
+	NotYours  map[string]string // file → session
+	HookLimit time.Time         // see Request.HookLimit
 }
 
 // RunStage loads the instance's gates and runs stage over files
@@ -42,7 +43,7 @@ func RunStage(ctx context.Context, inst *config.Instance, stage string, files []
 		tel = tel.WithSession(opt.Session)
 	}
 	r := &Runner{Inst: inst, Cfg: cfg, Tel: tel, Now: opt.Now, Ratchet: opt.Ratchet, NoCache: opt.NoCache}
-	return r.Run(ctx, Request{Stage: stage, Files: files, Gates: opt.Gates, Scope: opt.Scope, Fix: opt.Fix, Deadline: opt.Deadline, NotYours: opt.NotYours})
+	return r.Run(ctx, Request{Stage: stage, Files: files, Gates: opt.Gates, Scope: opt.Scope, Fix: opt.Fix, Deadline: opt.Deadline, NotYours: opt.NotYours, HookLimit: opt.HookLimit})
 }
 
 // AcceptBaseline runs a gate over every file and records its current

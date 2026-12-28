@@ -2,8 +2,9 @@ package gates
 
 import (
 	"errors"
-	"slices"
+	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/zbmowrey/strata/engine/internal/finding"
 )
@@ -18,7 +19,7 @@ func (g *Gate) validateTimeoutBlocks() []error {
 	return nil
 }
 
-// timeoutMessage says how a run ended; early is an end by Request.Deadline.
+// timeoutMessage says how a run ended; early is an end by Request.Deadline or HookLimit.
 func (g *Gate) timeoutMessage(early bool) string {
 	switch {
 	case !early:
@@ -48,20 +49,23 @@ func (g *Gate) splitTimeouts(fs []finding.Finding) (rest, timeouts []finding.Fin
 
 // explainTimeouts keeps one of each timeout that blocks and says in it what
 // happened and how to go on.
-func (g *Gate) explainTimeouts(req Request, fs []finding.Finding) []finding.Finding {
+func (g *Gate) explainTimeouts(req Request, files []string, fs []finding.Finding) []finding.Finding {
 	fs, timeouts := g.splitTimeouts(fs)
 	for _, f := range addNew(nil, timeouts) {
 		f.Severity = finding.Error
 		f.Message += ", so the check did not finish and what it did not reach is unchecked; this gate blocks on a timeout (timeout_blocks)"
-		f.FixHint = g.timeoutHint(req)
+		f.FixHint = g.timeoutHint(req, files)
 		fs = append(fs, f)
 	}
 	return fs
 }
 
-// timeoutHint says how to repeat the check and how to run its tool by hand,
-// without a time limit.
-func (g *Gate) timeoutHint(req Request) string {
+// maxHintTargets is the longest list of files a hint spells out, in bytes.
+const maxHintTargets = 600
+
+// timeoutHint says how to repeat the check over files and how to run its tool
+// by hand, without a time limit.
+func (g *Gate) timeoutHint(req Request, files []string) string {
 	again := "strata check "
 	switch req.Stage {
 	case StageCommit:
@@ -73,13 +77,48 @@ func (g *Gate) timeoutHint(req Request) string {
 	default:
 		again += "--changed --stage " + req.Stage
 	}
-	argv := slices.Clone(g.command(req))
-	if g.Scope == ScopeRepo {
-		argv = Argv(argv, g.Targets(nil))
-	}
-	hint := "try again when the machine is less busy: `" + again + " --gate " + g.ID + "`. By hand, with no time limit: `" + strings.Join(argv, " ") + "`"
-	if g.Workdir != "" {
+	hint := "try again when the machine is less busy: `" + again + " --gate " + g.ID + "`. By hand, with no time limit: `" + g.manualCommand(req, files) + "`"
+	switch {
+	case g.Module != "":
+		hint += " in each folder with a " + g.Module
+	case g.Workdir != "":
 		hint += " in " + g.Workdir
 	}
+	if g.scansStaged(req) {
+		hint += ", which reads the working tree and not what is staged"
+	}
 	return hint + " (this shows what the tool finds; only a check that finishes lifts the block)"
+}
+
+// manualCommand is the gate's command for a shell. A list of files that is
+// too long, or differs by module, becomes a placeholder that no shell accepts:
+// a tool given a name that does not exist may well report nothing.
+func (g *Gate) manualCommand(req Request, files []string) string {
+	targets := shellWords(g.Targets(files))
+	if g.Module != "" && g.Scope != ScopeRepo || len(targets) > maxHintTargets || strings.ContainsFunc(targets, unicode.IsControl) {
+		targets = "<the files to check>"
+	}
+	var out []string
+	for _, a := range g.command(req) {
+		if a == "{targets}" {
+			out = append(out, targets)
+		} else {
+			out = append(out, shellWords([]string{a}))
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+var plainWord = regexp.MustCompile(`^[A-Za-z0-9_@%+=:,./-]+$`)
+
+// shellWords quotes words for a POSIX shell and joins them.
+func shellWords(words []string) string {
+	out := make([]string, len(words))
+	for i, w := range words {
+		if !plainWord.MatchString(w) {
+			w = "'" + strings.ReplaceAll(w, "'", `'\''`) + "'"
+		}
+		out[i] = w
+	}
+	return strings.Join(out, " ")
 }
