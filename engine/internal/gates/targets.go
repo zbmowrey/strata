@@ -56,6 +56,9 @@ func git(ctx context.Context, root string, args ...string) ([]string, error) {
 	return paths, nil
 }
 
+// Include type changes such as a symlink or gitlink replaced by a file.
+const fileDiffFilter = "--diff-filter=ACMRT"
+
 // Files resolves a selection to existing, repo-relative slash paths, sorted.
 func Files(ctx context.Context, root string, sel Selection, explicit []string) ([]string, error) {
 	var (
@@ -66,7 +69,7 @@ func Files(ctx context.Context, root string, sel Selection, explicit []string) (
 	case SelectPaths:
 		paths, err = expandPaths(root, explicit)
 	case SelectStaged:
-		paths, err = git(ctx, root, "diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR")
+		paths, err = git(ctx, root, "diff", "--cached", "--name-only", "-z", fileDiffFilter)
 	case SelectAll:
 		paths, err = git(ctx, root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
 	case SelectChanged:
@@ -78,7 +81,7 @@ func Files(ctx context.Context, root string, sel Selection, explicit []string) (
 	if err != nil {
 		return nil, fail.Wrap(fail.Runtime, "run inside a git repository, or pass explicit paths", err)
 	}
-	return existing(root, paths), nil
+	return existing(root, paths)
 }
 
 // StagedAdded lists the files the index adds (git status A), sorted: the
@@ -88,7 +91,7 @@ func StagedAdded(ctx context.Context, root string) ([]string, error) {
 	if err != nil {
 		return nil, fail.Wrap(fail.Runtime, "run inside a git repository", err)
 	}
-	return existing(root, paths), nil
+	return existing(root, paths)
 }
 
 func changed(ctx context.Context, root string) ([]string, error) {
@@ -96,7 +99,7 @@ func changed(ctx context.Context, root string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	diff, err := git(ctx, root, "diff", "HEAD", "--name-only", "-z", "--diff-filter=ACMR")
+	diff, err := git(ctx, root, "diff", "HEAD", "--name-only", "-z", fileDiffFilter)
 	if err != nil {
 		// No commits yet: everything in the index is new.
 		if diff, err = git(ctx, root, "ls-files", "-z", "--cached"); err != nil {
@@ -152,16 +155,24 @@ func walkFiles(root, dir string) ([]string, error) {
 	return out, nil
 }
 
-func existing(root string, paths []string) []string {
+func existing(root string, paths []string) ([]string, error) {
+	// Resolve relative links within the repository, including links in parent
+	// directories. Never hand a gate a path through an escaping link.
+	repoRoot, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, fail.Wrap(fail.Runtime, "open repository root", err)
+	}
+	defer func() { _ = repoRoot.Close() }()
+
 	out := make([]string, 0, len(paths))
 	for _, p := range paths {
 		p = path.Clean(filepath.ToSlash(p))
-		if fi, err := os.Stat(filepath.Join(root, filepath.FromSlash(p))); err == nil && fi.Mode().IsRegular() {
+		if fi, err := repoRoot.Stat(filepath.FromSlash(p)); err == nil && fi.Mode().IsRegular() {
 			out = append(out, p)
 		}
 	}
 	slices.Sort(out)
-	return slices.Compact(out)
+	return slices.Compact(out), nil
 }
 
 // Targets expands a gate's {targets} for the matched files according to its

@@ -8,6 +8,13 @@ Claude Code plugin are versioned together.
 
 ### Fixed
 
+- **Type changes reach the changed and staged gates.** A symlink or gitlink replaced
+  by a regular file (git status T) was not checked by the stop and commit stages,
+  so a secret in it was not scanned. Gates now also leave out symlinks that lead
+  outside the repository and every absolute symlink, even one pointing inside it.
+
+### Fixed
+
 - **A gate checks a file list of any length.** A `file`-scope gate got every changed file in one command, and past the
   kernel's `ARG_MAX` (1 MiB on macOS) the tool never started. Long lists now run in batches of at most 128 KiB with their
   findings merged ([06-gates](docs/spec/06-gates.md) §1, ERG-3238).
