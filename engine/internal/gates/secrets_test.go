@@ -314,6 +314,7 @@ func TestSecretsScanRefusalOutlivesTimeout(t *testing.T) {
 			bin := tool(t, gitleaksTool, "[ \"$1\" = version ] && { echo v1; exit; }\n[ -f '"+slow+"' ] && { echo more >> growing.log; exec sleep 30; }\necho '10:54PM WRN odd' >&2; grep -q PLANTED note.md && echo '[{\"RuleID\":\"fake\",\"File\":\"note.md\",\"StartLine\":1}]' || echo '[]'")
 			r := secretsRunner(inst, bin)
 			set(&r.Cfg.Gates[0])
+			time.Sleep(2 * clockTick) // the note is older than the scan
 			wantLeaks(t, r, noteFile)
 			r.Cfg.Gates[0].Timeout = "2s"
 			timesOut := func(blocking int) {
@@ -343,6 +344,152 @@ func TestSecretsScanRefusalOutlivesTimeout(t *testing.T) {
 			}
 			timesOut(1)
 		})
+	}
+}
+
+// A scan ends by the request's deadline when a known finding blocks anyway.
+// Claude Code kills a slow Stop hook otherwise, and it reports nothing.
+func TestSecretsScanDeadlineReportsKnown(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		note     string // what the file with the known finding holds now
+		set      func(*Runner, *Request)
+		blocking int
+		limited  bool
+	}{
+		"known finding": {leak, func(*Runner, *Request) {}, 1, true},
+		"fixed by now":  {"fixed", func(*Runner, *Request) {}, 0, false},
+		"no deadline":   {leak, func(_ *Runner, q *Request) { q.Deadline = time.Time{} }, 1, false},
+		// These do not block the session, so the scan must be free to find what does.
+		"another session's": {leak, func(_ *Runner, q *Request) { q.NotYours = map[string]string{noteFile: "s2"} }, 1, false},
+		"in the baseline":   {leak, func(r *Runner, _ *Request) { r.Cfg.Gates[0].Baseline = "baseline.json" }, 0, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			inst, dir := secretsRepo(t, map[string]string{noteFile: leak})
+			slow := filepath.Join(t.TempDir(), "slow")
+			bin := tool(t, gitleaksTool, "[ \"$1\" = version ] && { echo v1; exit; }\n[ -f '"+slow+"' ] && exec sleep 30\necho '10:54PM WRN odd' >&2; echo '[{\"RuleID\":\"fake\",\"File\":\"note.md\",\"StartLine\":1}]'")
+			r := secretsRunner(inst, bin)
+			time.Sleep(2 * clockTick)
+			wantLeaks(t, r, noteFile)
+			req := Request{Stage: StageCommit, Files: []string{noteFile}, Deadline: time.Now().Add(500 * time.Millisecond)}
+			tc.set(r, &req)
+			if name == "in the baseline" {
+				if n, err := AcceptBaseline(t.Context(), inst, r.Cfg, "secrets", true); err != nil || n != 1 {
+					t.Fatal(n, err)
+				}
+			}
+			testutil.WriteFile(t, dir, noteFile, tc.note)
+			if err := os.WriteFile(slow, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			r.Cfg.Gates[0].Timeout = "4s"
+			begun := time.Now()
+			rep, err := r.Run(t.Context(), req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := rep.Gates[0]
+			if got.Status != StatusTimeout || got.Blocking != tc.blocking {
+				t.Fatalf("status %s with %d blocking, want a timeout with %d", got.Status, got.Blocking, tc.blocking)
+			}
+			if took := time.Since(begun); (took < 4*time.Second) != tc.limited {
+				t.Fatalf("took %s, limited should be %v", took, tc.limited)
+			}
+		})
+	}
+}
+
+// A secret removed while a scan reads it is not on record as the clean file's:
+// once a scan has completed, one that times out does not refuse that file.
+func TestSecretsScanSecretRemovedDuringScan(t *testing.T) {
+	t.Parallel()
+	for name, warn := range map[string]string{"recorded scans": "", "whole scans only": "echo '10:54PM WRN odd' >&2;"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			inst, dir := secretsRepo(t, map[string]string{noteFile: leak})
+			note, slow := filepath.Join(dir, noteFile), filepath.Join(t.TempDir(), "slow")
+			bin := tool(t, gitleaksTool, "[ \"$1\" = version ] && { echo v1; exit; }\n[ -f '"+slow+"' ] && exec sleep 30\n"+warn+
+				" if grep -q PLANTED note.md 2>/dev/null; then echo fixed > '"+note+"'; echo '[{\"RuleID\":\"fake\",\"File\":\"note.md\",\"StartLine\":1}]'; else echo '[]'; fi")
+			r := secretsRunner(inst, bin)
+			time.Sleep(2 * clockTick)
+			wantLeaks(t, r, noteFile)
+			timesOut := func(blocking int) {
+				t.Helper()
+				if err := os.WriteFile(slow, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				r.Cfg.Gates[0].Timeout = "2s"
+				// Something new to scan, so that the scan starts at all.
+				testutil.WriteFile(t, dir, "other.md", strings.Repeat("x", blocking+1))
+				rep, err := r.Run(t.Context(), Request{Stage: StageCommit, Files: []string{noteFile}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := rep.Gates[0]; got.Status != StatusTimeout || got.Blocking != blocking {
+					t.Fatalf("status %s with %d blocking, want a timeout with %d", got.Status, got.Blocking, blocking)
+				}
+				remove(t, filepath.Dir(slow), filepath.Base(slow))
+				r.Cfg.Gates[0].Timeout = "60s"
+			}
+			timesOut(1) // no scan has read the file as it is now
+			wantLeaks(t, r)
+			timesOut(0)
+		})
+	}
+}
+
+// A completed scan settles an unsure finding only when the file was left alone:
+// gitleaks may not have read one that was closed to it for a moment.
+func TestSecretsScanTouchedFileStaysUnsure(t *testing.T) {
+	t.Parallel()
+	inst, dir := secretsRepo(t, map[string]string{noteFile: leak})
+	r := secretsRunner(inst, gitleaksTool)
+	g := &r.Cfg.Gates[0]
+	f := finding.Finding{File: noteFile, Rule: "fake"}
+	rules := newDigest("rules", 1)
+	before := map[string]found{}
+	kept := []refusal{{Finding: f, Rules: rules, Content: r.foundIn(g, f, before).content, Unsure: true}}
+	settle := func(start time.Time) int {
+		return len(r.refusals(kept, rules, g, nil, pastScan{true, start, before}, map[string]found{}))
+	}
+	start := time.Now()
+	time.Sleep(2 * clockTick)
+	if err := os.Chmod(filepath.Join(dir, noteFile), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if n := settle(start); n != 1 {
+		t.Fatalf("%d kept after a scan during which the file was touched, want 1", n)
+	}
+	time.Sleep(2 * clockTick)
+	if n := settle(time.Now()); n != 0 {
+		t.Fatalf("%d kept after a scan that left the file alone, want 0", n)
+	}
+}
+
+// A finding in a file that was rewritten during the scan stays bound to its
+// content: a clean scan of other content does not settle it.
+func TestSecretsScanRewrittenSecretStaysKnown(t *testing.T) {
+	t.Parallel()
+	inst, dir := secretsRepo(t, map[string]string{noteFile: leak})
+	slow := filepath.Join(t.TempDir(), "slow")
+	bin := tool(t, gitleaksTool, "[ \"$1\" = version ] && { echo v1; exit; }\n[ -f '"+slow+"' ] && exec sleep 30\n"+
+		"if grep -q PLANTED note.md 2>/dev/null; then touch '"+filepath.Join(dir, noteFile)+"'; echo '[{\"RuleID\":\"fake\",\"File\":\"note.md\",\"StartLine\":1}]'; else echo '[]'; fi")
+	r := secretsRunner(inst, bin)
+	wantLeaks(t, r, noteFile)
+	testutil.WriteFile(t, dir, noteFile, "fixed")
+	wantLeaks(t, r)
+	testutil.WriteFile(t, dir, noteFile, leak)
+	if err := os.WriteFile(slow, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.Cfg.Gates[0].Timeout = "2s"
+	rep, err := r.Run(t.Context(), Request{Stage: StageCommit, Files: []string{noteFile}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := rep.Gates[0]; got.Status != StatusTimeout || got.Blocking != 1 {
+		t.Fatalf("status %s with %d blocking, want a timeout with 1", got.Status, got.Blocking)
 	}
 }
 
