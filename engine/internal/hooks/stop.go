@@ -25,7 +25,11 @@ func (h *handler) stop() (outcome, error) {
 	var gr GateResult
 	if h.env.Gates != nil {
 		var err error
-		req := GateRequest{Stage: lint.StageStop, Scope: scope, NotYours: NotYours(h.inst.Root, h.in.SessionID)}
+		s := LoadState(h.inst.Root, h.in.SessionID)
+		req := GateRequest{
+			Stage: lint.StageStop, Scope: scope, NotYours: NotYours(h.inst.Root, h.in.SessionID),
+			CanBlock: s.LastFindings == "" || s.StopBlocks < h.inst.Config.Gates.StopMaxBlocks,
+		}
 		if gr, err = h.env.Gates(h.ctx, h.inst, req); err != nil {
 			return outcome{}, err
 		}

@@ -56,6 +56,11 @@ type Request struct {
 	Gates []string   // optional gate-id filter
 	Scope lint.Scope // whose work strata-lint's write-time rules cover
 	Fix   bool       // run fix-mode gates' cmd (else their check_cmd, if any)
+
+	// Deadline, when set, ends a secrets scan that has a known finding to
+	// report: one that blocks and is not in a file of NotYours (file → session).
+	Deadline time.Time
+	NotYours map[string]string
 }
 
 // GateResult is one gate's outcome.
@@ -271,7 +276,7 @@ func (r *Runner) execute(ctx context.Context, g *Gate, req Request, files []stri
 	fixing := g.Mode == ModeFix && req.Fix
 	argv := Argv(cmd, g.Targets(files))
 	if !fixing && g.scansRepoForSecrets() {
-		return r.scanRepo(ctx, g, argv)
+		return r.scanRepo(ctx, g, req, argv)
 	}
 	var key string
 	if !fixing && !r.NoCache {
@@ -335,7 +340,11 @@ func (r *Runner) invoke(ctx context.Context, g *Gate, argv []string, how child) 
 		how.stderr.Write(stderr.Bytes())
 	}
 	if cctx.Err() != nil && errors.Is(cctx.Err(), context.DeadlineExceeded) {
-		return StatusTimeout, []finding.Finding{{Rule: ruleTimeout, Severity: finding.Warning, Message: "gate timed out after " + g.Timeout}}
+		msg := "gate timed out after " + g.Timeout
+		if ctx.Err() != nil { // see Request.Deadline
+			msg = "scan stopped early, so that the findings already known are reported in time"
+		}
+		return StatusTimeout, []finding.Finding{{Rule: ruleTimeout, Severity: finding.Warning, Message: msg}}
 	}
 	out := Output{Stdout: stdout.Bytes(), Stderr: stderr.Bytes()}
 	var ee *exec.ExitError

@@ -18,6 +18,10 @@ Claude Code plugin are versioned together.
   cover the bytes and the reported version of gitleaks; and the generic result cache is no longer
   used for secrets. A finding is reported again when a later scan times out. A config without `useDefault = true` is always
   scanned whole. The first scan after the upgrade is a whole one ([06-gates](docs/spec/06-gates.md) §8, ERG-3339).
+- **A slow secrets scan no longer hides a known finding or blames a clean file.** When a known finding will block the
+  stop anyway, the Stop hook now ends the scan after 100 s and reports it, before Claude Code kills the hook at 120 s. A
+  secret removed while a scan ran could be recorded against the cleaned file, which later timeouts then refused for good;
+  a completed scan now clears that ([06-gates](docs/spec/06-gates.md) §8, ERG-3402).
 - **Type changes reach the changed and staged gates.** A symlink or gitlink replaced
   by a regular file (git status T) was not checked by the stop and commit stages,
   so a secret in it was not scanned.
