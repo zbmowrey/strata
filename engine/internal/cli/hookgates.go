@@ -11,10 +11,19 @@ import (
 
 func init() { hookGates = runHookGates }
 
+// stopScanLimit ends a secrets scan that already has a finding to block the
+// stop with. Claude Code kills the Stop hook after 120 s, and a killed hook
+// reports nothing.
+const stopScanLimit = 100 * time.Second
+
 // runHookGates adapts gates.RunStage to the hook contract: edit runs on the
 // touched files, stop on the changed files; fix-mode gates apply first.
 func runHookGates(ctx context.Context, inst *config.Instance, req hooks.GateRequest) (hooks.GateResult, error) {
 	stage, files := req.Stage, req.Paths
+	opt := gates.StageOptions{Now: time.Now, Fix: true, Scope: req.Scope, NotYours: req.NotYours}
+	if stage == gates.StageStop {
+		opt.Deadline = time.Now().Add(stopScanLimit)
+	}
 	if files == nil {
 		var err error
 		if files, err = gates.Files(ctx, inst.Root, gates.SelectChanged, nil); err != nil {
@@ -24,7 +33,7 @@ func runHookGates(ctx context.Context, inst *config.Instance, req hooks.GateRequ
 	if len(files) == 0 {
 		return hooks.GateResult{}, nil
 	}
-	rep, err := gates.RunStage(ctx, inst, stage, files, gates.StageOptions{Now: time.Now, Fix: true, Scope: req.Scope})
+	rep, err := gates.RunStage(ctx, inst, stage, files, opt)
 	if err != nil {
 		return hooks.GateResult{}, err
 	}

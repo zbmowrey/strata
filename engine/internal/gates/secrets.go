@@ -68,10 +68,6 @@ const (
 	maxTurn = 3
 	// wholeScanEvery bounds how long a miss that left no trace can last.
 	wholeScanEvery = 24 * time.Hour
-	// stopScanLimit ends a scan at the Stop stage that already has a finding
-	// to report, counted from the start of the run. Claude Code kills the Stop
-	// hook after 120 s, and a killed hook reports nothing.
-	stopScanLimit = 100 * time.Second
 	// clockTick is more than a file's ctime can lag behind the clock.
 	clockTick = 20 * time.Millisecond
 )
@@ -289,10 +285,12 @@ func (r *Runner) treeConfig(g *Gate, argv []string) (conf string, ok bool) {
 }
 
 // refusal is a finding, the rules it was made under and the content of its
-// file: zero when that could not be read after the scan, or changed during it.
+// file: zero when that could not be read after the scan. It is unsure when the
+// file changed while the scan ran: the content may not be what gitleaks read.
 type refusal struct {
 	Finding        finding.Finding
 	Rules, Content digest
+	Unsure         bool `json:",omitempty"`
 }
 
 func (g *Gate) scansRepoForSecrets() bool {
@@ -304,8 +302,8 @@ func (g *Gate) scansRepoForSecrets() bool {
 // its key misses part of what gitleaks reads (.git, rules outside the
 // repository, a file whose rights changed). Instead every finding is kept: the
 // same content under the same rules is a secret again, and a scan that times
-// out must not let it through. At the Stop stage a scan that has such a finding
-// ends early enough for the hook to report it.
+// out must not let it through. When such a finding blocks the request anyway,
+// the scan ends by req.Deadline, so that it is reported.
 func (r *Runner) scanRepo(ctx context.Context, g *Gate, req Request, argv []string) (string, []finding.Finding) {
 	if r.NoCache {
 		return r.runTool(ctx, g, argv)
@@ -313,19 +311,26 @@ func (r *Runner) scanRepo(ctx context.Context, g *Gate, req Request, argv []stri
 	rules := r.refusalRules(g, argv)
 	name := newDigest("refusals", g.ID, g.Workdir)
 	path := r.Inst.Path(filepath.FromSlash(CacheDir), "gitleaks-found-"+hex.EncodeToString(name[:]))
+	before := map[string]found{}
+	kept := readRefusals(path)
+	for _, k := range kept {
+		if k.Unsure && k.Rules == rules {
+			r.foundIn(g, k.Finding, before)
+		}
+	}
 	scanCtx := ctx
-	if req.Stage == StageStop && len(r.refused(readRefusals(path), rules, g, map[string]found{})) > 0 {
+	if !req.Deadline.IsZero() && r.anyBlocks(g, req, r.refused(kept, rules, g, before)) {
 		var cancel context.CancelFunc
-		scanCtx, cancel = context.WithDeadline(ctx, req.begun.Add(cmp.Or(r.stopLimit, stopScanLimit)))
+		scanCtx, cancel = context.WithDeadline(ctx, req.Deadline)
 		defer cancel()
 	}
 	start := time.Now()
 	status, fs := r.runTool(scanCtx, g, argv)
 	lock := waitLock(ctx, path+".lock", 5*time.Second)
 	defer func() { _ = lock.Unlock() }()
-	kept := readRefusals(path) // again: another run may have added to it
+	kept = readRefusals(path) // again: another run may have added to it
 	seen := map[string]found{}
-	now := r.refusals(kept, rules, g, fs, status == StatusPass, start, seen)
+	now := r.refusals(kept, rules, g, fs, pastScan{status == StatusPass, start, before}, seen)
 	if raw, err := json.Marshal(now); err == nil && !slices.Equal(now, kept) {
 		_ = fsutil.WriteAtomic(path, raw, 0o600)
 	}
@@ -333,6 +338,20 @@ func (r *Runner) scanRepo(ctx context.Context, g *Gate, req Request, argv []stri
 		fs = addNew(fs, r.refused(kept, rules, g, seen))
 	}
 	return status, fs
+}
+
+// anyBlocks reports whether one of the kept findings fs blocks the request: it
+// is not in the baseline, nor in a file that another session changed last.
+func (r *Runner) anyBlocks(g *Gate, req Request, fs []finding.Finding) bool {
+	for i := range fs {
+		fs[i].File = r.normalize(g, fs[i].File)
+	}
+	g.label(fs)
+	fs, _ = r.baseline(g, nil, fs, false)
+	return slices.ContainsFunc(fs, func(f finding.Finding) bool {
+		_, other := req.NotYours[f.File]
+		return g.blocks(f) && !other
+	})
 }
 
 // readRefusals reads the kept findings; none when the file is absent or broken.
@@ -362,13 +381,34 @@ func (r *Runner) refused(kept []refusal, rules digest, g *Gate, seen map[string]
 	return fs
 }
 
-// refusals adds fs, found by a scan that began at start, to kept. A file that
-// changed since then may no longer hold what the scan read, so its content
-// counts as not known. A completed scan settles the findings whose content is
-// not known, unless their file is away.
-func (r *Runner) refusals(kept []refusal, rules digest, g *Gate, fs []finding.Finding, completed bool, start time.Time, seen map[string]found) []refusal {
+// pastScan is what refusals has to know about a scan.
+type pastScan struct {
+	completed bool
+	start     time.Time
+	before    map[string]found // contents of files read before it
+}
+
+// stood reports whether file held the content of now before the scan too.
+func (p pastScan) stood(file string, now found) bool {
+	was, ok := p.before[file]
+	return ok && was.content != digest{} && was.content == now.content
+}
+
+// unsure reports whether file changed since the scan began.
+func (p pastScan) unsure(file string, now found) bool {
+	return now.content != digest{} && now.ctime >= p.start.Add(-clockTick).UnixNano() && !p.stood(file, now)
+}
+
+// refusals adds fs, the findings of a scan, to kept. A completed scan settles
+// the findings whose content is not known, unless their file is away, and the
+// unsure ones whose file held the same content before the scan and after it.
+func (r *Runner) refusals(kept []refusal, rules digest, g *Gate, fs []finding.Finding, scan pastScan, seen map[string]found) []refusal {
 	now := slices.DeleteFunc(slices.Clone(kept), func(k refusal) bool {
-		return completed && k.Rules == rules && k.Content == digest{} && !r.foundIn(g, k.Finding, seen).gone
+		if !scan.completed || k.Rules != rules {
+			return false
+		}
+		in := r.foundIn(g, k.Finding, seen)
+		return k.Content == digest{} && !in.gone || k.Unsure && k.Content == in.content && scan.stood(k.Finding.File, in)
 	})
 	known := make(map[refusal]bool, len(now))
 	for _, k := range now {
@@ -379,10 +419,12 @@ func (r *Runner) refusals(kept []refusal, rules digest, g *Gate, fs []finding.Fi
 			continue
 		}
 		in := r.foundIn(g, f, seen)
-		if in.ctime >= start.Add(-clockTick).UnixNano() {
-			in.content = digest{}
+		k := refusal{Finding: f, Rules: rules, Content: in.content}
+		if known[k] {
+			continue
 		}
-		if k := (refusal{f, rules, in.content}); !known[k] {
+		k.Unsure = scan.unsure(f.File, in)
+		if !known[k] {
 			known[k] = true
 			now = append(now, k)
 		}

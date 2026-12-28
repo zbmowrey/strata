@@ -44,10 +44,9 @@ type Runner struct {
 	Ratchet bool // shrink baselines when baselined findings disappear
 	NoCache bool
 
-	scanLock  string        // overrides userScanLock, so that tests wait for no real scan
-	stopLimit time.Duration // overrides stopScanLimit, for tests
-	tmp       string        // overrides os.TempDir for the staged copies, for tests
-	tree      treeCache     // per-Run snapshot of the working tree (tree.go)
+	scanLock string    // overrides userScanLock, so that tests wait for no real scan
+	tmp      string    // overrides os.TempDir for the staged copies, for tests
+	tree     treeCache // per-Run snapshot of the working tree (tree.go)
 }
 
 // Request selects what to run.
@@ -58,7 +57,10 @@ type Request struct {
 	Scope lint.Scope // whose work strata-lint's write-time rules cover
 	Fix   bool       // run fix-mode gates' cmd (else their check_cmd, if any)
 
-	begun time.Time // set by Run
+	// Deadline, when set, ends a secrets scan that has a known finding to
+	// report: one that blocks and is not in a file of NotYours (file → session).
+	Deadline time.Time
+	NotYours map[string]string
 }
 
 // GateResult is one gate's outcome.
@@ -91,7 +93,6 @@ func (r *Runner) Run(ctx context.Context, req Request) (*Report, error) {
 	if !slices.Contains(Stages, req.Stage) {
 		return nil, fmt.Errorf("unknown stage %q", req.Stage)
 	}
-	req.begun = time.Now()
 	var fixes, checks []*Gate
 	for i := range r.Cfg.Gates {
 		g := &r.Cfg.Gates[i]
@@ -340,7 +341,7 @@ func (r *Runner) invoke(ctx context.Context, g *Gate, argv []string, how child) 
 	}
 	if cctx.Err() != nil && errors.Is(cctx.Err(), context.DeadlineExceeded) {
 		msg := "gate timed out after " + g.Timeout
-		if ctx.Err() != nil { // the run's limit, see stopScanLimit
+		if ctx.Err() != nil { // see Request.Deadline
 			msg = "scan stopped early, so that the findings already known are reported in time"
 		}
 		return StatusTimeout, []finding.Finding{{Rule: ruleTimeout, Severity: finding.Warning, Message: msg}}
