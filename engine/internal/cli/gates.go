@@ -157,6 +157,8 @@ func (a *app) printCheck(rep *gates.Report, nfiles int, format string) error {
 	return nil
 }
 
+const advisoryLabel = "advisory"
+
 func (a *app) checkLines(rep *gates.Report, nfiles int) error {
 	if out := gates.Format(rep); out != "" {
 		if err := a.printf("%s", out); err != nil {
@@ -176,9 +178,14 @@ func (a *app) checkLines(rep *gates.Report, nfiles int) error {
 	}
 	ran := make([]string, 0, len(rep.Gates))
 	for _, g := range rep.Gates {
-		if g.Status != gates.StatusSkipped {
-			ran = append(ran, g.ID+":"+g.Status)
+		if g.Status == gates.StatusSkipped {
+			continue
 		}
+		status := g.Status
+		if status == gates.StatusFail && g.Blocking == 0 && len(g.Findings) > 0 && !g.ToolFailed {
+			status = advisoryLabel
+		}
+		ran = append(ran, g.ID+":"+status)
 	}
 	mark := "✓"
 	if rep.Blocked() {
@@ -236,7 +243,7 @@ func newGatesListCmd(a *app) *cobra.Command {
 func gateLine(g gates.Gate) string {
 	block := "blocking"
 	if !g.IsBlocking() {
-		block = "advisory"
+		block = advisoryLabel
 	}
 	if g.Disabled {
 		block = "DISABLED (" + g.Reason + ")"
@@ -274,7 +281,7 @@ func (a *app) printExplain(ctx context.Context, inst *config.Instance, e *gates.
 	if e.Rule != "" {
 		fmt.Fprintf(&b, "rule: %s\n", e.Rule)
 	}
-	fmt.Fprintf(&b, "runs: %s (stages %s, %s scope, %s)\n", e.Command, strings.Join(g.Stages, ","), g.Scope, map[bool]string{true: "blocking", false: "advisory"}[g.IsBlocking()])
+	fmt.Fprintf(&b, "runs: %s (stages %s, %s scope, %s)\n", e.Command, strings.Join(g.Stages, ","), g.Scope, map[bool]string{true: "blocking", false: advisoryLabel}[g.IsBlocking()])
 	if e.RuleDoc != "" {
 		fmt.Fprintf(&b, "about: %s\n", e.RuleDoc)
 	}

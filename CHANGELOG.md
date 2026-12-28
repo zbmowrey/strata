@@ -8,6 +8,9 @@ Claude Code plugin are versioned together.
 
 ### Fixed
 
+- **A successful check no longer reads as failed.** The `strata check` summary shows `<gate>:advisory` when a gate has
+  findings and none blocks. A killed tool or an unusable baseline still shows `fail`. JSON and exit codes are
+  unchanged (ERG-3414).
 - **The secrets gate checks what is committed.** At the commit stage a `gitleaks dir .` gate read only the working
   tree, so a staged secret passed when the file was then cleaned, deleted or moved, or staged in part. It now scans the
   staged content too, also when the Strata root is a subfolder of the git repository. Content the tree scan found clean

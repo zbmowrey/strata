@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/bmatcuk/doublestar/v4"
@@ -88,7 +89,19 @@ type Gate struct {
 	CheckCmd    []string `toml:"check_cmd" json:"check_cmd,omitempty"`
 	ConfigFiles []string `toml:"config_files" json:"config_files,omitempty"`
 	Disabled    bool     `toml:"disabled" json:"disabled,omitempty"`
+
+	// failed records, for one run of the gate, that something broke that the
+	// status may not show. runGate sets it; per-module copies share it.
+	failed *atomic.Bool
 }
+
+func (g *Gate) markFailed() {
+	if g.failed != nil {
+		g.failed.Store(true)
+	}
+}
+
+func (g *Gate) hasFailed() bool { return g.failed != nil && g.failed.Load() }
 
 func (g *Gate) validateCacheMaxAge() []error {
 	if g.CacheMaxAge == "" {

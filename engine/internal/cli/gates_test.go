@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -9,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/zbmowrey/strata/engine/internal/fail"
+	"github.com/zbmowrey/strata/engine/internal/finding"
+	"github.com/zbmowrey/strata/engine/internal/gates"
 	"github.com/zbmowrey/strata/engine/internal/lint"
 	"github.com/zbmowrey/strata/engine/internal/testutil"
 )
@@ -80,9 +83,9 @@ func TestCheckCommand(t *testing.T) {
 	}
 	// Advisory gates never block.
 	testutil.WriteFile(t, dir, "src/a.txt", "x //nolint\n")
-	out, _, code = run(t, "--root", dir, "check", "--all", "--no-cache")
-	if code != 0 || !strings.Contains(out, "advisory (non-blocking)") {
-		t.Fatalf("advisory: %d %s", code, out)
+	out, errOut, code = run(t, "--root", dir, "check", "--all", "--no-cache")
+	if code != 0 || !strings.Contains(out, "advisory (non-blocking)") || !strings.Contains(errOut, "suppressions:advisory") {
+		t.Fatalf("advisory: %d %s %s", code, out, errOut)
 	}
 	if _, _, code := run(t, "--root", dir, "check", "--staged"); code != 0 {
 		t.Fatalf("staged: %d", code)
@@ -90,6 +93,73 @@ func TestCheckCommand(t *testing.T) {
 	for _, args := range [][]string{{"check", "--all", "--staged"}, {"check", "--stage", "deploy"}, {"check", "--format", "jsonl"}} {
 		if _, _, code := run(t, append([]string{"--root", dir}, args...)...); code != fail.Usage {
 			t.Errorf("%v: code %d", args, code)
+		}
+	}
+}
+
+func TestCheckGateSummary(t *testing.T) {
+	t.Parallel()
+	warning := finding.Finding{Severity: finding.Warning}
+	blocker := finding.Finding{Severity: finding.Error}
+	rep := &gates.Report{
+		Stage: "stop",
+		Gates: []gates.GateResult{
+			{ID: "advice", Status: gates.StatusFail, Findings: []finding.Finding{warning}},
+			{ID: "mixed", Status: gates.StatusFail, Findings: []finding.Finding{warning, blocker}, Blocking: 1},
+			{ID: "tool", Status: gates.StatusError, Findings: []finding.Finding{warning}},
+			{ID: "clean", Status: gates.StatusPass},
+		},
+		Advisory: []finding.Finding{warning, warning, warning},
+		Blocking: []finding.Finding{blocker},
+	}
+	var summary strings.Builder
+	a := &app{io: Streams{Out: io.Discard, Err: &summary}}
+	if err := a.checkLines(rep, 1); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(summary.String(), "advice:advisory mixed:fail tool:error clean:pass\n") {
+		t.Fatalf("unexpected gate summary: %s", summary.String())
+	}
+}
+
+func TestCheckToolFailureIsNotAdvisory(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct{ script, parser, extra, baseline string }{
+		"killed exitcode tool":      {script: "kill -9 $$", parser: "exitcode", extra: "blocking = false"},
+		"killed after info finding": {script: "echo src/a.txt:1: info: partial; kill -9 $$", parser: "lines", extra: `severity = "info"`},
+		"corrupt baseline":          {script: "exit 0", parser: "lines", extra: "blocking = false\nbaseline = \".strata/baselines/x.json\"", baseline: "{"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := gateInstance(t)
+			bin := filepath.Join(t.TempDir(), "tool")
+			testutil.WriteExecutable(t, bin, "#!/bin/sh\n"+c.script+"\n")
+			testutil.WriteFile(t, dir, ".strata/gates.toml", "[[gate]]\nid = \"x\"\ndesc = \"x\"\napplies_to = [\"src/**\"]\ncmd = [\""+bin+"\"]\nparser = \""+c.parser+"\"\nstages = [\"ci\"]\n"+c.extra+"\n")
+			if c.baseline != "" {
+				testutil.WriteFile(t, dir, ".strata/baselines/x.json", c.baseline)
+			}
+			out, errOut, code := run(t, "--root", dir, "check", "--all", "--no-cache")
+			if code != 0 || !strings.Contains(errOut, "x:fail") {
+				t.Fatalf("%d %s %s", code, out, errOut)
+			}
+			out, _, _ = run(t, "--root", dir, "check", "--all", "--no-cache", "--format", "json")
+			if !strings.Contains(out, `"status": "fail"`) && !strings.Contains(out, `"status":"fail"`) || strings.Contains(out, "ToolFailed") {
+				t.Fatalf("json changed: %s", out)
+			}
+		})
+	}
+}
+
+func TestCheckKilledToolIsNotReplayed(t *testing.T) {
+	t.Parallel()
+	dir := gateInstance(t)
+	bin := filepath.Join(t.TempDir(), "tool")
+	testutil.WriteExecutable(t, bin, "#!/bin/sh\necho src/a.txt:1: info: partial; kill -9 $$\n")
+	testutil.WriteFile(t, dir, ".strata/gates.toml", "[[gate]]\nid = \"x\"\ndesc = \"x\"\napplies_to = [\"src/**\"]\ncmd = [\""+bin+"\"]\nparser = \"lines\"\nstages = [\"ci\"]\nseverity = \"info\"\n")
+	for range 2 {
+		out, errOut, code := run(t, "--root", dir, "check", "--all")
+		if code != 0 || !strings.Contains(errOut, "x:fail") {
+			t.Fatalf("%d %s %s", code, out, errOut)
 		}
 	}
 }

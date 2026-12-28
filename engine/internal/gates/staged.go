@@ -336,6 +336,8 @@ func (s *stagedScan) scan(ctx context.Context, m *mirror) (string, []finding.Fin
 	if s.g.Baseline != "" {
 		if b, err := LoadBaseline(s.r.Inst.Path(filepath.FromSlash(s.g.Baseline)), s.g.ID); err == nil {
 			fs, _, _ = b.apply(fs, NewFingerprinter(m.tree.Name()), func(string) bool { return false })
+		} else {
+			s.g.markFailed()
 		}
 	}
 	return status, fs, nil
