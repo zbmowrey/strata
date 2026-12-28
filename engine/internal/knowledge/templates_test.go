@@ -128,8 +128,8 @@ func TestNewShardSimilarity(t *testing.T) {
 	if err.Error() != "likely duplicate of postgres-connection-pool" {
 		t.Errorf("message: %q", err)
 	}
-	// The id collides with an alias: also a likely duplicate.
-	if _, c, err := s.NewShard(NewShardInput{Path: "database/postgres/pg-pool", Type: "fact"}); fail.CodeOf(err) != fail.Blocking || len(c) != 1 {
+	// An alias is reserved even when similarity checks are overridden.
+	if _, c, err := s.NewShard(NewShardInput{Path: "database/postgres/pg-pool", Type: "fact", Force: true}); fail.CodeOf(err) != fail.Usage || len(c) != 0 {
 		t.Fatalf("alias collision: %v %+v", err, c)
 	}
 	// A body duplicate (the prefill text of `strata file --new`).

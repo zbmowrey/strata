@@ -9,7 +9,7 @@ import (
 	"github.com/zbmowrey/strata/engine/internal/config"
 	"github.com/zbmowrey/strata/engine/internal/corpus"
 	"github.com/zbmowrey/strata/engine/internal/doc"
-	"github.com/zbmowrey/strata/engine/internal/finding"
+
 	"github.com/zbmowrey/strata/engine/internal/fsutil"
 	"github.com/zbmowrey/strata/engine/internal/schema"
 )
@@ -17,9 +17,11 @@ import (
 // applyFixes rewrites selected markdown files whose normalized form differs.
 // Fixes are content-preserving: alias links → ids, canonical frontmatter key
 // order, lowercase de-duplicated tags, trailing whitespace, final newline.
-func applyFixes(items []*item, _ []finding.Finding, _ config.Config, opt Options) ([]string, error) {
+func applyFixes(items []*item, inst *config.Instance, opt Options) ([]string, error) {
 	tbl := buildTable(items)
 	var fixed []string
+	var lock *fsutil.Lock
+	defer func() { _ = lock.Unlock() }()
 	for _, it := range items {
 		if !selected(it.file, opt) || it.file.Kind == corpus.Script || it.doc == nil || it.doc.Raw == nil || it.err != nil {
 			continue
@@ -38,7 +40,14 @@ func applyFixes(items []*item, _ []finding.Finding, _ config.Config, opt Options
 		if bytes.Equal(out, it.doc.Raw) {
 			continue
 		}
-		if err := fsutil.WriteAtomic(it.file.Abs, out, 0o644); err != nil {
+		if lock == nil {
+			var err error
+			lock, err = fsutil.LockKnowledge(inst.Root)
+			if err != nil {
+				return fixed, err
+			}
+		}
+		if err := fsutil.ReplaceChecked(it.file.Abs, it.doc.Raw, out, nil); err != nil {
 			return fixed, err
 		}
 		fixed = append(fixed, it.file.Rel)

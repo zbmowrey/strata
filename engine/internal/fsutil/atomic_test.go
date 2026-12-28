@@ -1,8 +1,11 @@
 package fsutil
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -49,5 +52,22 @@ func TestWriteAtomicReadOnlyDir(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
 	if err := WriteAtomic(filepath.Join(dir, "f"), []byte("x"), 0o600); err == nil {
 		t.Fatal("want error in read-only dir")
+	}
+}
+
+func TestPublishReportsExclusiveRenameFailure(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("no exclusive rename")
+	}
+	dir := t.TempDir()
+	src := filepath.Join(dir, "missing")
+	dst := filepath.Join(dir, "draft.md")
+	err := Publish(src, dst)
+	if !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), "exclusive rename") {
+		t.Fatalf("publish error = %v, want an exclusive rename error for missing source", err)
+	}
+	if _, err := os.Lstat(dst); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("destination unexpectedly exists: %v", err)
 	}
 }

@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/zbmowrey/strata/engine/internal/fail"
 )
 
 // ErrLocked is returned by TryLock when another process holds the lock.
@@ -61,4 +63,17 @@ func openLockFile(path string) (*os.File, error) {
 		return nil, fmt.Errorf("open lock %s: %w", path, err)
 	}
 	return f, nil
+}
+
+// KnowledgeLockFile is shared by all writers in one instance.
+const KnowledgeLockFile = ".strata/knowledge.lock"
+
+// LockKnowledge waits at most ten seconds. Closing the descriptor (including
+// on process death) releases the advisory lock.
+func LockKnowledge(root string) (*Lock, error) {
+	l, err := LockWait(filepath.Join(root, KnowledgeLockFile), 10*time.Second)
+	if err != nil {
+		return nil, fail.Wrap(fail.Locked, "knowledge writer busy (10s limit); retry", err)
+	}
+	return l, nil
 }
