@@ -34,7 +34,7 @@ func (g *Gate) timeoutMessage(early bool) string {
 // cutShort reports a secret scan that reached a time limit which does not
 // block. A timeout that blocks says itself what was not checked.
 func (g *Gate) cutShort(fs []finding.Finding) bool {
-	return g.Parser == ParserGitleaks && !g.TimeoutBlocks &&
+	return g.Parser == ParserGitleaks && g.IsBlocking() && !g.TimeoutBlocks &&
 		slices.ContainsFunc(fs, func(f finding.Finding) bool { return f.Rule == ruleTimeout })
 }
 
