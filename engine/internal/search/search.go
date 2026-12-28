@@ -33,7 +33,7 @@ const (
 // Request is a search request.
 type Request struct {
 	SuggestionPrefix string // Qualify suggested IDs for a remote store.
-	ModulePreview    bool   // Limit loose fallback matches in automatic cross-store listings.
+	ModulePreview    bool   // Limit loose matches and skip suggestions in automatic listings.
 	Scope            Scope
 	Synonyms         Synonyms
 	Query            Query
@@ -248,7 +248,7 @@ func (s *Searcher) search(ctx context.Context, req Request) (*Result, error) {
 	s.markDrift(ctx, hits)
 	s.markDepartures(ctx, hits)
 	res.Hits = hits
-	if len(hits) == 0 {
+	if len(hits) == 0 && !req.ModulePreview {
 		res.Suggestions = s.suggest(ctx, req)
 	}
 	res.MS = time.Since(start).Milliseconds()
