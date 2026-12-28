@@ -56,6 +56,9 @@ func git(ctx context.Context, root string, args ...string) ([]string, error) {
 	return paths, nil
 }
 
+// Include type changes such as a symlink or gitlink replaced by a file.
+const fileDiffFilter = "--diff-filter=ACMRT"
+
 // Files resolves a selection to existing, repo-relative slash paths, sorted.
 func Files(ctx context.Context, root string, sel Selection, explicit []string) ([]string, error) {
 	var (
@@ -66,7 +69,7 @@ func Files(ctx context.Context, root string, sel Selection, explicit []string) (
 	case SelectPaths:
 		paths, err = expandPaths(root, explicit)
 	case SelectStaged:
-		paths, err = git(ctx, root, "diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR")
+		paths, err = git(ctx, root, "diff", "--cached", "--name-only", "-z", fileDiffFilter)
 	case SelectAll:
 		paths, err = git(ctx, root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
 	case SelectChanged:
@@ -96,7 +99,7 @@ func changed(ctx context.Context, root string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	diff, err := git(ctx, root, "diff", "HEAD", "--name-only", "-z", "--diff-filter=ACMR")
+	diff, err := git(ctx, root, "diff", "HEAD", "--name-only", "-z", fileDiffFilter)
 	if err != nil {
 		// No commits yet: everything in the index is new.
 		if diff, err = git(ctx, root, "ls-files", "-z", "--cached"); err != nil {
