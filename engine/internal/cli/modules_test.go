@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -642,8 +643,13 @@ func TestModuleDestinationLint(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(dir, item)); err != nil {
 			t.Fatal(err)
 		}
+		mustRun(t, append(args, "hubs")...)
+		testutil.WriteFile(t, dir, "knowledge/_hubs/hub-ops.md", "stale")
 		file := "strata file " + item + suffix + " --into <id>"
 		out, stderr, code := run(t, append(args, "lint")...)
+		if !strings.Contains(out+stderr, "strata hubs"+suffix+" &&") {
+			t.Error(out, stderr)
+		}
 		if code != fail.Blocking || !strings.Contains(out+stderr, file) || !strings.Contains(stderr, "`strata lint --fix"+suffix+"`") {
 			t.Errorf("lint %s: %d %s %s", suffix, code, out, stderr)
 		}
@@ -730,6 +736,30 @@ func TestModuleFailuresStayApartJSON(t *testing.T) {
 		}
 		if code == 0 || stderr == "" || got.V != 1 || got.Error.Code != code || len(got.Docs) != 1 || got.Docs[0].ID != "red:quartz" || len(got.Missing) != 1 || got.Missing[0].ID != id {
 			t.Errorf("%s: code=%d %+v %s", id, code, got, stderr)
+		}
+	}
+}
+
+func TestFailedStoreHints(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	testutil.WriteFile(t, home, ".strata/config.toml", `[search]
+dense = "off"
+[[modules]]
+name = "east"
+path = "../east"
+[[modules]]
+name = "west"
+path = "../west"
+`)
+	for _, args := range [][]string{
+		{"search", "quartz", "--module", "local,east,west"},
+		{"search", "quartz", "--module", "east,west"},
+		{"show", "east:quartz", "west:quartz"},
+	} {
+		_, stderr, code := run(t, append([]string{"--root", home}, args...)...)
+		if code == 0 || !strings.Contains(stderr, "strata modules sync east") || !strings.Contains(stderr, "strata modules sync west") {
+			t.Errorf("%v: %d %s", args, code, stderr)
 		}
 	}
 }
@@ -850,18 +880,27 @@ func TestModuleShowBudget(t *testing.T) {
 			}
 			return res.Docs
 		}
-		if docs := show("0"); len(docs) != 4 || !docs[2].Linked || !docs[3].Linked {
+		want := search.ShowResult{Docs: show("0")}
+		if docs := want.Docs; len(docs) != 4 || !docs[2].Linked || !docs[3].Linked {
 			t.Fatal("expected two linked notes")
 		}
-		docs := show("300")
+		const budget = 300
+		want.ApplyBudget(budget)
+		docs := show(strconv.Itoa(budget))
 		if len(docs) != 2 {
 			t.Fatal("links should yield first")
 		}
 		a, b := len(docs[0].Content), len(docs[1].Content)
-		if search.ShownTokens(docs) > 300 || a-b > len(line) || b-a > len(line) {
-			t.Errorf("%v: %d tokens, shares %d/%d", ids, search.ShownTokens(docs), a, b)
+		if a-b > len(line) || b-a > len(line) {
+			t.Errorf("%v: unequal shares %d/%d", ids, a, b)
+		}
+		if len(want.Docs) != len(docs) {
+			t.Fatal("unexpected budgeted document count")
 		}
 		for i, d := range docs {
+			if d.Content != want.Docs[i].Content {
+				t.Errorf("%s: content differs from shared budget", d.ID)
+			}
 			if d.ID != ids[i] || !strings.Contains(d.Truncated, "show "+ids[i]) {
 				t.Errorf("unexpected %s %s", d.ID, d.Truncated)
 			}

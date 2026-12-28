@@ -85,6 +85,8 @@ func (a *app) qualifyHints(rep *lint.Report) string {
 		case lint.RuleUnfiled:
 			cmd := "strata file " + f.File
 			f.FixHint = strings.Replace(f.FixHint, cmd, cmd+suffix, 1)
+		case lint.RuleHubsStale:
+			f.FixHint = strings.Replace(f.FixHint, "strata hubs", "strata hubs"+suffix, 1)
 		case lint.RuleAlias:
 			f.FixHint = strings.Replace(f.FixHint, fix, fix+suffix, 1)
 		}
