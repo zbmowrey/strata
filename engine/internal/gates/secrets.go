@@ -68,6 +68,12 @@ const (
 	maxTurn = 3
 	// wholeScanEvery bounds how long a miss that left no trace can last.
 	wholeScanEvery = 24 * time.Hour
+	// stopScanLimit ends a scan at the Stop stage that already has a finding
+	// to report, counted from the start of the run. Claude Code kills the Stop
+	// hook after 120 s, and a killed hook reports nothing.
+	stopScanLimit = 100 * time.Second
+	// clockTick is more than a file's ctime can lag behind the clock.
+	clockTick = 20 * time.Millisecond
 )
 
 // runTool runs a gate's tool: whole-tree gitleaks scans incrementally, one
@@ -283,7 +289,7 @@ func (r *Runner) treeConfig(g *Gate, argv []string) (conf string, ok bool) {
 }
 
 // refusal is a finding, the rules it was made under and the content of its
-// file: zero when that could not be read after the scan.
+// file: zero when that could not be read after the scan, or changed during it.
 type refusal struct {
 	Finding        finding.Finding
 	Rules, Content digest
@@ -298,23 +304,28 @@ func (g *Gate) scansRepoForSecrets() bool {
 // its key misses part of what gitleaks reads (.git, rules outside the
 // repository, a file whose rights changed). Instead every finding is kept: the
 // same content under the same rules is a secret again, and a scan that times
-// out must not let it through.
-func (r *Runner) scanRepo(ctx context.Context, g *Gate, argv []string) (string, []finding.Finding) {
-	rules := r.refusalRules(g, argv)
-	status, fs := r.runTool(ctx, g, argv)
+// out must not let it through. At the Stop stage a scan that has such a finding
+// ends early enough for the hook to report it.
+func (r *Runner) scanRepo(ctx context.Context, g *Gate, req Request, argv []string) (string, []finding.Finding) {
 	if r.NoCache {
-		return status, fs
+		return r.runTool(ctx, g, argv)
 	}
+	rules := r.refusalRules(g, argv)
 	name := newDigest("refusals", g.ID, g.Workdir)
 	path := r.Inst.Path(filepath.FromSlash(CacheDir), "gitleaks-found-"+hex.EncodeToString(name[:]))
+	scanCtx := ctx
+	if req.Stage == StageStop && len(r.refused(readRefusals(path), rules, g, map[string]found{})) > 0 {
+		var cancel context.CancelFunc
+		scanCtx, cancel = context.WithDeadline(ctx, req.begun.Add(cmp.Or(r.stopLimit, stopScanLimit)))
+		defer cancel()
+	}
+	start := time.Now()
+	status, fs := r.runTool(scanCtx, g, argv)
 	lock := waitLock(ctx, path+".lock", 5*time.Second)
 	defer func() { _ = lock.Unlock() }()
-	var kept []refusal
-	if raw, err := os.ReadFile(path); err == nil && json.Unmarshal(raw, &kept) != nil { //nolint:gosec // G304: cache file under the instance
-		kept = nil
-	}
+	kept := readRefusals(path) // again: another run may have added to it
 	seen := map[string]found{}
-	now := r.refusals(kept, rules, g, fs, status == StatusPass, seen)
+	now := r.refusals(kept, rules, g, fs, status == StatusPass, start, seen)
 	if raw, err := json.Marshal(now); err == nil && !slices.Equal(now, kept) {
 		_ = fsutil.WriteAtomic(path, raw, 0o600)
 	}
@@ -322,6 +333,19 @@ func (r *Runner) scanRepo(ctx context.Context, g *Gate, argv []string) (string, 
 		fs = addNew(fs, r.refused(kept, rules, g, seen))
 	}
 	return status, fs
+}
+
+// readRefusals reads the kept findings; none when the file is absent or broken.
+func readRefusals(path string) []refusal {
+	raw, err := os.ReadFile(path) //nolint:gosec // G304: cache file under the instance
+	if err != nil {
+		return nil
+	}
+	var kept []refusal
+	if json.Unmarshal(raw, &kept) != nil {
+		return nil
+	}
+	return kept
 }
 
 // refused returns the kept findings that still hold.
@@ -338,9 +362,11 @@ func (r *Runner) refused(kept []refusal, rules digest, g *Gate, seen map[string]
 	return fs
 }
 
-// refusals adds fs to kept. A completed scan settles the findings whose
-// content is not known, unless their file is away.
-func (r *Runner) refusals(kept []refusal, rules digest, g *Gate, fs []finding.Finding, completed bool, seen map[string]found) []refusal {
+// refusals adds fs, found by a scan that began at start, to kept. A file that
+// changed since then may no longer hold what the scan read, so its content
+// counts as not known. A completed scan settles the findings whose content is
+// not known, unless their file is away.
+func (r *Runner) refusals(kept []refusal, rules digest, g *Gate, fs []finding.Finding, completed bool, start time.Time, seen map[string]found) []refusal {
 	now := slices.DeleteFunc(slices.Clone(kept), func(k refusal) bool {
 		return completed && k.Rules == rules && k.Content == digest{} && !r.foundIn(g, k.Finding, seen).gone
 	})
@@ -352,7 +378,11 @@ func (r *Runner) refusals(kept []refusal, rules digest, g *Gate, fs []finding.Fi
 		if f.File == "" { // about the run, not a secret
 			continue
 		}
-		if k := (refusal{f, rules, r.foundIn(g, f, seen).content}); !known[k] {
+		in := r.foundIn(g, f, seen)
+		if in.ctime >= start.Add(-clockTick).UnixNano() {
+			in.content = digest{}
+		}
+		if k := (refusal{f, rules, in.content}); !known[k] {
 			known[k] = true
 			now = append(now, k)
 		}
@@ -363,6 +393,7 @@ func (r *Runner) refusals(kept []refusal, rules digest, g *Gate, fs []finding.Fi
 // found is the content of a reported file, zero if it cannot be read.
 type found struct {
 	content digest
+	ctime   int64 // taken after content was read; 0 when not known
 	gone    bool
 }
 
@@ -386,9 +417,14 @@ func (r *Runner) contentOf(g *Gate, file string) found {
 	for _, name := range names {
 		for i := len(name); i > 0; i = strings.LastIndex(name[:i], "!") {
 			content, err := hashFileAt(r.Inst.Root, name[:i], io.Discard)
-			if !errors.Is(err, os.ErrNotExist) {
-				return found{content: content}
+			if errors.Is(err, os.ErrNotExist) {
+				continue
 			}
+			in := found{content: content}
+			if fi, err := os.Lstat(r.Inst.Path(filepath.FromSlash(name[:i]))); err == nil {
+				in.ctime = corpus.ChangeNS(fi)
+			}
+			return in
 		}
 	}
 	return found{gone: true}
@@ -631,7 +667,7 @@ func (s *secretScan) run(ctx context.Context) (string, []finding.Finding) {
 	if known.due(s.start) {
 		return s.first(ctx, nil)
 	}
-	clean, pending, complete := s.collect(known)
+	clean, pending, complete := s.collect(ctx, known)
 	status := StatusPass
 	var all []finding.Finding
 	for len(pending) > 0 && ctx.Err() == nil {
@@ -725,10 +761,13 @@ func intact(mirror string, given []scanned) bool {
 // closed to this user is one gitleaks cannot read either: it stays off the
 // record, so every run tries it again, and it must not cost a whole scan that
 // could time out. After any other error complete is false.
-func (s *secretScan) collect(known *cleanFiles) (clean *cleanFiles, pending []scanned, complete bool) {
+func (s *secretScan) collect(ctx context.Context, known *cleanFiles) (clean *cleanFiles, pending []scanned, complete bool) {
 	files := s.files()
 	clean, complete = newCleanFiles(known.whole, len(files)), true
 	for _, f := range files {
+		if ctx.Err() != nil {
+			return clean, nil, false
+		}
 		stat := s.stat(f)
 		if content, ok := known.byStat[stat]; ok {
 			clean.add(stat, content)

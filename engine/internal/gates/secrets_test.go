@@ -314,6 +314,7 @@ func TestSecretsScanRefusalOutlivesTimeout(t *testing.T) {
 			bin := tool(t, gitleaksTool, "[ \"$1\" = version ] && { echo v1; exit; }\n[ -f '"+slow+"' ] && { echo more >> growing.log; exec sleep 30; }\necho '10:54PM WRN odd' >&2; grep -q PLANTED note.md && echo '[{\"RuleID\":\"fake\",\"File\":\"note.md\",\"StartLine\":1}]' || echo '[]'")
 			r := secretsRunner(inst, bin)
 			set(&r.Cfg.Gates[0])
+			time.Sleep(2 * clockTick) // the note is older than the scan
 			wantLeaks(t, r, noteFile)
 			r.Cfg.Gates[0].Timeout = "2s"
 			timesOut := func(blocking int) {
@@ -342,6 +343,94 @@ func TestSecretsScanRefusalOutlivesTimeout(t *testing.T) {
 				t.Fatal(err)
 			}
 			timesOut(1)
+		})
+	}
+}
+
+// At the Stop stage a slow scan ends in time to report the findings already
+// known. Claude Code kills the hook otherwise, and it reports nothing.
+func TestSecretsScanStopReportsKnownInTime(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		note     string
+		stage    string
+		blocking int
+		limited  bool
+	}{
+		"known finding":        {leak, StageStop, 1, true},
+		"nothing known":        {"ok", StageStop, 0, false},
+		"known at commit":      {leak, StageCommit, 1, false},
+		"finding fixed by now": {"fixed", StageStop, 0, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			first := tc.note
+			if first == "fixed" {
+				first = leak
+			}
+			inst, dir := secretsRepo(t, map[string]string{noteFile: first})
+			slow := filepath.Join(t.TempDir(), "slow")
+			bin := tool(t, gitleaksTool, "[ \"$1\" = version ] && { echo v1; exit; }\n[ -f '"+slow+"' ] && exec sleep 30\necho '10:54PM WRN odd' >&2; grep -q PLANTED note.md && echo '[{\"RuleID\":\"fake\",\"File\":\"note.md\",\"StartLine\":1}]' || echo '[]'")
+			r := secretsRunner(inst, bin)
+			r.Cfg.Gates[0].Stages = []string{StageStop, StageCommit}
+			time.Sleep(2 * clockTick)
+			_ = leaks(t, r)
+			testutil.WriteFile(t, dir, noteFile, tc.note)
+			if err := os.WriteFile(slow, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			r.Cfg.Gates[0].Timeout, r.stopLimit = "4s", 500*time.Millisecond
+			begun := time.Now()
+			rep, err := r.Run(t.Context(), Request{Stage: tc.stage, Files: []string{noteFile}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := rep.Gates[0]
+			if got.Status != StatusTimeout || got.Blocking != tc.blocking {
+				t.Fatalf("status %s with %d blocking, want a timeout with %d", got.Status, got.Blocking, tc.blocking)
+			}
+			if took := time.Since(begun); (took < 4*time.Second) != tc.limited {
+				t.Fatalf("took %s, limited should be %v", took, tc.limited)
+			}
+		})
+	}
+}
+
+// A secret removed while a scan reads it is not on record as the clean file's:
+// once a scan has completed, one that times out does not refuse that file.
+func TestSecretsScanSecretRemovedDuringScan(t *testing.T) {
+	t.Parallel()
+	for name, warn := range map[string]string{"recorded scans": "", "whole scans only": "echo '10:54PM WRN odd' >&2;"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			inst, dir := secretsRepo(t, map[string]string{noteFile: leak})
+			note, slow := filepath.Join(dir, noteFile), filepath.Join(t.TempDir(), "slow")
+			bin := tool(t, gitleaksTool, "[ \"$1\" = version ] && { echo v1; exit; }\n[ -f '"+slow+"' ] && exec sleep 30\n"+warn+
+				" if grep -q PLANTED note.md 2>/dev/null; then echo fixed > '"+note+"'; echo '[{\"RuleID\":\"fake\",\"File\":\"note.md\",\"StartLine\":1}]'; else echo '[]'; fi")
+			r := secretsRunner(inst, bin)
+			time.Sleep(2 * clockTick)
+			wantLeaks(t, r, noteFile)
+			timesOut := func(blocking int) {
+				t.Helper()
+				if err := os.WriteFile(slow, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				r.Cfg.Gates[0].Timeout = "2s"
+				// Something new to scan, so that the scan starts at all.
+				testutil.WriteFile(t, dir, "other.md", strings.Repeat("x", blocking+1))
+				rep, err := r.Run(t.Context(), Request{Stage: StageCommit, Files: []string{noteFile}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := rep.Gates[0]; got.Status != StatusTimeout || got.Blocking != blocking {
+					t.Fatalf("status %s with %d blocking, want a timeout with %d", got.Status, got.Blocking, blocking)
+				}
+				remove(t, filepath.Dir(slow), filepath.Base(slow))
+				r.Cfg.Gates[0].Timeout = "60s"
+			}
+			timesOut(1) // no scan has read the file as it is now
+			wantLeaks(t, r)
+			timesOut(0)
 		})
 	}
 }
