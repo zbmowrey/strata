@@ -168,6 +168,19 @@ func classify(err error) error {
 	return err
 }
 
+// renderedError keeps the exit status and stderr diagnostic after a partial
+// result has already included the error on stdout.
+type renderedError struct{ error }
+
+func (e renderedError) Unwrap() error { return e.error }
+
+func errorDetail(err error) map[string]any {
+	if err == nil {
+		return nil
+	}
+	return map[string]any{"message": err.Error(), "hint": fail.HintOf(err), "code": fail.CodeOf(err)}
+}
+
 // reportError prints err in the contract format:
 // `strata: <what failed>: <why> (hint: <fix>)`.
 func (a *app) reportError(err error) {
@@ -178,16 +191,18 @@ func (a *app) reportError(err error) {
 		line += " (hint: " + hint + ")"
 	}
 	_, _ = fmt.Fprintln(a.io.Err, line)
-	if a.g.format == fmtJSON {
-		detail := map[string]any{"message": msg, "hint": hint, "code": fail.CodeOf(err)}
-		if we := (*scripts.WriteError)(nil); errors.As(err, &we) {
-			detail["undeclared"], detail["script_exit"] = we.Paths, we.ScriptExit
-			if len(we.Others) > 0 {
-				detail["other_sessions"] = we.Others
-			}
-		}
-		_ = json.NewEncoder(a.io.Out).Encode(map[string]any{"v": 1, "error": detail})
+	var rendered renderedError
+	if a.g.format != fmtJSON || errors.As(err, &rendered) {
+		return
 	}
+	detail := errorDetail(err)
+	if we := (*scripts.WriteError)(nil); errors.As(err, &we) {
+		detail["undeclared"], detail["script_exit"] = we.Paths, we.ScriptExit
+		if len(we.Others) > 0 {
+			detail["other_sessions"] = we.Others
+		}
+	}
+	_ = json.NewEncoder(a.io.Out).Encode(map[string]any{"v": 1, "error": detail})
 }
 
 // formatOr returns the --format value or def when unset, validating it

@@ -91,6 +91,9 @@ func (a *app) runShow(ctx context.Context, req search.ShowRequest, format, qid s
 	if req.Today.IsZero() {
 		req.Today = a.now()
 	}
+	// Budget once, after all stores have contributed their documents.
+	budget := req.Budget
+	req.Budget = 0
 	var res *search.ShowResult
 	healed, err := ix.Healed(ctx, func() (e error) { res, e = search.New(ix).Show(ctx, inst.Root, req); return e })
 	if healed {
@@ -100,31 +103,40 @@ func (a *app) runShow(ctx context.Context, req search.ShowRequest, format, qid s
 		return err
 	}
 	moduleErr := a.showModules(ctx, inst, req, res)
+	res.ApplyBudget(budget)
 	a.emitShow(inst, res, strings.TrimPrefix(qid, "q:"))
+	if moduleErr == nil {
+		moduleErr = a.reportMissing(res.Missing)
+	}
 	if format == fmtJSON {
 		if err := render.JSON(a.io.Out, struct {
 			*search.ShowResult
-			V int `json:"v"`
-		}{res, 1}); err != nil {
+			V     int            `json:"v"`
+			Error map[string]any `json:"error,omitempty"`
+		}{res, 1, errorDetail(moduleErr)}); err != nil {
 			return err
+		}
+		if moduleErr != nil {
+			return renderedError{moduleErr}
 		}
 	} else if err := a.showMD(res, req.Mode); err != nil {
 		return err
 	}
-	if moduleErr != nil {
-		return moduleErr
-	}
-	return a.reportMissing(res.Missing)
+	return moduleErr
 }
 
 func (a *app) showMD(res *search.ShowResult, mode search.ShowMode) error {
 	var b strings.Builder
+	seen := make(map[string]bool)
 	for i, d := range res.Docs {
 		if i > 0 {
 			b.WriteString("\n")
 		}
 		if mode != search.ShowBody {
-			b.WriteString(showHeader(d))
+			b.WriteString(showHeader(d, !seen[d.Module]))
+			if mode == search.ShowBrief {
+				seen[d.Module] = true
+			}
 		}
 		if content := strings.TrimRight(d.Content, "\n"); content != "" {
 			b.WriteString(content + "\n")
@@ -177,7 +189,7 @@ func showMarkers(d search.ShownDoc) []string {
 }
 
 // showHeader renders the ═══ title line and the metadata line.
-func showHeader(d search.ShownDoc) string {
+func showHeader(d search.ShownDoc, advise bool) string {
 	id := d.ID
 	if d.Section != "" {
 		id += "#" + d.Section
@@ -197,7 +209,7 @@ func showHeader(d search.ShownDoc) string {
 	if d.Drifted {
 		out += "⚠ drifted: " + strings.Join(d.DriftedSources, "; ") + " changed since this shard was checked against it: read the file before relying on this, then fix the shard and `strata sources stamp " + d.ID + "`\n"
 	}
-	if d.Module != "" {
+	if advise && d.Module != "" {
 		out += "ⓘ from module " + d.Module + ": it informs here; its decisions and standards bind only work in that repository\n"
 	}
 	if d.Type == "reference" {

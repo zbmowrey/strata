@@ -496,6 +496,9 @@ func Open(root, cwd string) (*Instance, error) {
 	return inst, nil
 }
 
+// ErrMissingConfig distinguishes an absent instance from invalid TOML.
+var ErrMissingConfig = errors.New("not a strata instance")
+
 // OpenAnyFormat is Open for callers that only report on the instance: they
 // must check FormatErr before they touch a note, the index or any other file.
 func OpenAnyFormat(root, cwd string) (*Instance, error) {
@@ -511,7 +514,7 @@ func OpenAnyFormat(root, cwd string) (*Instance, error) {
 	raw, err := os.ReadFile(filepath.Join(root, Dir, File)) //nolint:gosec // G304: path is the instance's own config under the chosen root
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, fail.New(fail.NotInstance, "run `strata init`", "not a strata instance: %s/%s missing in %s", Dir, File, root)
+			return nil, fail.New(fail.NotInstance, "run `strata init`", "%w: %s/%s missing in %s", ErrMissingConfig, Dir, File, root)
 		}
 		return nil, fmt.Errorf("read config: %w", err)
 	}

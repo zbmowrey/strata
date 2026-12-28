@@ -136,11 +136,18 @@ func (a *app) runSearch(ctx context.Context, raw string, f searchFlags) error {
 		return err
 	}
 	res, inst, err := a.execSearch(ctx, raw, q, alsos, f)
-	if err != nil {
+	var partial *partialSearchError
+	if err != nil && !errors.As(err, &partial) {
 		return err
 	}
 	a.emitSearch(inst, raw, q, res)
-	return a.printSearch(res, format, f.explain)
+	if writeErr := a.printSearch(res, format, f.explain, partial); writeErr != nil {
+		return writeErr
+	}
+	if partial != nil && format == fmtJSON {
+		return renderedError{err}
+	}
+	return err
 }
 
 // splitScope returns the search scopes --scope names. local, the default,
@@ -332,13 +339,19 @@ func (a *app) withSynonyms(inst *config.Instance, run func(search.Request) (*sea
 	}, done, nil
 }
 
-func (a *app) printSearch(res *search.Result, format string, explain bool) error {
+func (a *app) printSearch(res *search.Result, format string, explain bool, partial *partialSearchError) error {
 	switch format {
 	case fmtJSON:
+		var detail map[string]any
+		if partial != nil {
+			detail = errorDetail(partial)
+			detail["modules"] = partial.modules
+		}
 		return render.JSON(a.io.Out, struct {
 			*search.Result
-			V int `json:"v"`
-		}{res, 1})
+			V     int            `json:"v"`
+			Error map[string]any `json:"error,omitempty"`
+		}{res, 1, detail})
 	case fmtJSONL:
 		return render.JSONL(a.io.Out, res.Hits)
 	case "md":

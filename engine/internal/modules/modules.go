@@ -131,18 +131,14 @@ func Dir(inst *config.Instance, name string) string {
 	return inst.Path(config.Dir, "cache", "modules", name)
 }
 
+// ErrNotSynced identifies snapshots that need a sync before use.
+var ErrNotSynced = errors.New("not synced")
+
 // Open resolves a trusted local checkout or a pinned snapshot.
 func Open(inst *config.Instance, name string) (*Module, error) {
 	decl, _ := Find(inst, name)
 	if decl.Live {
-		src, err := config.Open(providerRoot(inst, decl.Path), "")
-		if err != nil {
-			return nil, fmt.Errorf("live module %s: %w", name, err)
-		}
-		if decl.Direct {
-			return &Module{Name: name, Inst: src, Live: true, Direct: true}, nil
-		}
-		return liveModule(src, decl), nil
+		return openLive(inst, decl)
 	}
 	pins, err := ReadLock(inst)
 	if err != nil {
@@ -150,7 +146,7 @@ func Open(inst *config.Instance, name string) (*Module, error) {
 	}
 	pin := pins[name]
 	if mk, have := readMarker(inst, name); !have || !mk.current(decl, pin) {
-		return nil, fail.New(fail.Usage, "run `strata modules sync "+name+"`", "module %s is not synced", name)
+		return nil, fail.New(fail.Usage, "run `strata modules sync "+name+"`", "module %s is %w", name, ErrNotSynced)
 	}
 	copied, err := config.Open(Dir(inst, name), "")
 	if err != nil {
@@ -161,6 +157,21 @@ func Open(inst *config.Instance, name string) (*Module, error) {
 	copied.Config.Search.Dense = inst.Config.Search.Dense
 	copied.Config.Search.DriftCheck = false
 	return &Module{Name: name, Pin: pin, Inst: copied}, nil
+}
+
+// openLive opens a live or direct module's own checkout.
+func openLive(inst *config.Instance, decl config.Module) (*Module, error) {
+	src, err := config.Open(providerRoot(inst, decl.Path), "")
+	if errors.Is(err, config.ErrMissingConfig) {
+		err = fail.Wrap(fail.NotInstance, "check `strata modules status` and restore the registered checkout or correct its path", err)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("live module %s: %w", decl.Name, err)
+	}
+	if decl.Direct {
+		return &Module{Name: decl.Name, Inst: src, Live: true, Direct: true}, nil
+	}
+	return liveModule(src, decl), nil
 }
 
 // ReadLock loads the pins (empty when there is no lock file). The file is

@@ -71,7 +71,29 @@ func validKind(k string) bool {
 	return false
 }
 
+// qualifyHints makes the commands in rep's hints name the --module store and
+// returns the matching lint --fix command.
+func (a *app) qualifyHints(rep *lint.Report) string {
+	const fix = "strata lint --fix"
+	if a.g.targetModule == "" {
+		return fix
+	}
+	suffix := " --module " + a.g.targetModule
+	for i := range rep.Findings {
+		f := &rep.Findings[i]
+		switch f.Rule {
+		case lint.RuleUnfiled:
+			cmd := "strata file " + f.File
+			f.FixHint = strings.Replace(f.FixHint, cmd, cmd+suffix, 1)
+		case lint.RuleAlias:
+			f.FixHint = strings.Replace(f.FixHint, fix, fix+suffix, 1)
+		}
+	}
+	return fix + suffix
+}
+
 func (a *app) printLint(rep *lint.Report, format string) error {
+	fixCmd := a.qualifyHints(rep)
 	errs, warns := finding.Count(rep.Findings)
 	switch format {
 	case fmtJSON:
@@ -96,7 +118,7 @@ func (a *app) printLint(rep *lint.Report, format string) error {
 		}
 	}
 	if errs > 0 {
-		return &fail.Error{Code: fail.Blocking, Err: fmt.Errorf("lint found %s", render.Plural(errs, "error")), Hint: "fix the findings above; `strata lint --fix` applies safe fixes"}
+		return &fail.Error{Code: fail.Blocking, Err: fmt.Errorf("lint found %s", render.Plural(errs, "error")), Hint: "fix the findings above; `" + fixCmd + "` applies safe fixes"}
 	}
 	return nil
 }

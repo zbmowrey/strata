@@ -13,19 +13,20 @@ import (
 )
 
 // OpenIndex uses the provider's own index only for explicitly trusted checkouts.
-func (m *Module) OpenIndex(ctx context.Context, opts index.Options) (*index.Index, error) {
+func (m *Module) OpenIndex(ctx context.Context, opts index.Options) (*index.Index, index.Stats, error) {
 	if !m.Live || m.Direct {
-		ix, _, err := index.Open(ctx, m.Inst, opts)
+		ix, stats, err := index.Open(ctx, m.Inst, opts)
 		if err != nil {
-			return nil, fmt.Errorf("open module index: %w", err)
+			return nil, stats, fmt.Errorf("open module index: %w", err)
 		}
-		return ix, nil
+		return ix, stats, nil
 	}
 	notes, err := m.liveNotes()
 	if err != nil {
-		return nil, err
+		return nil, index.Stats{}, err
 	}
-	return index.OpenLive(ctx, m.Inst, notes)
+	ix, err := index.OpenLive(ctx, m.Inst, notes)
+	return ix, index.Stats{}, err
 }
 
 func (m *Module) liveNotes() (map[string][]byte, error) {

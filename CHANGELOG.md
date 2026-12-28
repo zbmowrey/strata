@@ -8,6 +8,16 @@ Claude Code plugin are versioned together.
 
 ### Fixed
 
+- **One failing module no longer hides the others.** `strata search --module a,b` lists the stores that work, exits 3 and
+  names the failed ones in `error.modules`. A `show` with a missing id prints one JSON object instead of two. Automatic
+  search lists the modules it left out in `skipped`, and a missing live checkout points to `strata modules status`
+  instead of `strata init` ([15-modules](docs/spec/15-modules.md) §4, ERG-3473).
+- **Module commands name the right store.** `search` and `show` warn when a module's index refresh was skipped,
+  `lint --module` keeps `--module` in its repair hints, and `capture --module` prints related ids that `strata show` can
+  open (JSON: `show_id`) (ERG-3474).
+- **Module listings cost less and miss better.** `show --budget` covers all stores together, a search of one module keeps
+  its suggestions, automatic listings no longer compute unused ones, and `show --brief` prints each module's note once
+  (ERG-3475).
 - **A successful check no longer reads as failed.** The `strata check` summary shows `<gate>:advisory` when a gate has
   findings and none blocks. A killed tool or an unusable baseline still shows `fail`. JSON and exit codes are
   unchanged (ERG-3414).

@@ -32,11 +32,12 @@ const (
 
 // Request is a search request.
 type Request struct {
-	ModulePreview bool // Limit loose fallback matches in automatic cross-store listings.
-	Scope         Scope
-	Synonyms      Synonyms
-	Query         Query
-	Raw           string
+	SuggestionPrefix string // Qualify suggested IDs for a remote store.
+	ModulePreview    bool   // Limit loose matches and skip suggestions in automatic listings.
+	Scope            Scope
+	Synonyms         Synonyms
+	Query            Query
+	Raw              string
 	// Activate is what, besides the query's own words, activates search
 	// scopes (the zero value: the query words and filters only).
 	Activate Activate
@@ -134,7 +135,14 @@ type Result struct {
 	DemotedScopes []DemotedScope `json:"demoted_scopes,omitempty"`
 	// Groups are the stores of a --module or automatic (search.module_limit)
 	// listing, in the order of Hits.
-	Groups []StoreGroup `json:"groups,omitempty"`
+	Groups  []StoreGroup    `json:"groups,omitempty"`
+	Skipped []SkippedModule `json:"skipped,omitempty"`
+}
+
+// SkippedModule records incomplete automatic coverage without provider paths.
+type SkippedModule struct {
+	Module string `json:"module"`
+	Reason string `json:"reason"` // not_synced or unavailable
 }
 
 // StoreGroup is one store's part of such a listing.
@@ -240,7 +248,7 @@ func (s *Searcher) search(ctx context.Context, req Request) (*Result, error) {
 	s.markDrift(ctx, hits)
 	s.markDepartures(ctx, hits)
 	res.Hits = hits
-	if len(hits) == 0 {
+	if len(hits) == 0 && !req.ModulePreview {
 		res.Suggestions = s.suggest(ctx, req)
 	}
 	res.MS = time.Since(start).Milliseconds()

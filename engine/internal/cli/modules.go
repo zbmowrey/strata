@@ -175,6 +175,13 @@ func newModulesExportsCmd(a *app) *cobra.Command {
 	return cmd
 }
 
+type partialSearchError struct {
+	error
+	modules []string
+}
+
+func (e *partialSearchError) Unwrap() error { return e.error }
+
 // searchModules runs reqs in each selected store (modules.Local is this
 // instance) and lists the stores one after the other. Scores of different
 // stores are not comparable, so nothing is merged; the listing budget is
@@ -189,6 +196,8 @@ func (a *app) searchModules(ctx context.Context, inst *config.Instance, reqs []s
 		limit = inst.Config.Search.DefaultLimit
 	}
 	out := &search.Result{Query: reqs[0].Raw}
+	var failed []string
+	var problems []error
 	for i, name := range names {
 		share := limit / len(names)
 		if i < limit%len(names) {
@@ -196,10 +205,25 @@ func (a *app) searchModules(ctx context.Context, inst *config.Instance, reqs []s
 		}
 		label, res, err := a.searchStore(ctx, inst, name, reqs, max(share, 1), false)
 		if err != nil {
-			return nil, err
+			if len(names) == 1 {
+				return nil, err
+			}
+			failed = append(failed, name)
+			problems = append(problems, err)
+			continue
 		}
 		appendStore(out, res, name, label)
 		out.Total += res.Total
+		if len(names) == 1 {
+			out.Suggestions = res.Suggestions
+		}
+	}
+	if len(failed) > 0 {
+		problem := errors.Join(problems...)
+		if len(out.Groups) == 0 {
+			return nil, problem
+		}
+		return out, &partialSearchError{fail.Wrap(fail.Partial, fail.HintOf(problem), problem), failed}
 	}
 	return out, nil
 }
@@ -212,6 +236,11 @@ func (a *app) appendModules(ctx context.Context, inst *config.Instance, reqs []s
 	for _, decl := range inst.Config.Modules {
 		label, res, err := a.searchStore(ctx, inst, decl.Name, reqs, limit, true)
 		if err != nil {
+			reason := "unavailable"
+			if errors.Is(err, modules.ErrNotSynced) {
+				reason = "not_synced"
+			}
+			out.Skipped = append(out.Skipped, search.SkippedModule{Module: decl.Name, Reason: reason})
 			remedy := ""
 			if hint := fail.HintOf(err); hint != "" {
 				remedy = " (" + hint + ")"
@@ -268,13 +297,15 @@ func (a *app) searchStore(ctx context.Context, inst *config.Instance, name strin
 	}
 	for i := range reqs {
 		reqs[i].ModulePreview = lexical
+		reqs[i].SuggestionPrefix = name + ":"
 		reqs[i].Scope.Private = false
 		reqs[i].Activate = search.Activate{} // search scopes are this instance's
 	}
-	ix, err := m.OpenIndex(ctx, index.Options{NoRefresh: a.g.noRefresh, StrictFresh: a.g.strictFresh})
+	ix, stats, err := m.OpenIndex(ctx, index.Options{NoRefresh: a.g.noRefresh, StrictFresh: a.g.strictFresh})
 	if err != nil {
 		return "", nil, fmt.Errorf("module %s: %w", name, err)
 	}
+	a.warnSkippedRefresh(stats, "module "+name+": ")
 	defer func() { _ = ix.Close() }()
 	if m.Live && !m.Direct {
 		s := search.New(ix)
@@ -292,8 +323,7 @@ func (a *app) searchStore(ctx context.Context, inst *config.Instance, name strin
 
 // showModules resolves the ids this instance lacks and a declared module
 // prefixes ("<module>:<id>") in that module's copy. An id of this instance
-// always wins. The documents are marked with their module and get what this
-// instance's left of the budget. A module that cannot be opened costs
+// always wins. The documents are marked with their module. A module that cannot be opened costs
 // only its own ids: the error comes back after the rest is resolved.
 func (a *app) showModules(ctx context.Context, inst *config.Instance, req search.ShowRequest, res *search.ShowResult) (failed error) {
 	missing, given := res.Missing, req.IDs
@@ -311,11 +341,7 @@ func (a *app) showModules(ctx context.Context, inst *config.Instance, req search
 		}
 		asked[decl.Name] = append(asked[decl.Name], id)
 	}
-	budget := req.Budget
 	for _, name := range names {
-		if budget > 0 {
-			req.Budget = max(budget-search.ShownTokens(res.Docs), 1)
-		}
 		req.IDs = asked[name]
 		got, label, err := a.showInModule(ctx, inst, name, req)
 		if err != nil {
@@ -352,7 +378,6 @@ func orderAsGiven(docs []search.ShownDoc, ids []string) {
 // addModuleDocs appends what a module's copy answered, its ids prefixed.
 func addModuleDocs(res, got *search.ShowResult, name, label string) {
 	for _, d := range got.Docs {
-		d.Truncated = strings.Replace(d.Truncated, "show "+d.ID, "show "+name+":"+d.ID, 1)
 		d.ID, d.Module = name+":"+d.ID, label
 		if d.Requested != "" { // empty on a linked document
 			d.Requested = name + ":" + d.Requested
@@ -373,10 +398,11 @@ func (a *app) showInModule(ctx context.Context, inst *config.Instance, name stri
 	if err != nil {
 		return nil, "", fmt.Errorf("show: %w", err)
 	}
-	ix, err := m.OpenIndex(ctx, index.Options{NoRefresh: a.g.noRefresh, StrictFresh: a.g.strictFresh})
+	ix, stats, err := m.OpenIndex(ctx, index.Options{NoRefresh: a.g.noRefresh, StrictFresh: a.g.strictFresh})
 	if err != nil {
 		return nil, "", fmt.Errorf("module %s: %w", name, err)
 	}
+	a.warnSkippedRefresh(stats, "module "+name+": ")
 	defer func() { _ = ix.Close() }()
 	got, err := search.New(ix).Show(ctx, m.Inst.Root, req)
 	if err != nil {

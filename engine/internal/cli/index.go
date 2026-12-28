@@ -26,9 +26,7 @@ func (a *app) openIndex(ctx context.Context) (*config.Instance, *index.Index, er
 	if st.Rebuilt {
 		a.warnf("index was corrupt; rebuilt it from the markdown")
 	}
-	if st.Skipped && !a.g.noRefresh {
-		a.warnf("index is being refreshed by another process; results may be slightly stale (use --strict-fresh to wait)")
-	}
+	a.warnSkippedRefresh(st, "")
 	return inst, ix, nil
 }
 
@@ -38,4 +36,10 @@ func (a *app) width() int { return render.Width(a.io.OutFd, a.io.OutTTY) }
 func (a *app) printf(format string, args ...any) error {
 	_, err := fmt.Fprintf(a.io.Out, format, args...)
 	return err
+}
+
+func (a *app) warnSkippedRefresh(st index.Stats, prefix string) {
+	if st.Skipped && !a.g.noRefresh {
+		a.warnf("%sindex is being refreshed by another process; results may be slightly stale (use --strict-fresh to wait)", prefix)
+	}
 }

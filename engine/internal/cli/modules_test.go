@@ -7,11 +7,15 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/zbmowrey/strata/engine/internal/fail"
+	"github.com/zbmowrey/strata/engine/internal/fsutil"
 	"github.com/zbmowrey/strata/engine/internal/gitenv"
+	"github.com/zbmowrey/strata/engine/internal/index"
+	"github.com/zbmowrey/strata/engine/internal/search"
 	"github.com/zbmowrey/strata/engine/internal/testutil"
 )
 
@@ -446,6 +450,19 @@ func TestAutomaticModulesNotSynced(t *testing.T) {
 	t.Parallel()
 	home := autoFixture(t)
 	const remedy = "strata modules sync away"
+	// A healthy miss in pool must not count as a skipped store.
+	args := []string{"--root", home, "search", "quartz", "--kind", "shard", "--format", "json", "-q"}
+	data := mustRun(t, args...)
+	var got struct{ Skipped []map[string]string }
+	if err := json.Unmarshal([]byte(data), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Skipped) != 1 || len(got.Skipped[0]) != 2 || got.Skipped[0]["module"] != "away" || got.Skipped[0]["reason"] != "not_synced" {
+		t.Errorf("coverage: %s", data)
+	}
+	if local := mustRun(t, append(args, "--module", "local")...); strings.Contains(local, `"skipped"`) {
+		t.Error(local)
+	}
 	if out, warn, code := run(t, "--root", home, "search", "zamboni"); code != 0 || !strings.Contains(out, "pool:") || !strings.Contains(warn, remedy) {
 		t.Errorf("search: code=%d %s\n%s", code, warn, out)
 	}
@@ -522,6 +539,53 @@ func TestLiveModule(t *testing.T) {
 	}
 }
 
+func TestModuleCaptureRelated(t *testing.T) {
+	t.Parallel()
+	home, red := t.TempDir(), t.TempDir()
+	for dir, body := range map[string]string{home: "Home procedure", red: "Red procedure"} {
+		testutil.WriteFile(t, dir, ".strata/config.toml", "[search]\ndense='off'\n")
+		testutil.WriteFile(t, dir, "knowledge/ops/test/quartz.md", note("quartz", "Quartz protocol", body))
+	}
+	call := func(args ...string) string { return mustRun(t, append([]string{"--root", home}, args...)...) }
+	call("modules", "register", "red", red, "--direct")
+	for _, module := range []bool{false, true} {
+		args := []string{"capture", "quartz protocol"}
+		id, body, showID := "quartz", "Home procedure", ""
+		if module {
+			args = append(args, "--module", "red")
+			id, body, showID = "red:quartz", "Red procedure", "red:quartz"
+		}
+		out := call(args...)
+		_, rest, ok := strings.Cut(out, "related: ")
+		displayed, _, _ := strings.Cut(rest, " ")
+		if !ok || displayed != id || !strings.Contains(call("show", displayed), body) {
+			t.Errorf("capture: %s", out)
+		}
+		out = call(append(args, "--format", "json")...)
+		var res struct {
+			Related []struct {
+				ID     string
+				ShowID string `json:"show_id"`
+			}
+		}
+		if json.Unmarshal([]byte(out), &res) != nil || len(res.Related) != 1 || res.Related[0].ID != "quartz" || res.Related[0].ShowID != showID {
+			t.Errorf("json: %s", out)
+		}
+	}
+}
+
+func TestModuleCaptureDuplicate(t *testing.T) {
+	t.Setenv(NowEnv, "2026-11-07T12:00:00Z")
+	withModel(t, func() (denseModel, error) { return &fixedModel{vec: angleVec(0)}, nil })
+	home := t.TempDir()
+	testutil.WriteFile(t, home, ".strata/config.toml", "")
+	mustRun(t, "--root", home, "modules", "register", "red", vectorInstance(t, ""), "--direct")
+	out := mustRun(t, "--root", home, "capture", paraphrase, "--module", "red")
+	if !strings.Contains(out, "related: red:api-error-format  (likely duplicate,") {
+		t.Fatal(out)
+	}
+}
+
 func TestDirectModule(t *testing.T) {
 	t.Parallel()
 	home, app := t.TempDir(), t.TempDir()
@@ -557,6 +621,58 @@ func TestDirectModule(t *testing.T) {
 	}
 }
 
+func TestModuleDestinationLint(t *testing.T) {
+	t.Parallel()
+	home, red := t.TempDir(), t.TempDir()
+	for _, dir := range []string{home, red} {
+		testutil.WriteFile(t, dir, ".strata/config.toml", "[search]\ndense='off'\n")
+		shard := strings.Replace(note("quartz", "Quartz procedure", "\nTODO: finish"), "tags: []", "tags: [ops]\naliases: [old-quartz]", 1)
+		testutil.WriteFile(t, dir, "knowledge/ops/test/quartz.md", shard)
+		testutil.WriteFile(t, dir, "knowledge/ops/test/link.md", note("link", "Procedure link", "[[old-quartz]]"))
+	}
+	mustRun(t, "--root", home, "modules", "register", "red", red, "--direct")
+	for _, dir := range []string{home, red} {
+		args := []string{"--root", home}
+		suffix := ""
+		if dir == red {
+			args = append(args, "--module", "red")
+			suffix = " --module red"
+		}
+		item, _, _ := strings.Cut(mustRun(t, append(args, "capture", "another quartz")...), "\n")
+		if _, err := os.Stat(filepath.Join(dir, item)); err != nil {
+			t.Fatal(err)
+		}
+		file := "strata file " + item + suffix + " --into <id>"
+		out, stderr, code := run(t, append(args, "lint")...)
+		if code != fail.Blocking || !strings.Contains(out+stderr, file) || !strings.Contains(stderr, "`strata lint --fix"+suffix+"`") {
+			t.Errorf("lint %s: %d %s %s", suffix, code, out, stderr)
+		}
+		out, _, code = run(t, append(args, "lint", "--format", "json")...)
+		var report struct {
+			Findings []struct {
+				Rule, Severity string
+				Hint           string `json:"fix_hint"`
+			}
+		}
+		if code != fail.Blocking || json.NewDecoder(strings.NewReader(out)).Decode(&report) != nil {
+			t.Fatalf("json %s: %d %s", suffix, code, out)
+		}
+		want := map[string]string{"inbox/unfiled": "warning", "shard/placeholder": "error", "link/alias": "warning"}
+		for _, f := range report.Findings {
+			if f.Severity != want[f.Rule] {
+				continue
+			}
+			if f.Rule == "inbox/unfiled" && !strings.Contains(f.Hint, file) || f.Rule == "link/alias" && !strings.Contains(f.Hint, "`strata lint --fix"+suffix+"`") {
+				t.Error(f.Hint)
+			}
+			delete(want, f.Rule)
+		}
+		if len(want) > 0 {
+			t.Errorf("missing findings: %v", want)
+		}
+	}
+}
+
 func TestModuleDestination(t *testing.T) {
 	t.Parallel()
 	home, app := moduleFixture(t, exportOps)
@@ -583,4 +699,224 @@ func TestModuleDestination(t *testing.T) {
 	if got := call("show", "rink:temperature"); !strings.Contains(got, "Surface temperature") {
 		t.Fatal(got)
 	}
+}
+
+func directPair(t *testing.T) (home, lost string) {
+	t.Helper()
+	home, red := t.TempDir(), t.TempDir()
+	lost = filepath.Join(home, "lost")
+	for _, dir := range []string{home, red} {
+		testutil.WriteFile(t, dir, ".strata/config.toml", "[search]\nmodule_limit=2\ndense='off'\n")
+	}
+	testutil.WriteFile(t, red, "knowledge/ops/quartz.md", note("quartz", "Quartz protocol", "Check the clock."))
+	mustRun(t, "--root", home, "modules", "register", "red", red, "--direct")
+	mustRun(t, "--root", home, "modules", "register", "lost", lost, "--direct")
+	return home, lost
+}
+
+func TestModuleFailuresStayApartJSON(t *testing.T) {
+	t.Parallel()
+	home, _ := directPair(t)
+	for _, id := range []string{"lost:quartz", "red:missing"} {
+		out, stderr, code := run(t, "--root", home, "show", "red:quartz", id, "--format", "json")
+		var got struct {
+			V             int
+			Docs, Missing []struct{ ID string }
+			Error         struct{ Code int }
+		}
+		if err := json.Unmarshal([]byte(out), &got); err != nil {
+			t.Errorf("%s: %v", id, err)
+			continue
+		}
+		if code == 0 || stderr == "" || got.V != 1 || got.Error.Code != code || len(got.Docs) != 1 || got.Docs[0].ID != "red:quartz" || len(got.Missing) != 1 || got.Missing[0].ID != id {
+			t.Errorf("%s: code=%d %+v %s", id, code, got, stderr)
+		}
+	}
+}
+
+func TestExplicitPartialSearch(t *testing.T) {
+	t.Parallel()
+	home, _ := directPair(t)
+	for _, selector := range []string{"red,lost", "lost,red", "all"} {
+		out, stderr, code := run(t, "--root", home, "search", "quartz", "--module", selector, "--kind", "shard", "--format", "json")
+		var got struct {
+			V, Total int
+			Results  []struct{ ID string }
+			Error    struct {
+				Code    int
+				Modules []string
+			}
+		}
+		if err := json.Unmarshal([]byte(out), &got); err != nil {
+			t.Fatal(err)
+		}
+		if code != fail.Partial || !strings.Contains(stderr, "lost") || got.V != 1 || got.Error.Code != code || strings.Join(got.Error.Modules, ",") != "lost" || got.Total != 1 || len(got.Results) != 1 || got.Results[0].ID != "red:quartz" {
+			t.Errorf("%s: code=%d %+v %s", selector, code, got, stderr)
+		}
+	}
+	for _, selector := range []string{"red,unknown", "lost"} {
+		if out, _, code := run(t, "--root", home, "search", "quartz", "--module", selector); code == 0 || out != "" {
+			t.Errorf("%s: %d %s", selector, code, out)
+		}
+	}
+}
+
+func TestMissingProviderAdvice(t *testing.T) {
+	t.Parallel()
+	home, lost := directPair(t)
+	for _, tc := range []struct {
+		args []string
+		code int
+	}{
+		{[]string{"search", "quartz", "--module", "lost"}, fail.NotInstance},
+		{[]string{"show", "lost:quartz"}, fail.NotInstance},
+		{[]string{"search", "quartz"}, fail.OK},
+		{[]string{"capture", "--module", "lost", "Quartz clock procedure"}, fail.NotInstance},
+	} {
+		_, stderr, code := run(t, append([]string{"--root", home}, tc.args...)...)
+		if code != tc.code || !strings.Contains(stderr, "lost") || !strings.Contains(stderr, "strata modules status") || strings.Contains(stderr, "strata init") {
+			t.Errorf("%v: %d %s", tc.args, code, stderr)
+		}
+	}
+	if _, err := os.Stat(lost); !os.IsNotExist(err) {
+		t.Fatalf("expected absent provider, got %v", err)
+	}
+	testutil.WriteFile(t, lost, ".strata/config.toml", "[broken")
+	if _, stderr, code := run(t, "--root", home, "search", "quartz", "--module", "lost"); code != fail.NotInstance || !strings.Contains(stderr, "fix .strata/config.toml") || strings.Contains(stderr, "strata modules status") {
+		t.Errorf("malformed config: %d %s", code, stderr)
+	}
+}
+
+func TestModuleSkippedRefresh(t *testing.T) {
+	t.Parallel()
+	home, blue := t.TempDir(), t.TempDir()
+	for _, dir := range []string{home, blue} {
+		testutil.WriteFile(t, dir, ".strata/config.toml", "[search]\nmodule_limit=2\ndense='off'\n")
+	}
+	mustRun(t, "--root", home, "modules", "register", "blue", blue, "--direct")
+	testutil.WriteFile(t, blue, "knowledge/ops/old.md", note("old", "Existing procedure", ""))
+	mustRun(t, "--root", home, "show", "blue:old")
+	lock, err := fsutil.TryLock(filepath.Join(blue, index.LockFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteFile(t, blue, "knowledge/ops/crimson.md", strings.Replace(note("crimson", "Crimson procedure", ""), "tags: []", "tags: [crimsontag]", 1))
+	check := func(warn bool, args ...string) string {
+		t.Helper()
+		out, stderr, code := run(t, append([]string{"--root", home}, args...)...)
+		if code != 0 || strings.Contains(stderr, "--strict-fresh") != warn || (warn && !strings.Contains(stderr, "blue")) {
+			t.Errorf("%v: code %d stderr %q", args, code, stderr)
+		}
+		return out
+	}
+	query := []string{"search", "crimson", "--tag", "crimsontag", "--format", "json"}
+	explicit := append(slices.Clone(query), "--module", "blue")
+	check(true, explicit...)
+	check(true, query...)
+	check(true, "show", "blue:old")
+	check(false, append(explicit, "--no-refresh")...)
+	if err := lock.Unlock(); err != nil {
+		t.Fatal(err)
+	}
+	if out := check(false, explicit...); !strings.Contains(out, "blue:crimson") {
+		t.Fatal(out)
+	}
+}
+
+func quartzStores(t *testing.T, body string) (home, red string) {
+	t.Helper()
+	home, red = t.TempDir(), t.TempDir()
+	const cfg = "[search]\nmodule_limit=2\ndense='off'\n"
+	testutil.WriteFile(t, home, ".strata/config.toml", cfg)
+	for name, dir := range map[string]string{"red": red, "blue": t.TempDir()} {
+		testutil.WriteFile(t, dir, ".strata/config.toml", cfg)
+		testutil.WriteFile(t, dir, "knowledge/ops/quartz.md", note("quartz", "Quartz protocol", body))
+		testutil.WriteFile(t, dir, "knowledge/ops/hub-ops.md", note("hub-ops", "Operations guide", ""))
+		mustRun(t, "--root", home, "modules", "register", name, dir, "--direct")
+	}
+	return home, red
+}
+
+func TestModuleShowBudget(t *testing.T) {
+	t.Parallel()
+	const line = "abcdefghij\n"
+	home, _ := quartzStores(t, "[[hub-ops]]\n"+strings.Repeat(line, 200))
+	for _, ids := range [][2]string{{"red:quartz", "blue:quartz"}, {"blue:quartz", "red:quartz"}} {
+		show := func(budget string) []search.ShownDoc {
+			raw := mustRun(t, "--root", home, "show", ids[0], ids[1], "--links", "1", "--budget", budget, "--format", "json")
+			var res search.ShowResult
+			if err := json.Unmarshal([]byte(raw), &res); err != nil {
+				t.Fatal(err)
+			}
+			return res.Docs
+		}
+		if docs := show("0"); len(docs) != 4 || !docs[2].Linked || !docs[3].Linked {
+			t.Fatal("expected two linked notes")
+		}
+		docs := show("300")
+		if len(docs) != 2 {
+			t.Fatal("links should yield first")
+		}
+		a, b := len(docs[0].Content), len(docs[1].Content)
+		if search.ShownTokens(docs) > 300 || a-b > len(line) || b-a > len(line) {
+			t.Errorf("%v: %d tokens, shares %d/%d", ids, search.ShownTokens(docs), a, b)
+		}
+		for i, d := range docs {
+			if d.ID != ids[i] || !strings.Contains(d.Truncated, "show "+ids[i]) {
+				t.Errorf("unexpected %s %s", d.ID, d.Truncated)
+			}
+		}
+	}
+}
+
+func TestSingleModuleSuggestions(t *testing.T) {
+	t.Parallel()
+	home, red := quartzStores(t, "")
+	for _, format := range []string{"line", "json"} {
+		hints := func(dir string, args ...string) string {
+			raw := mustRun(t, append([]string{"--root", dir, "search", "quartz tag:foo", "--format", format}, args...)...)
+			if format == "json" {
+				var result search.Result
+				if err := json.Unmarshal([]byte(raw), &result); err != nil {
+					t.Fatal(err)
+				}
+				return strings.Join(result.Suggestions, "\n")
+			}
+			return raw
+		}
+		local, explicit := hints(red), hints(home, "--module", "red")
+		const drop = "try removing filter tag:foo (1 results)"
+		if !strings.Contains(local, drop) || !strings.Contains(explicit, drop) || !strings.Contains(explicit, "did you mean red:quartz?") || strings.Contains(explicit, "did you mean quartz?") {
+			t.Errorf("%s local=%q explicit=%q", format, local, explicit)
+		}
+		if auto := hints(home); strings.Contains(auto, "quartz?") || strings.Contains(auto, drop) {
+			t.Errorf("preview leaked: %s", auto)
+		}
+	}
+}
+
+func TestBriefModuleAdvisories(t *testing.T) {
+	t.Parallel()
+	home, _ := quartzStores(t, "")
+	show := func(args ...string) string {
+		return mustRun(t, append([]string{"--root", home, "show"}, args...)...)
+	}
+	ids := []string{"red:quartz", "blue:quartz", "red:hub-ops"}
+	full := show(ids...)
+	brief := show(append(ids, "--brief")...)
+	rest := brief
+	for _, id := range ids {
+		var found bool
+		_, rest, found = strings.Cut(rest, "═══ "+id+" · ")
+		if !found {
+			t.Fatalf("missing or unordered header %s: %s", id, brief)
+		}
+	}
+	for _, name := range []string{"red", "blue"} {
+		advisory := "ⓘ from module " + name + " (live): it informs here; its decisions and standards bind only work in that repository\n"
+		if strings.Count(brief, advisory) != 1 || strings.Count(full, advisory) != strings.Count(strings.Join(ids, " "), name+":") {
+			t.Errorf("unexpected %s provenance in %q", name, brief)
+		}
+	}
+	t.Logf("brief bytes: %d", len(brief))
 }
