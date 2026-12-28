@@ -2,9 +2,11 @@ package gates
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -333,6 +335,69 @@ git update-index --add --cacheinfo 100644,$ok,K.txt --cacheinfo 100644,$bad,k.tx
 	wantStaged(t, secretsRunner(inst, bin), "dir/b", "k.txt")
 }
 
+func TestStagedScanUsesBothIgnoreFiles(t *testing.T) {
+	t.Parallel()
+	inst, dir := secretsRepo(t, map[string]string{
+		gitleaksIgnore: "default-ignore",
+		"extra.ignore": "explicit-ignore",
+		noteFile:       "clean",
+	})
+	testutil.WriteFile(t, dir, noteFile, "staged")
+	sh(t, dir, "git", "add", "--", noteFile)
+	remove(t, dir, noteFile)
+
+	// Like gitleaks, look for the default file in the scan directory as
+	// well as the file named by the flag.
+	bin := tool(t, gitleaksTool, `set -eu
+if [ -f note.md ]; then
+  test "$(cat .gitleaksignore)" = default-ignore
+  while [ "$#" -gt 0 ] && [ "$1" != --gitleaks-ignore-path ]; do shift; done
+  test "$#" -ge 2
+  test "$(cat "$2")" = explicit-ignore
+  echo '[{"RuleID":"fake","File":"note.md","StartLine":1}]'
+else
+  echo '[]'
+fi`)
+	wantStaged(t, secretsRunner(inst, bin, "--gitleaks-ignore-path", "extra.ignore"), noteFile)
+}
+
+func TestStagedScanMakesRelativeTempDirAbsolute(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("TMPDIR", "relative")
+	if err := os.Mkdir("relative", 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	m, err := (&Runner{}).newMirror()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.remove()
+	if !filepath.IsAbs(m.dir) || !filepath.IsAbs(m.tree.Name()) {
+		t.Fatalf("mirror paths %q and %q should both be absolute", m.dir, m.tree.Name())
+	}
+}
+
+func TestStagedScanDoesNotRestoreDeletedDefaultConfig(t *testing.T) {
+	t.Setenv("GITLEAKS_CONFIG", "")
+	t.Setenv("GITLEAKS_CONFIG_TOML", "")
+	inst, dir := secretsRepo(t, map[string]string{noteFile: "clean"})
+	testutil.WriteFile(t, dir, gitleaksConfig, "staged rules")
+	testutil.WriteFile(t, dir, noteFile, "staged")
+	sh(t, dir, "git", "add", "--", gitleaksConfig, noteFile)
+	remove(t, dir, gitleaksConfig)
+	remove(t, dir, noteFile)
+
+	bin := tool(t, gitleaksTool, `set -eu
+test ! -e .gitleaks.toml
+if [ -f note.md ]; then
+  echo '[{"RuleID":"fake","File":"note.md","StartLine":1}]'
+else
+  echo '[]'
+fi`)
+	wantStaged(t, secretsRunner(inst, bin), noteFile)
+}
+
 func TestStagedScanRemovesOldCopies(t *testing.T) {
 	t.Parallel()
 	tmp := t.TempDir()
@@ -352,20 +417,74 @@ func TestStagedScanRemovesOldCopies(t *testing.T) {
 	}
 }
 
+func TestHoldInterruptsReraisesLateSignal(t *testing.T) {
+	t.Parallel()
+	const child = "STRATA_TEST_LATE_SIGNAL"
+	if os.Getenv(child) == "1" {
+		runWithLateSignal(t)
+		return
+	}
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestHoldInterruptsReraisesLateSignal$")
+	cmd.Env = append(os.Environ(), child+"=1")
+	out, err := cmd.CombinedOutput()
+	if !endedByHangup(err) {
+		t.Fatalf("child exited with %v, want SIGHUP\n%s", err, out)
+	}
+}
+
+func endedByHangup(err error) bool {
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) {
+		return false
+	}
+	status, ok := exit.Sys().(syscall.WaitStatus)
+	return ok && status.Signal() == syscall.SIGHUP
+}
+
+func runWithLateSignal(t *testing.T) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	held, resume := holdInterrupts(ctx)
+	// The first signal ends the scan. Waiting for cancellation ensures
+	// that the holder took it before a second signal is sent.
+	p, err := os.FindProcess(os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	<-held.Done()
+	if ctx.Err() != nil {
+		t.Fatal("first signal did not cancel the scan")
+	}
+
+	// Observe delivery before resuming. Stop synchronizes with dispatch,
+	// so the holder also has the late SIGHUP queued by then.
+	late := make(chan os.Signal, 1)
+	signal.Notify(late, syscall.SIGHUP)
+	if err := p.Signal(syscall.SIGHUP); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-late:
+	case <-ctx.Done():
+		t.Fatal("late signal was not delivered")
+	}
+	signal.Stop(late)
+	resume()
+	<-ctx.Done()
+	t.Fatal("resuming did not re-raise the queued signal")
+}
+
 // A signal still ends the process, but only once the copies are gone; one
 // that the process was started to ignore stays ignored.
 func TestStagedScanInterrupted(t *testing.T) {
 	t.Parallel()
 	const env = "STRATA_TEST_INTERRUPT"
-	if os.Getenv(env) != "" { // the child, with its own TMPDIR and PATH
-		inst, err := config.Open(filepath.Join(filepath.Dir(os.TempDir()), "root"), "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		rep, err := secretsRunner(inst, gitleaksTool).Run(t.Context(), Request{Stage: StageCommit})
-		if err != nil || rep.Blocked() {
-			time.Sleep(time.Minute) // the signal is on its way
-		}
+	if mode := os.Getenv(env); mode != "" {
+		runInterruptedScan(t, mode == "ignored")
 		return
 	}
 	for name, ignored := range map[string]bool{"signal": false, "ignored signal": true} {
@@ -380,11 +499,13 @@ func TestStagedScanInterrupted(t *testing.T) {
 			}
 			bin := tool(t, gitleaksTool, "cd '"+flags+"'; : > held; for i in $(seq 200); do [ -f go ] && break; sleep 0.05; done; echo '[]'")
 			argv := []string{os.Args[0], "-test.run=^TestStagedScanInterrupted$"}
+			mode := "signal"
 			if ignored {
+				mode = "ignored"
 				argv = append([]string{"nohup"}, argv...)
 			}
 			cmd := exec.CommandContext(t.Context(), argv[0], argv[1:]...)
-			cmd.Env = append(os.Environ(), env+"=1", "TMPDIR="+tmp, "PATH="+filepath.Dir(bin)+string(filepath.ListSeparator)+os.Getenv("PATH"))
+			cmd.Env = append(os.Environ(), env+"="+mode, "TMPDIR="+tmp, "PATH="+filepath.Dir(bin)+string(filepath.ListSeparator)+os.Getenv("PATH"))
 			var out bytes.Buffer
 			cmd.Stdout, cmd.Stderr = &out, &out
 			if err := cmd.Start(); err != nil {
@@ -396,7 +517,12 @@ func TestStagedScanInterrupted(t *testing.T) {
 				}
 				time.Sleep(50 * time.Millisecond)
 			}
-			if during, _ := os.ReadDir(tmp); len(during) != 1 {
+			if _, err := os.Stat(filepath.Join(flags, "held")); err != nil {
+				_ = cmd.Process.Kill()
+				waitErr := cmd.Wait()
+				t.Fatalf("scan did not reach the hold point: %v, child exited with %v\n%s", err, waitErr, out.String())
+			}
+			if during, err := filepath.Glob(filepath.Join(tmp, stagedPrefix+"*")); err != nil || len(during) != 1 {
 				t.Errorf("copies during the scan: %v", during)
 			}
 			if err := cmd.Process.Signal(syscall.SIGHUP); err != nil {
@@ -406,14 +532,36 @@ func TestStagedScanInterrupted(t *testing.T) {
 				testutil.WriteFile(t, flags, "go", "")
 			}
 			err := cmd.Wait()
-			if left, _ := os.ReadDir(tmp); len(left) != 0 {
+			if left, err := filepath.Glob(filepath.Join(tmp, stagedPrefix+"*")); err != nil || len(left) != 0 {
 				t.Errorf("copies left: %v", left)
 			}
-			var ee *exec.ExitError
-			if killed := errors.As(err, &ee) && strings.Contains(ee.String(), "hangup"); killed == ignored || (ignored && err != nil) {
+			if endedByHangup(err) == ignored || (ignored && err != nil) {
 				t.Errorf("process ended with %v\n%s", err, out.String())
 			}
 		})
+	}
+}
+
+func runInterruptedScan(t *testing.T, ignored bool) {
+	t.Helper()
+	inst, err := config.Open(filepath.Join(filepath.Dir(os.TempDir()), "root"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ignored {
+		_, resume := holdInterrupts(t.Context())
+		ignored := signal.Ignored(syscall.SIGHUP)
+		resume()
+		if !ignored {
+			t.Fatal("the scan must leave an inherited ignored SIGHUP ignored")
+		}
+	}
+	rep, err := secretsRunner(inst, gitleaksTool).Run(t.Context(), Request{Stage: StageCommit})
+	if err != nil || rep.Blocked() {
+		if ignored {
+			t.Fatalf("the ignored signal interrupted the scan: %v, report %+v", err, rep)
+		}
+		time.Sleep(time.Minute) // the signal is on its way
 	}
 }
 
