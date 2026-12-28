@@ -838,3 +838,51 @@ stages = ["edit"]
 		t.Fatal("module + workdir accepted")
 	}
 }
+
+func TestGolangciZeroExitCache(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, stdout, status string
+	}{
+		{"truncated", `{"Issues":[{"Text":"private-marker"`, StatusError},
+		{"empty", `{"Issues":[]}`, StatusPass},
+		{"finding", `{"Issues":[{"FromLinter":"vet","Text":"problem","Pos":{"Filename":"a.go","Line":1}}]}`, StatusFail},
+		{"quiet", "", StatusPass},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			inst, _ := repo(t, map[string]string{"a.go": "package a\n"})
+			counter := filepath.Join(t.TempDir(), "runs")
+			bin := tool(t, "lint", `echo run >> "`+counter+`"
+printf '%s' '`+tc.stdout+`'`)
+			cfg := cfgOf(t, `
+[[gate]]
+id = "lint"
+cmd = ["`+bin+`"]
+parser = "golangci-json"
+`)
+			r := Runner{Inst: inst, Cfg: cfg}
+			for i := 1; i <= 2; i++ {
+				rep, err := r.Run(t.Context(), Request{Stage: StageStop, Files: []string{"a.go"}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				g := rep.Gates[0]
+				want, count := tc.status, 1
+				if want == StatusError {
+					count = i
+					if len(g.Findings) != 1 || g.Findings[0].Rule != ruleCrashed || strings.Contains(g.Findings[0].Message, "private-marker") {
+						t.Errorf("run %d: expected a sanitized tool error", i)
+					}
+				} else if i == 2 {
+					want = StatusCached
+				}
+				if g.Status != want || runs(t, counter) != count {
+					t.Errorf("run %d: status %s, executions %d, want %s and %d", i, g.Status, runs(t, counter), want, count)
+				}
+				if tc.status == StatusFail && (len(g.Findings) != 1 || g.Findings[0].Message != "problem") {
+					t.Errorf("run %d: lost valid finding", i)
+				}
+			}
+		})
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zbmowrey/strata/engine/internal/finding"
 	"github.com/zbmowrey/strata/engine/internal/testutil"
 )
 
@@ -154,6 +155,12 @@ func TestSecretsScanTimeoutBlocksCommit(t *testing.T) {
 			r := secretsRunner(inst, bin)
 			g := &r.Cfg.Gates[0]
 			g.Timeout = "1s"
+			// An advisory gate adds nothing to the blocking list, so its cut scan is not said there.
+			advisory, no := *g, false
+			advisory.Blocking = &no
+			if cut := []finding.Finding{{Rule: ruleTimeout}}; !g.cutShort(cut) || advisory.cutShort(cut) {
+				t.Errorf("cutShort: want true for a blocking gate and false for an advisory one")
+			}
 			for _, blocks := range []bool{false, true} {
 				g.TimeoutBlocks = blocks
 				rep, err := r.Run(t.Context(), Request{Stage: StageCommit, Files: []string{noteFile}})
@@ -162,6 +169,10 @@ func TestSecretsScanTimeoutBlocksCommit(t *testing.T) {
 				}
 				if rep.Gates[0].Status != StatusTimeout || rep.Blocked() != blocks {
 					t.Errorf("timeout_blocks=%v: status %s, blocked %v", blocks, rep.Gates[0].Status, rep.Blocked())
+				}
+				// The finding that blocks already says what was not checked.
+				if strings.Contains(Format(rep), "may be incomplete") {
+					t.Errorf("timeout_blocks=%v: said twice:\n%s", blocks, Format(rep))
 				}
 			}
 		})

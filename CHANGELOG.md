@@ -15,6 +15,11 @@ Claude Code plugin are versioned together.
 
 ### Fixed
 
+- **A broken linter report is an error, and a cut check is not replayed.** A golangci report that cannot be decoded
+  now fails the gate as a tool error also on exit 0, where it passed. Gate results cached by an older strata, which may
+  hold partial findings of a killed tool or such a false pass, are not read again, so the first run after the upgrade
+  is cold. A report that lists findings after a secrets scan reached a time limit says the list may be incomplete
+  ([06-gates](docs/spec/06-gates.md) §1 and §8, ERG-3443, ERG-3402).
 - **One failing module no longer hides the others.** `strata search --module a,b` lists the stores that work, exits 3 and
   names the failed ones in `error.modules`. A `show` with a missing id prints one JSON object instead of two. Automatic
   search lists the modules it left out in `skipped`, and a missing live checkout points to `strata modules status`
