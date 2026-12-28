@@ -1,6 +1,7 @@
 package hooks
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"os"
@@ -123,6 +124,9 @@ func TestPreSnapshotLiveHolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = lock.Unlock() }()
+	// A previous fallback scan also predates the new file.
+	testutil.WriteFile(t, root, filepath.Join(SessionDir, ".pre-bash.late.epoch"), "previous")
+	testutil.WriteFile(t, root, filepath.Join(SessionDir, ".pre-bash.late.data"), "{}")
 	// The leader has advanced the epoch but has yet to publish data.
 	testutil.WriteFile(t, root, filepath.Join(SessionDir, ".pre-bash.epoch"), "scanning")
 	testutil.WriteFile(t, root, "fresh", "new")
@@ -133,7 +137,7 @@ func TestPreSnapshotLiveHolder(t *testing.T) {
 	case b := <-done:
 		var files map[string]string
 		if json.Unmarshal(b, &files) != nil || files["fresh"] == "" {
-			t.Fatal("no private fallback")
+			t.Fatal("fallback missed fresh file")
 		}
 	case <-time.After(time.Second):
 		t.Fatal("waited for live leader")
@@ -214,5 +218,72 @@ func TestBashGitVisibility(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Hold the first Git result after enumeration. The next 31 callers need a
+// newer walk, but they should not each start a separate Git process.
+func TestPreSnapshotSlowLeader(t *testing.T) {
+	root := gitFixture(t)
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	t.Setenv("REAL_GIT", git)
+	t.Setenv("TRACE_DIR", dir)
+	shim := `#!/bin/sh
+set -eu
+echo scan >> "$TRACE_DIR/scans"
+if mkdir "$TRACE_DIR/first" 2>/dev/null; then
+    "$REAL_GIT" "$@" > "$TRACE_DIR/list"
+    touch "$TRACE_DIR/ready"
+    sleep 0.8
+    cat "$TRACE_DIR/list"
+else
+    exec "$REAL_GIT" "$@"
+fi
+`
+	if err := os.WriteFile(filepath.Join(dir, "git"), []byte(shim), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	h := handler{ctx: t.Context(), inst: &config.Instance{Root: root}}
+	start := time.Now()
+	first := make(chan []byte, 1)
+	go func() { b, _ := h.preSnapshot(); first <- b }()
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "ready")); err == nil {
+			break
+		}
+		if time.Since(start) > 3*time.Second {
+			t.Fatal("leader did not enumerate files")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	testutil.WriteFile(t, root, "fresh", "new")
+	const late = 31
+	results := make(chan []byte, late)
+	for range late {
+		go func() { b, _ := h.preSnapshot(); results <- b }()
+	}
+	for range late {
+		var files map[string]string
+		if json.Unmarshal(<-results, &files) != nil || files["fresh"] == "" {
+			t.Error("late caller missed fresh file")
+		}
+	}
+	elapsed := time.Since(start)
+	if string(<-first) != "{}" {
+		t.Error("expected original empty baseline")
+	}
+	scans, err := os.ReadFile(filepath.Join(dir, "scans"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := bytes.Count(scans, []byte("scan\n"))
+	t.Logf("%d scans, late callers finished in %s from leader start", n, elapsed)
+	if n != 2 {
+		t.Errorf("got %d Git scans, want one leader and one shared follow-up", n)
 	}
 }

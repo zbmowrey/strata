@@ -29,24 +29,34 @@ func (h *handler) preSnapshot() ([]byte, error) {
 		}
 	}
 	base := filepath.Join(h.inst.Root, SessionDir, ".pre-bash")
-	seen, err := os.ReadFile(base + ".epoch") //nolint:gosec // G304: engine-owned path under SessionDir
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	seen, ok := snapshotEpoch(base)
+	if !ok {
 		return h.scanSnapshot()
 	}
 	return h.batchSnapshot(base, seen)
 }
 
+func snapshotEpoch(base string) ([]byte, bool) {
+	b, err := os.ReadFile(base + ".epoch") //nolint:gosec // G304: engine-owned path under SessionDir
+	return b, err == nil || errors.Is(err, os.ErrNotExist)
+}
+
 func (h *handler) batchSnapshot(base string, seen []byte) ([]byte, error) {
-	// After the leader publishes its epoch and before it writes data,
-	// a new arrival cannot reuse that walk. Try once in case the leader
-	// died, so the next caller can still repair the missing snapshot.
-	wait := 2 * time.Second
-	if len(seen) > 0 {
-		if _, err := os.Stat(base + ".data"); errors.Is(err, os.ErrNotExist) {
-			wait = 0
+	// Give a normal walk time to finish. If the leader stalls, group
+	// late callers under a second lock instead of starting N private walks.
+	// Neither lock is held while waiting for the other.
+	lock, err := fsutil.LockWait(base+".lock", 300*time.Millisecond)
+	if errors.Is(err, fsutil.ErrLocked) {
+		base += ".late"
+		// The two groups publish independently. A primary epoch cannot
+		// establish freshness for a previous or in-flight late walk.
+		var ok bool
+		seen, ok = snapshotEpoch(base)
+		if !ok {
+			return h.scanSnapshot()
 		}
+		lock, err = fsutil.LockWait(base+".lock", time.Second)
 	}
-	lock, err := fsutil.LockWait(base+".lock", wait)
 	if err != nil {
 		return h.scanSnapshot()
 	}
