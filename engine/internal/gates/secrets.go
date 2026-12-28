@@ -281,18 +281,46 @@ func (r *Runner) treeConfig(g *Gate, argv []string) (conf string, ok bool) {
 	return conf, ok
 }
 
-// replayable reports whether a cached result may stand in for running argv.
-// The cache key does not cover all that a whole-tree gitleaks scan reads
-// (.git, rules outside the repository, a file whose rights changed), so there
-// a cached result may refuse again but never pass.
-func (g *Gate) replayable(argv []string, cached []finding.Finding) bool {
-	return g.Scope != ScopeRepo || !isTreeScan(g, argv) || (g.Baseline == "" && slices.ContainsFunc(cached, g.blocks))
+// refuses reports whether findings block for certain: a baseline could still
+// accept them.
+func (g *Gate) refuses(fs []finding.Finding) bool {
+	return g.Baseline == "" && slices.ContainsFunc(fs, g.blocks)
+}
+
+// replayable reports whether a cached result may stand in for a run. The
+// cache key does not cover all that gitleaks reads (.git, rules outside the
+// repository, a file whose rights changed), so its result for a repository
+// may refuse again but never pass.
+func (g *Gate) replayable(cached []finding.Finding) bool {
+	return g.Scope != ScopeRepo || g.Parser != ParserGitleaks || g.refuses(cached)
+}
+
+// incremental runs a scan that splits by file, without the whole-result
+// cache: a hit would bypass the clean record's integrity check, the tool's
+// version and the daily refresh, and its key hashes every tracked file. Only
+// a refusal is worth that: a later scan of the same tree that times out must
+// not let it through.
+func (r *Runner) incremental(ctx context.Context, g *Gate, argv, files []string) (string, []finding.Finding) {
+	status, fs := r.runTool(ctx, g, argv)
+	if status != StatusTimeout && !g.refuses(fs) {
+		return status, fs
+	}
+	key := r.cacheKey(ctx, g, argv, files)
+	if key == "" {
+		return status, fs
+	}
+	if status == StatusPass {
+		r.cachePut(key, fs)
+	} else if c, ok := r.replay(g, key); ok && status == StatusTimeout {
+		fs = addNew(fs, c)
+	}
+	return status, fs
 }
 
 // splits reports whether the gate's scan can run incrementally.
 func (r *Runner) splits(g *Gate, argv []string) bool {
 	conf, ok := r.treeConfig(g, argv)
-	if !ok {
+	if r.NoCache || !ok {
 		return false
 	}
 	rules, err := os.ReadFile(conf) //nolint:gosec // G304: the gate's own gitleaks config
@@ -428,14 +456,15 @@ func gitleaksFlags(args []string) (conf string, ok bool) {
 // splittable reports whether a config is self-contained and keeps gitleaks
 // out of what the incremental scan never offers it: strata's derived data,
 // and .git, which only gitleaks' default allowlist skips. gitleaks ignores
-// the case of keys, so any spelling but the usual one gets a whole scan.
+// the case of keys and splits quoted ones at a dot, so any spelling but the
+// usual one gets a whole scan.
 func (r *Runner) splittable(raw []byte) bool {
 	var conf map[string]any
 	if toml.Unmarshal(raw, &conf) != nil {
 		return false
 	}
 	for k := range conf {
-		if k != "extend" && strings.EqualFold(k, "extend") {
+		if k != "extend" && (strings.EqualFold(k, "extend") || strings.Contains(k, ".")) {
 			return false
 		}
 	}
@@ -467,12 +496,19 @@ func (s *secretScan) stat(f diskFile) digest {
 	return newDigest("stat", s.r.Inst.Root, f.rel, f.size, f.mtime, f.ctime)
 }
 
-// errUnreadable marks a scan input that is gone or closed to this user.
-var errUnreadable = errors.New("unreadable scan input")
+var (
+	// errUnreadable marks a scan input that is gone or closed to this user.
+	errUnreadable = errors.New("unreadable scan input")
+	errNotRegular = errors.New("scan input is not a regular file")
+)
 
 // hashFileAt streams the file at rel under root to dst and returns the
 // digest of the bytes written, however large the file.
 func hashFileAt(root, rel string, dst io.Writer) (digest, error) {
+	// Opening a FIFO would wait for a writer.
+	if fi, err := os.Lstat(filepath.Join(root, filepath.FromSlash(rel))); err == nil && !fi.Mode().IsRegular() {
+		return digest{}, errNotRegular
+	}
 	f, err := os.OpenInRoot(root, filepath.FromSlash(rel))
 	if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) {
 		return digest{}, fmt.Errorf("%w: %w", errUnreadable, err)
@@ -582,10 +618,6 @@ type scanned struct {
 // after a same-size edit in the cache.
 func intact(mirror string, given []scanned) bool {
 	for _, f := range given {
-		fi, err := os.Lstat(filepath.Join(mirror, filepath.FromSlash(f.rel)))
-		if err != nil || !fi.Mode().IsRegular() {
-			return false
-		}
 		if got, err := hashFileAt(mirror, f.rel, io.Discard); err != nil || got != f.content {
 			return false
 		}

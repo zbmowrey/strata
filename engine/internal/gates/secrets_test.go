@@ -2,6 +2,7 @@ package gates
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -297,6 +298,41 @@ func TestSecretsScanKeepsFindings(t *testing.T) {
 	}
 }
 
+// A refusal outlives a later scan of the same tree that times out.
+func TestSecretsScanRefusalOutlivesTimeout(t *testing.T) {
+	t.Parallel()
+	inst, dir := secretsRepo(t, map[string]string{noteFile: leak})
+	slow := filepath.Join(t.TempDir(), "slow")
+	// The warning keeps every scan off the record, so each one is whole.
+	bin := tool(t, gitleaksTool, "[ \"$1\" = version ] && { echo v1; exit; }\n[ -f '"+slow+"' ] && exec sleep 30\necho '10:54PM WRN odd' >&2; echo '[{\"RuleID\":\"fake\",\"File\":\"note.md\",\"StartLine\":1}]'")
+	r := secretsRunner(inst, bin)
+	r.Cfg.Gates[0].Timeout = "5s"
+	wantLeaks(t, r, noteFile)
+	if err := os.WriteFile(slow, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []int{1, 0} {
+		rep, err := r.Run(t.Context(), Request{Stage: StageCommit, Files: []string{noteFile}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := rep.Gates[0]; got.Status != StatusTimeout || got.Blocking != want {
+			t.Fatalf("status %s with %d blocking, want a timeout with %d", got.Status, got.Blocking, want)
+		}
+		testutil.WriteFile(t, dir, noteFile, "fixed")
+	}
+}
+
+// A file that became a FIFO must not hang the check.
+func TestSecretsScanFIFO(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	sh(t, dir, "mkfifo", "pipe")
+	if _, err := hashFileAt(dir, "pipe", io.Discard); !errors.Is(err, errNotRegular) {
+		t.Fatalf("error %v, want %v", err, errNotRegular)
+	}
+}
+
 // Without the default rules gitleaks reads .git, which the walk skips.
 func TestSecretsScanRealGitDirectory(t *testing.T) {
 	t.Parallel()
@@ -305,11 +341,16 @@ func TestSecretsScanRealGitDirectory(t *testing.T) {
 		t.Skip("gitleaks not installed")
 	}
 	inst, dir := repo(t, map[string]string{noteFile: "ok", gitleaksConfig: scaffold.GitleaksAllowlist(config.Default().Paths) + fixtureRule})
-	r := secretsRunner(inst, bin)
+	r, other := secretsRunner(inst, bin), secretsRunner(inst, bin)
+	// The same scan with its target last is not one the engine splits.
+	cmd := other.Cfg.Gates[0].Cmd
+	other.Cfg.Gates[0].Cmd = append(append([]string{cmd[0], cmd[1]}, cmd[3:]...), cmd[2])
 	wantLeaks(t, r)
+	wantLeaks(t, other)
 	testutil.WriteFile(t, dir, ".git/extra", "TEST_MARKER_123")
 	for range 2 {
 		wantLeaks(t, r, ".git/extra")
+		wantLeaks(t, other, ".git/extra")
 	}
 }
 
@@ -485,6 +526,7 @@ func TestSecretsScanFallsBackToWholeTree(t *testing.T) {
 		"unknown flag":  {conf: block, extra: []string{"--max-decode-depth", "2"}},
 		"extended file": {conf: "[extend]\nuseDefault = true\npath = \"other.toml\"\n" + own},
 		"own rules":     {conf: own},
+		"dotted key":    {conf: "\"extend.path\" = \"other.toml\"\n" + block},
 		"key case":      {conf: "[Extend]\nuseDefault = false\n" + block},
 		"no block":      {conf: scaffold.GitleaksHeader},
 		"broken config": {conf: block + "]"},
