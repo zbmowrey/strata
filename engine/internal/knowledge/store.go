@@ -22,7 +22,7 @@ import (
 )
 
 // LockFile serializes knowledge write paths that touch many files.
-const LockFile = ".strata/knowledge.lock"
+const LockFile = fsutil.KnowledgeLockFile
 
 // Store performs knowledge writes for one instance.
 type Store struct {
@@ -67,11 +67,15 @@ func (s *Store) today() string { return s.now().Format(time.DateOnly) }
 func (s *Store) abs(rel string) string { return filepath.Join(s.inst.Root, filepath.FromSlash(rel)) }
 
 func (s *Store) lock() (*fsutil.Lock, error) {
-	l, err := fsutil.LockWait(s.inst.Path(LockFile), 10*time.Second)
-	if err != nil {
-		return nil, fail.Wrap(fail.Locked, "another strata write is in progress; retry", err)
+	return fsutil.LockKnowledge(s.inst.Root)
+}
+
+func (s *Store) lockInbox() (*fsutil.Lock, error) {
+	lock, err := s.lock()
+	if err == nil {
+		fsutil.RecoverInbox(s.abs(path.Join(s.layout.Knowledge, "_inbox")))
 	}
-	return l, nil
+	return lock, err
 }
 
 // files walks the corpus.
@@ -100,18 +104,46 @@ func (s *Store) findShard(id string) (corpus.File, error) {
 	return corpus.File{}, fail.Wrap(fail.Partial, "check the id with `strata search`", fmt.Errorf("shard %q: %w", id, ErrNotFound))
 }
 
-// idTaken reports whether id is used by any shard, hub or question.
-func (s *Store) idTaken(id string) (string, bool, error) {
+// reservedIDs reads the working tree, including moves not yet indexed.
+// A rename and an ordinary alias have the same on-disk representation.
+func (s *Store) reservedIDs() (map[string]string, error) {
 	fs, err := s.files()
 	if err != nil {
-		return "", false, err
+		return nil, err
 	}
+	owners := make(map[string]string)
 	for _, f := range fs {
-		if (f.Kind == corpus.Shard || f.Kind == corpus.Hub || f.Kind == corpus.Question) && strings.TrimSuffix(path.Base(f.Rel), ".md") == id {
-			return f.Rel, true, nil
+		switch f.Kind {
+		case corpus.Hub, corpus.Shard, corpus.Question:
+			owners[strings.TrimSuffix(path.Base(f.Rel), ".md")] = f.Rel
+		case corpus.Playbook, corpus.Script: // Their aliases also participate in lookup.
+		case corpus.Inbox, corpus.Project:
+			continue
+		}
+		raw, err := s.readFile(f.Rel)
+		if err != nil {
+			return nil, err
+		}
+		var m *doc.Meta
+		if f.Kind == corpus.Script {
+			m, err = doc.ParseYAML(raw)
+		} else {
+			m, err = metaOf(raw)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("read aliases in %s: %w", f.Rel, err)
+		}
+		for _, alias := range m.Strings(schema.KeyAliases) {
+			owners[schema.AliasKey(alias)] = f.Rel
 		}
 	}
-	return "", false, nil
+	return owners, nil
+}
+
+func (s *Store) idTaken(id string) (string, bool, error) {
+	owners, err := s.reservedIDs()
+	rel, taken := owners[id]
+	return rel, taken, err
 }
 
 func validID(id string) error {

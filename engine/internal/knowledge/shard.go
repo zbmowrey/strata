@@ -12,6 +12,8 @@ import (
 
 	"github.com/zbmowrey/strata/engine/internal/embed"
 	"github.com/zbmowrey/strata/engine/internal/fail"
+	"github.com/zbmowrey/strata/engine/internal/fsutil"
+	"github.com/zbmowrey/strata/engine/internal/hubs"
 	"github.com/zbmowrey/strata/engine/internal/index"
 	"github.com/zbmowrey/strata/engine/internal/schema"
 	"github.com/zbmowrey/strata/engine/internal/textsim"
@@ -88,9 +90,13 @@ const dupHint = "extend the existing shard instead (one owner per fact), or pass
 // (Candidate.Related). Likely duplicates not covered by DistinctFrom block it
 // with a *DuplicateError (fail.Blocking) unless Force is set (docs/spec/14 §4).
 func (s *Store) NewShard(in NewShardInput) (string, []Candidate, error) {
-	parts, id, err := s.checkNewShard(in)
+	return s.newShard(in, nil)
+}
+
+func (s *Store) newShard(in NewShardInput, item *inboxItem) (string, []Candidate, error) {
+	cands, err := s.shardCandidates(in)
 	if err != nil {
-		return "", nil, err
+		return "", cands, err
 	}
 	title := in.Title
 	if title == "" {
@@ -100,31 +106,59 @@ func (s *Store) NewShard(in NewShardInput) (string, []Candidate, error) {
 	if summary == "" {
 		summary = summaryPlaceholder(s.inst.Config.Knowledge)
 	}
-	q := textsim.Doc{ID: id, Title: in.Title, Summary: in.Summary, Body: in.Body, Distinct: in.DistinctFrom}
-	if q.Title == "" {
-		q.Title = strings.ReplaceAll(id, "-", " ")
-	}
-	cands, related, err := s.similar(q)
-	if err != nil {
-		return "", nil, err
-	}
-	if len(cands) > 0 && !in.Force {
-		return "", append(cands, related...), fail.Wrap(fail.Blocking, dupHint, &DuplicateError{Candidates: cands})
-	}
-	cands = append(cands, related...)
 	body, err := s.Template(in.Type)
 	if err != nil {
 		return "", nil, err
+	}
+	lock, err := s.lockInbox()
+	if err != nil {
+		return "", nil, err
+	}
+	defer func() { _ = lock.Unlock() }()
+	parts, id, err := s.checkNewShard(in)
+	if err != nil {
+		return "", nil, err
+	}
+	if item != nil {
+		if err := fsutil.CheckSnapshot(s.abs(item.rel), item.raw, item.info); err != nil {
+			return "", nil, err
+		}
 	}
 	rel := path.Join(s.layout.Knowledge, strings.Join(parts, "/")) + ".md"
 	if _, err := os.Stat(s.abs(rel)); err == nil {
 		return "", nil, fail.New(fail.Usage, "", "%s already exists", rel)
 	}
 	content := s.shardFrontmatter(id, title, summary, in, parts[0]) + bodyBudget(prefill(body, in.Body), s.inst.Config.Knowledge)
-	if err := s.writeFile(rel, []byte(content)); err != nil {
+	if err := fsutil.CreateAtomic(s.abs(rel), []byte(content), 0o644); err != nil {
 		return "", nil, fmt.Errorf("new shard: %w", err)
 	}
+	if item != nil {
+		if err := s.removeItem(item); err != nil {
+			return "", nil, fmt.Errorf("created %s but inbox cleanup failed: %w", rel, err)
+		}
+	}
 	return rel, cands, nil
+}
+
+// Check likely duplicates without holding the writer lock. Publication
+// must repeat the ID lookup after this potentially expensive scan.
+func (s *Store) shardCandidates(in NewShardInput) ([]Candidate, error) {
+	_, id, err := s.checkNewShard(in)
+	if err != nil {
+		return nil, err
+	}
+	q := textsim.Doc{ID: id, Title: in.Title, Summary: in.Summary, Body: in.Body, Distinct: in.DistinctFrom}
+	if q.Title == "" {
+		q.Title = strings.ReplaceAll(id, "-", " ")
+	}
+	cands, related, err := s.similar(q)
+	if err != nil {
+		return nil, err
+	}
+	if len(cands) > 0 && !in.Force {
+		return append(cands, related...), fail.Wrap(fail.Blocking, dupHint, &DuplicateError{Candidates: cands})
+	}
+	return append(cands, related...), nil
 }
 
 // checkNewShard validates the path, id, type and distinct_from ids.
@@ -145,10 +179,8 @@ func (s *Store) checkNewShard(in NewShardInput) (parts []string, id string, err 
 	if !slices.Contains(schema.Types, in.Type) {
 		return nil, "", fail.New(fail.Usage, "types: "+strings.Join(schema.Types, ", "), "unknown type %q", in.Type)
 	}
-	if rel, taken, err := s.idTaken(id); err != nil {
+	if err := s.checkShardIDs(parts[0], id); err != nil {
 		return nil, "", err
-	} else if taken {
-		return nil, "", fail.New(fail.Usage, "ids are globally unique; pick another or edit "+rel, "id %q already exists", id)
 	}
 	for _, d := range in.DistinctFrom {
 		if _, err := s.findShard(d); err != nil {
@@ -159,6 +191,30 @@ func (s *Store) checkNewShard(in NewShardInput) (parts []string, id string, err 
 		}
 	}
 	return parts, id, nil
+}
+
+func (s *Store) checkShardIDs(domain, id string) error {
+	owners, err := s.reservedIDs()
+	if err != nil {
+		return err
+	}
+	if rel, taken := owners[id]; taken {
+		return fail.New(fail.Usage, "ids are globally unique; pick another or edit "+rel, "id %q already exists", id)
+	}
+	// Filing in a new domain also creates its hub on regeneration.
+	hub := hubs.FileName(domain)
+	hubID := strings.TrimSuffix(hub, ".md")
+	if id == hubID {
+		return fail.New(fail.Usage, "pick another shard id", "id %q is reserved for the domain hub", id)
+	}
+	if rel, taken := owners[hubID]; taken {
+		// A legacy alias may shadow an existing hub. Only reserve new names.
+		if fi, err := os.Stat(s.abs(path.Join(s.layout.Knowledge, hubs.Dir, hub))); err == nil && fi.Mode().IsRegular() {
+			return nil
+		}
+		return fail.New(fail.Usage, "choose another domain or resolve the conflict", "hub id %q already used by %s", hubID, rel)
+	}
+	return nil
 }
 
 // shardFrontmatter renders a new shard's frontmatter: status active and
