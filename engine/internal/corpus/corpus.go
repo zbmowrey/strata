@@ -174,8 +174,8 @@ func skippedScriptPath(sub string) bool {
 	return false
 }
 
-// skipDir reports whether a directory is never descended into.
-func (l Layout) skipDir(rel string) bool {
+// SkipsDir reports whether a directory is never descended into.
+func (l Layout) SkipsDir(rel string) bool {
 	name := path(rel).base()
 	if strings.HasPrefix(name, ".") && !l.isSkillAncestor(rel) {
 		return true
@@ -256,7 +256,7 @@ func (w *walker) readDir(rel string, f *os.File) {
 		child := rel + "/" + e.name
 		switch {
 		case e.isDir:
-			if !w.layout.skipDir(child) {
+			if !w.layout.SkipsDir(child) {
 				subdirs = append(subdirs, e.name)
 			}
 		case e.regular: // symlinks are neither: never followed (docs/spec/11-security.md §5)

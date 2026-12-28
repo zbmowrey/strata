@@ -98,6 +98,26 @@ func TestFileNew(t *testing.T) {
 	}
 }
 
+func TestFileNewRejectsSkippedDirectory(t *testing.T) {
+	t.Parallel()
+	for _, target := range []string{"scratch/http/partner-retry-cap", "api/http/vendor/partner-retry-cap"} {
+		t.Run(target, func(t *testing.T) {
+			s, dir := newStore(t)
+			inboxWith(t, dir, itemSources2)
+			_, _, err := s.File(FileInput{Item: fileItem, New: NewShardInput{Path: target}})
+			if fail.CodeOf(err) != fail.Usage || !strings.Contains(err.Error(), "skips directory") {
+				t.Errorf("file into skipped directory: %v", err)
+			}
+			if !itemExists(dir) {
+				t.Error("inbox item was removed")
+			}
+			if _, err := os.Stat(filepath.Join(dir, "knowledge", target+".md")); !os.IsNotExist(err) {
+				t.Errorf("expected no shard, stat returned %v", err)
+			}
+		})
+	}
+}
+
 func TestFileDeferAndDrop(t *testing.T) {
 	t.Parallel()
 	s, dir := newStore(t)
