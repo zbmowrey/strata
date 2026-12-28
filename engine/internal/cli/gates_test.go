@@ -122,6 +122,34 @@ func TestCheckGateSummary(t *testing.T) {
 	}
 }
 
+func TestCheckToolFailureIsNotAdvisory(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct{ script, parser, extra, baseline string }{
+		"killed exitcode tool":      {script: "kill -9 $$", parser: "exitcode", extra: "blocking = false"},
+		"killed after info finding": {script: "echo src/a.txt:1: info: partial; kill -9 $$", parser: "lines", extra: `severity = "info"`},
+		"corrupt baseline":          {script: "exit 0", parser: "lines", extra: "blocking = false\nbaseline = \".strata/baselines/x.json\"", baseline: "{"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := gateInstance(t)
+			bin := filepath.Join(t.TempDir(), "tool")
+			testutil.WriteExecutable(t, bin, "#!/bin/sh\n"+c.script+"\n")
+			testutil.WriteFile(t, dir, ".strata/gates.toml", "[[gate]]\nid = \"x\"\ndesc = \"x\"\napplies_to = [\"src/**\"]\ncmd = [\""+bin+"\"]\nparser = \""+c.parser+"\"\nstages = [\"ci\"]\n"+c.extra+"\n")
+			if c.baseline != "" {
+				testutil.WriteFile(t, dir, ".strata/baselines/x.json", c.baseline)
+			}
+			out, errOut, code := run(t, "--root", dir, "check", "--all", "--no-cache")
+			if code != 0 || !strings.Contains(errOut, "x:fail") {
+				t.Fatalf("%d %s %s", code, out, errOut)
+			}
+			out, _, _ = run(t, "--root", dir, "check", "--all", "--no-cache", "--format", "json")
+			if !strings.Contains(out, `"status": "fail"`) && !strings.Contains(out, `"status":"fail"`) || strings.Contains(out, "ToolFailed") {
+				t.Fatalf("json changed: %s", out)
+			}
+		})
+	}
+}
+
 func TestGatesCommands(t *testing.T) {
 	t.Parallel()
 	dir := gateInstance(t)

@@ -10,6 +10,7 @@ import (
 
 	"github.com/zbmowrey/strata/engine/internal/config"
 	"github.com/zbmowrey/strata/engine/internal/fail"
+	"github.com/zbmowrey/strata/engine/internal/finding"
 	"github.com/zbmowrey/strata/engine/internal/garden"
 	"github.com/zbmowrey/strata/engine/internal/gates"
 	"github.com/zbmowrey/strata/engine/internal/hooks"
@@ -159,6 +160,8 @@ func (a *app) printCheck(rep *gates.Report, nfiles int, format string) error {
 
 const advisoryLabel = "advisory"
 
+func toolFailed(f finding.Finding) bool { return f.ToolFailed }
+
 func (a *app) checkLines(rep *gates.Report, nfiles int) error {
 	if out := gates.Format(rep); out != "" {
 		if err := a.printf("%s", out); err != nil {
@@ -182,7 +185,7 @@ func (a *app) checkLines(rep *gates.Report, nfiles int) error {
 			continue
 		}
 		status := g.Status
-		if status == gates.StatusFail && g.Blocking == 0 && len(g.Findings) > 0 {
+		if status == gates.StatusFail && g.Blocking == 0 && len(g.Findings) > 0 && !slices.ContainsFunc(g.Findings, toolFailed) {
 			status = advisoryLabel
 		}
 		ran = append(ran, g.ID+":"+status)

@@ -25,6 +25,10 @@ type Finding struct {
 	Docs     string `json:"docs,omitempty"`
 	Line     int    `json:"line,omitempty"`
 	Col      int    `json:"col,omitempty"`
+	// ToolFailed marks a finding from a gate that did not work properly (tool
+	// killed, baseline unusable) without the gate's status saying so. It only
+	// keeps the human summary from calling that gate advisory.
+	ToolFailed bool `json:"-"`
 }
 
 // Rank orders severities: lower is more severe.

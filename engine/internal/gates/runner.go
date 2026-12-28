@@ -353,7 +353,18 @@ func (r *Runner) invoke(ctx context.Context, g *Gate, argv []string, how child) 
 		o[0].Rule, o[0].Severity, o[0].FixHint = ruleCrashed, finding.Error, crashedHint(g)
 		return StatusError, o
 	}
-	return StatusPass, fs
+	return StatusPass, markKilled(out.Exit, fs)
+}
+
+// markKilled marks the findings of a tool that a signal killed (exit -1): they
+// may be partial.
+func markKilled(exit int, fs []finding.Finding) []finding.Finding {
+	if exit < 0 {
+		for i := range fs {
+			fs[i].ToolFailed = true
+		}
+	}
+	return fs
 }
 
 // normalize makes a tool-reported path repo-relative.
@@ -435,7 +446,7 @@ func (r *Runner) baseline(g *Gate, files []string, fs []finding.Finding, shrink 
 	bpath := r.Inst.Path(filepath.FromSlash(g.Baseline))
 	b, err := LoadBaseline(bpath, g.ID)
 	if err != nil {
-		return append(fs, finding.Finding{Gate: g.ID, Rule: "baseline", Severity: finding.Warning, File: g.Baseline, Message: err.Error(), FixHint: baselineHint(g)}), 0
+		return append(fs, finding.Finding{Gate: g.ID, Rule: "baseline", Severity: finding.Warning, File: g.Baseline, Message: err.Error(), FixHint: baselineHint(g), ToolFailed: true}), 0
 	}
 	covered := coverage(g, files)
 	fresh, n, stale := b.apply(fs, NewFingerprinter(r.Inst.Root), covered)
@@ -444,7 +455,7 @@ func (r *Runner) baseline(g *Gate, files []string, fs []finding.Finding, shrink 
 	// turns pyright's type errors into import errors), not that the debt was paid.
 	if shrink && len(fresh) == 0 && b.shrink(stale) {
 		if err := b.Save(bpath); err != nil {
-			fresh = append(fresh, finding.Finding{Gate: g.ID, Rule: "baseline", Severity: finding.Warning, File: g.Baseline, Message: err.Error(), FixHint: baselineHint(g)})
+			fresh = append(fresh, finding.Finding{Gate: g.ID, Rule: "baseline", Severity: finding.Warning, File: g.Baseline, Message: err.Error(), FixHint: baselineHint(g), ToolFailed: true})
 		}
 	}
 	return fresh, n
