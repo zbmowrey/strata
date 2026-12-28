@@ -66,7 +66,7 @@ func newModulesSyncCmd(a *app) *cobra.Command {
 			}
 			var failed error // one module's refusal does not stop the others
 			for _, name := range names {
-				failed = errors.Join(failed, a.syncModule(cmd.Context(), inst, name, update))
+				failed = joinStores(failed, a.syncModule(cmd.Context(), inst, name, update))
 			}
 			if failed != nil {
 				return fmt.Errorf("sync: %w", failed)
@@ -175,6 +175,19 @@ func newModulesExportsCmd(a *app) *cobra.Command {
 	return cmd
 }
 
+// joinStores preserves each store's remedy alongside the joined errors.
+// HintOf alone would only follow the first matching error.
+func joinStores(errs ...error) error {
+	var hints []string
+	for _, err := range errs {
+		if hint := fail.HintOf(err); hint != "" {
+			hints = append(hints, hint)
+		}
+	}
+	joined := errors.Join(errs...)
+	return fail.Wrap(fail.CodeOf(joined), strings.Join(hints, "; "), joined)
+}
+
 type partialSearchError struct {
 	error
 	modules []string
@@ -219,7 +232,7 @@ func (a *app) searchModules(ctx context.Context, inst *config.Instance, reqs []s
 		}
 	}
 	if len(failed) > 0 {
-		problem := errors.Join(problems...)
+		problem := joinStores(problems...)
 		if len(out.Groups) == 0 {
 			return nil, problem
 		}
@@ -348,7 +361,7 @@ func (a *app) showModules(ctx context.Context, inst *config.Instance, req search
 			for _, id := range req.IDs {
 				res.Missing = append(res.Missing, search.Missing{ID: name + ":" + id})
 			}
-			failed = errors.Join(failed, err)
+			failed = joinStores(failed, err)
 			continue
 		}
 		addModuleDocs(res, got, name, label)

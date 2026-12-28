@@ -328,6 +328,7 @@ type child struct {
 // when probing that same tool for its version.
 func gateCommand(ctx context.Context, argv []string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...) //nolint:gosec // G204: argv comes from the instance's own gates.toml
+	isolateGate(cmd)
 	cmd.WaitDelay = time.Second
 	return cmd
 }
