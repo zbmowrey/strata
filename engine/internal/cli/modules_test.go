@@ -657,3 +657,29 @@ func TestExplicitPartialSearch(t *testing.T) {
 		}
 	}
 }
+
+func TestMissingProviderAdvice(t *testing.T) {
+	t.Parallel()
+	home, lost := directPair(t)
+	for _, tc := range []struct {
+		args []string
+		code int
+	}{
+		{[]string{"search", "quartz", "--module", "lost"}, fail.NotInstance},
+		{[]string{"show", "lost:quartz"}, fail.NotInstance},
+		{[]string{"search", "quartz"}, fail.OK},
+		{[]string{"capture", "--module", "lost", "Quartz clock procedure"}, fail.NotInstance},
+	} {
+		_, stderr, code := run(t, append([]string{"--root", home}, tc.args...)...)
+		if code != tc.code || !strings.Contains(stderr, "lost") || !strings.Contains(stderr, "strata modules status") || strings.Contains(stderr, "strata init") {
+			t.Errorf("%v: %d %s", tc.args, code, stderr)
+		}
+	}
+	if _, err := os.Stat(lost); !os.IsNotExist(err) {
+		t.Fatalf("expected absent provider, got %v", err)
+	}
+	testutil.WriteFile(t, lost, ".strata/config.toml", "[broken")
+	if _, stderr, code := run(t, "--root", home, "search", "quartz", "--module", "lost"); code != fail.NotInstance || !strings.Contains(stderr, "fix .strata/config.toml") || strings.Contains(stderr, "strata modules status") {
+		t.Errorf("malformed config: %d %s", code, stderr)
+	}
+}

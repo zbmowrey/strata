@@ -140,6 +140,9 @@ func Open(inst *config.Instance, name string) (*Module, error) {
 	if decl.Live {
 		src, err := config.Open(providerRoot(inst, decl.Path), "")
 		if err != nil {
+			if errors.Is(err, config.ErrMissingConfig) {
+				err = fail.Wrap(fail.NotInstance, "check `strata modules status` and restore the registered checkout or correct its path", err)
+			}
 			return nil, fmt.Errorf("live module %s: %w", name, err)
 		}
 		if decl.Direct {
