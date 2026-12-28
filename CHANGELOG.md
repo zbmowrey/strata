@@ -6,6 +6,12 @@ Claude Code plugin are versioned together.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A gate checks a file list of any length.** A `file`-scope gate got every changed file in one command, and past the
+  kernel's `ARG_MAX` (1 MiB on macOS) the tool never started. Long lists now run in batches of at most 128 KiB with their
+  findings merged ([06-gates](docs/spec/06-gates.md) §1, ERG-3238).
+
 ## [0.3.0] - 2026-12-27
 
 ### Added

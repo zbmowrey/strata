@@ -28,6 +28,8 @@ docs = "go-lint-standard"        # shard id explaining the gate (required for cu
 
 `{targets}` expands per `scope`: `file` → the changed files; `package` → their containing packages/modules; `repo` → `./...` or the tool's repo-wide default.
 
+A `file`-scope list longer than 128 KiB runs in batches, in order, because the kernel refuses an exec past `ARG_MAX`. The batches' findings are merged and the worst status counts, so one batch that fails or times out is never a cached pass. Each batch has the gate's whole `timeout`. A `file`-scope tool must therefore judge each file on its own.
+
 Additional keys (recorded during the build):
 
 | Key | Meaning |
