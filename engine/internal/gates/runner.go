@@ -366,7 +366,19 @@ func (r *Runner) invoke(ctx context.Context, g *Gate, argv []string, how child) 
 	} else if err != nil {
 		return StatusError, []finding.Finding{{Rule: ruleCrashed, Severity: finding.Error, Message: err.Error(), FixHint: crashedHint(g)}}
 	}
+	return g.parseResult(out)
+}
+
+// parseResult distinguishes tool failures from successful reports with findings.
+func (g *Gate) parseResult(out Output) (string, []finding.Finding) {
 	fs, perr := ParseOutput(g.Parser, out, g)
+	// A quiet golangci run can succeed. A broken report cannot establish
+	// a clean result, and the decoder error may contain tool output.
+	if out.Exit == 0 && g.Parser == ParserGolangci && perr != nil && !errors.Is(perr, errNoJSON) {
+		return StatusError, []finding.Finding{{
+			Rule: ruleCrashed, Severity: finding.Error, Message: "invalid golangci JSON report", FixHint: crashedHint(g),
+		}}
+	}
 	// A non-zero exit that explains itself with no finding is a tool failure
 	// (e.g. semgrep's exit 7 on a bad --config still prints valid, empty
 	// SARIF): fail closed rather than report a pass.
