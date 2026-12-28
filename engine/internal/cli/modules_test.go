@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -809,7 +810,7 @@ func TestModuleSkippedRefresh(t *testing.T) {
 		return out
 	}
 	query := []string{"search", "crimson", "--tag", "crimsontag", "--format", "json"}
-	explicit := append(query, "--module", "blue")
+	explicit := append(slices.Clone(query), "--module", "blue")
 	check(true, explicit...)
 	check(true, query...)
 	check(true, "show", "blue:old")

@@ -191,20 +191,18 @@ func (a *app) reportError(err error) {
 		line += " (hint: " + hint + ")"
 	}
 	_, _ = fmt.Fprintln(a.io.Err, line)
-	if a.g.format == fmtJSON {
-		var rendered renderedError
-		if errors.As(err, &rendered) {
-			return
-		}
-		detail := errorDetail(err)
-		if we := (*scripts.WriteError)(nil); errors.As(err, &we) {
-			detail["undeclared"], detail["script_exit"] = we.Paths, we.ScriptExit
-			if len(we.Others) > 0 {
-				detail["other_sessions"] = we.Others
-			}
-		}
-		_ = json.NewEncoder(a.io.Out).Encode(map[string]any{"v": 1, "error": detail})
+	var rendered renderedError
+	if a.g.format != fmtJSON || errors.As(err, &rendered) {
+		return
 	}
+	detail := errorDetail(err)
+	if we := (*scripts.WriteError)(nil); errors.As(err, &we) {
+		detail["undeclared"], detail["script_exit"] = we.Paths, we.ScriptExit
+		if len(we.Others) > 0 {
+			detail["other_sessions"] = we.Others
+		}
+	}
+	_ = json.NewEncoder(a.io.Out).Encode(map[string]any{"v": 1, "error": detail})
 }
 
 // formatOr returns the --format value or def when unset, validating it

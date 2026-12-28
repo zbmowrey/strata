@@ -136,7 +136,7 @@ func (a *app) runSearch(ctx context.Context, raw string, f searchFlags) error {
 		return err
 	}
 	res, inst, err := a.execSearch(ctx, raw, q, alsos, f)
-	var partial *partialSearch
+	var partial *partialSearchError
 	if err != nil && !errors.As(err, &partial) {
 		return err
 	}
@@ -339,7 +339,7 @@ func (a *app) withSynonyms(inst *config.Instance, run func(search.Request) (*sea
 	}, done, nil
 }
 
-func (a *app) printSearch(res *search.Result, format string, explain bool, partial *partialSearch) error {
+func (a *app) printSearch(res *search.Result, format string, explain bool, partial *partialSearchError) error {
 	switch format {
 	case fmtJSON:
 		var detail map[string]any

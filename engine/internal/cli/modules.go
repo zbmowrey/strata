@@ -175,12 +175,12 @@ func newModulesExportsCmd(a *app) *cobra.Command {
 	return cmd
 }
 
-type partialSearch struct {
+type partialSearchError struct {
 	error
 	modules []string
 }
 
-func (e *partialSearch) Unwrap() error { return e.error }
+func (e *partialSearchError) Unwrap() error { return e.error }
 
 // searchModules runs reqs in each selected store (modules.Local is this
 // instance) and lists the stores one after the other. Scores of different
@@ -223,7 +223,7 @@ func (a *app) searchModules(ctx context.Context, inst *config.Instance, reqs []s
 		if len(out.Groups) == 0 {
 			return nil, problem
 		}
-		return out, &partialSearch{fail.Wrap(fail.Partial, fail.HintOf(problem), problem), failed}
+		return out, &partialSearchError{fail.Wrap(fail.Partial, fail.HintOf(problem), problem), failed}
 	}
 	return out, nil
 }

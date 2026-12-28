@@ -9,11 +9,11 @@ import (
 	"github.com/zbmowrey/strata/engine/internal/testutil"
 )
 
-func quartzMiss(t testing.TB, raw string) (*Searcher, Request) {
-	t.Helper()
-	dir := t.TempDir()
-	testutil.WriteFile(t, dir, ".strata/config.toml", "[search]\ndense='off'\n")
-	testutil.WriteFile(t, dir, "knowledge/ops/quartz.md", `---
+func quartzMiss(tb testing.TB, raw string) (*Searcher, Request) {
+	tb.Helper()
+	dir := tb.TempDir()
+	testutil.WriteFile(tb, dir, ".strata/config.toml", "[search]\ndense='off'\n")
+	testutil.WriteFile(tb, dir, "knowledge/ops/quartz.md", `---
 id: quartz
 title: Quartz protocol
 summary: Handling quartz samples
@@ -28,16 +28,16 @@ Quartz sample handling.
 `)
 	inst, err := config.Open(dir, "")
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
-	ix, _, err := index.Open(t.Context(), inst, index.Options{})
+	ix, _, err := index.Open(tb.Context(), inst, index.Options{})
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
-	t.Cleanup(func() { _ = ix.Close() })
+	tb.Cleanup(func() { _ = ix.Close() })
 	q, err := Parse(raw)
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 	return New(ix), Request{Query: q, Raw: raw, Limit: 2, Scope: Scope{Today: today}}
 }
