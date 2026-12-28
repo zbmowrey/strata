@@ -446,6 +446,19 @@ func TestAutomaticModulesNotSynced(t *testing.T) {
 	t.Parallel()
 	home := autoFixture(t)
 	const remedy = "strata modules sync away"
+	// A healthy miss in pool must not count as a skipped store.
+	args := []string{"--root", home, "search", "quartz", "--kind", "shard", "--format", "json", "-q"}
+	data := mustRun(t, args...)
+	var got struct{ Skipped []map[string]string }
+	if err := json.Unmarshal([]byte(data), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Skipped) != 1 || len(got.Skipped[0]) != 2 || got.Skipped[0]["module"] != "away" || got.Skipped[0]["reason"] != "not_synced" {
+		t.Errorf("coverage: %s", data)
+	}
+	if local := mustRun(t, append(args, "--module", "local")...); strings.Contains(local, `"skipped"`) {
+		t.Error(local)
+	}
 	if out, warn, code := run(t, "--root", home, "search", "zamboni"); code != 0 || !strings.Contains(out, "pool:") || !strings.Contains(warn, remedy) {
 		t.Errorf("search: code=%d %s\n%s", code, warn, out)
 	}

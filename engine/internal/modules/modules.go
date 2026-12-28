@@ -131,6 +131,9 @@ func Dir(inst *config.Instance, name string) string {
 	return inst.Path(config.Dir, "cache", "modules", name)
 }
 
+// ErrNotSynced identifies snapshots that need a sync before use.
+var ErrNotSynced = errors.New("not synced")
+
 // Open resolves a trusted local checkout or a pinned snapshot.
 func Open(inst *config.Instance, name string) (*Module, error) {
 	decl, _ := Find(inst, name)
@@ -150,7 +153,7 @@ func Open(inst *config.Instance, name string) (*Module, error) {
 	}
 	pin := pins[name]
 	if mk, have := readMarker(inst, name); !have || !mk.current(decl, pin) {
-		return nil, fail.New(fail.Usage, "run `strata modules sync "+name+"`", "module %s is not synced", name)
+		return nil, fail.New(fail.Usage, "run `strata modules sync "+name+"`", "module %s is %w", name, ErrNotSynced)
 	}
 	copied, err := config.Open(Dir(inst, name), "")
 	if err != nil {

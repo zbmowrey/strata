@@ -134,7 +134,14 @@ type Result struct {
 	DemotedScopes []DemotedScope `json:"demoted_scopes,omitempty"`
 	// Groups are the stores of a --module or automatic (search.module_limit)
 	// listing, in the order of Hits.
-	Groups []StoreGroup `json:"groups,omitempty"`
+	Groups  []StoreGroup    `json:"groups,omitempty"`
+	Skipped []SkippedModule `json:"skipped,omitempty"`
+}
+
+// SkippedModule records incomplete automatic coverage without provider paths.
+type SkippedModule struct {
+	Module string `json:"module"`
+	Reason string `json:"reason"` // not_synced or unavailable
 }
 
 // StoreGroup is one store's part of such a listing.

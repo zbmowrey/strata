@@ -233,6 +233,11 @@ func (a *app) appendModules(ctx context.Context, inst *config.Instance, reqs []s
 	for _, decl := range inst.Config.Modules {
 		label, res, err := a.searchStore(ctx, inst, decl.Name, reqs, limit, true)
 		if err != nil {
+			reason := "unavailable"
+			if errors.Is(err, modules.ErrNotSynced) {
+				reason = "not_synced"
+			}
+			out.Skipped = append(out.Skipped, search.SkippedModule{Module: decl.Name, Reason: reason})
 			remedy := ""
 			if hint := fail.HintOf(err); hint != "" {
 				remedy = " (" + hint + ")"
