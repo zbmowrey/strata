@@ -105,3 +105,24 @@ func (t *table) sharedAliases(it *item) []finding.Finding {
 	}
 	return out
 }
+
+// RuleAliasShadowed flags an alias hidden by another document's exact ID.
+const RuleAliasShadowed = "alias/shadowed"
+
+func (t *table) shadowedAliases(it *item) []finding.Finding {
+	var out []finding.Finding
+	for _, key := range aliasKeys(it) {
+		for _, other := range t.lowerIDs[key] {
+			if other == it {
+				continue
+			}
+			line, col := it.meta.Pos(schema.KeyAliases)
+			out = append(out, finding.Finding{
+				Rule: RuleAliasShadowed, Severity: finding.Warning, File: it.file.Rel, Line: max(line, 1), Col: max(col, 1),
+				Message: fmt.Sprintf("alias %q on %q is shadowed by the id of %s", key, it.id, other.file.Rel),
+				FixHint: "check which document owns the name before renaming the conflicting id or removing the alias",
+			})
+		}
+	}
+	return out
+}

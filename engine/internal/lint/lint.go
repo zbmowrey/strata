@@ -31,6 +31,7 @@ const (
 // ruleDocs explains strata-lint rules for `strata gates explain
 // strata-lint/<rule>`: what fires, why, and how to clear it.
 var ruleDocs = map[string]string{
+	RuleAliasShadowed: "an alias matches another document’s id, which takes precedence during lookup",
 	RuleAliasShared: "an alias (compared lowercased, surrounding whitespace dropped) is declared by more than one " +
 		"document. The index resolves it by a fixed rule (a document whose id it is, else the best kind: shard, hub, " +
 		"question, script, playbook; then the lowest id), so `strata show <alias>`, the exact-match short-circuit and " +
@@ -207,6 +208,7 @@ func check(items []*item, cfg config.Config, layout corpus.Layout, opt Options) 
 		rep.Findings = append(rep.Findings, tbl.departures(it)...)
 		rep.Findings = append(rep.Findings, tbl.duplicates(it)...)
 		rep.Findings = append(rep.Findings, tbl.sharedAliases(it)...)
+		rep.Findings = append(rep.Findings, tbl.shadowedAliases(it)...)
 		rep.Findings = append(rep.Findings, tbl.completeness(it, opt)...)
 	}
 	if opt.Stage != "" {

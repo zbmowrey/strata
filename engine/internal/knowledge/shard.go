@@ -12,6 +12,7 @@ import (
 
 	"github.com/zbmowrey/strata/engine/internal/embed"
 	"github.com/zbmowrey/strata/engine/internal/fail"
+	"github.com/zbmowrey/strata/engine/internal/hubs"
 	"github.com/zbmowrey/strata/engine/internal/index"
 	"github.com/zbmowrey/strata/engine/internal/schema"
 	"github.com/zbmowrey/strata/engine/internal/textsim"
@@ -145,10 +146,8 @@ func (s *Store) checkNewShard(in NewShardInput) (parts []string, id string, err 
 	if !slices.Contains(schema.Types, in.Type) {
 		return nil, "", fail.New(fail.Usage, "types: "+strings.Join(schema.Types, ", "), "unknown type %q", in.Type)
 	}
-	if rel, taken, err := s.idTaken(id); err != nil {
+	if err := s.checkShardIDs(parts[0], id); err != nil {
 		return nil, "", err
-	} else if taken {
-		return nil, "", fail.New(fail.Usage, "ids are globally unique; pick another or edit "+rel, "id %q already exists", id)
 	}
 	for _, d := range in.DistinctFrom {
 		if _, err := s.findShard(d); err != nil {
@@ -159,6 +158,26 @@ func (s *Store) checkNewShard(in NewShardInput) (parts []string, id string, err 
 		}
 	}
 	return parts, id, nil
+}
+
+func (s *Store) checkShardIDs(domain, id string) error {
+	owners, err := s.reservedIDs()
+	if err != nil {
+		return err
+	}
+	if rel, taken := owners[id]; taken {
+		return fail.New(fail.Usage, "ids are globally unique; pick another or edit "+rel, "id %q already exists", id)
+	}
+	// Filing in a new domain also creates its hub on regeneration.
+	hub := hubs.FileName(domain)
+	hubID := strings.TrimSuffix(hub, ".md")
+	if id == hubID {
+		return fail.New(fail.Usage, "pick another shard id", "id %q is reserved for the domain hub", id)
+	}
+	if rel, taken := owners[hubID]; taken && rel != path.Join(s.layout.Knowledge, hubs.Dir, hub) {
+		return fail.New(fail.Usage, "choose another domain or resolve the conflict", "hub id %q already used by %s", hubID, rel)
+	}
+	return nil
 }
 
 // shardFrontmatter renders a new shard's frontmatter: status active and

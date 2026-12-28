@@ -100,18 +100,52 @@ func (s *Store) findShard(id string) (corpus.File, error) {
 	return corpus.File{}, fail.Wrap(fail.Partial, "check the id with `strata search`", fmt.Errorf("shard %q: %w", id, ErrNotFound))
 }
 
-// idTaken reports whether id is used by any shard, hub or question.
-func (s *Store) idTaken(id string) (string, bool, error) {
+// reservedIDs reads the working tree, including moves not yet indexed.
+// A rename and an ordinary alias have the same on-disk representation.
+func (s *Store) reservedIDs() (map[string]string, error) {
 	fs, err := s.files()
 	if err != nil {
-		return "", false, err
+		return nil, err
 	}
+	owners := make(map[string]string)
 	for _, f := range fs {
-		if (f.Kind == corpus.Shard || f.Kind == corpus.Hub || f.Kind == corpus.Question) && strings.TrimSuffix(path.Base(f.Rel), ".md") == id {
-			return f.Rel, true, nil
+		switch f.Kind {
+		case corpus.Hub:
+			// Prefer a conflicting non-hub owner regardless of walk order.
+			id := strings.TrimSuffix(path.Base(f.Rel), ".md")
+			if _, taken := owners[id]; !taken {
+				owners[id] = f.Rel
+			}
+		case corpus.Shard, corpus.Question:
+			owners[strings.TrimSuffix(path.Base(f.Rel), ".md")] = f.Rel
+		case corpus.Playbook, corpus.Script: // Their aliases also participate in lookup.
+		case corpus.Inbox, corpus.Project:
+			continue
+		}
+		raw, err := s.readFile(f.Rel)
+		if err != nil {
+			return nil, err
+		}
+		var m *doc.Meta
+		if f.Kind == corpus.Script {
+			m, err = doc.ParseYAML(raw)
+		} else {
+			m, err = metaOf(raw)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("read aliases in %s: %w", f.Rel, err)
+		}
+		for _, alias := range m.Strings(schema.KeyAliases) {
+			owners[schema.AliasKey(alias)] = f.Rel
 		}
 	}
-	return "", false, nil
+	return owners, nil
+}
+
+func (s *Store) idTaken(id string) (string, bool, error) {
+	owners, err := s.reservedIDs()
+	rel, taken := owners[id]
+	return rel, taken, err
 }
 
 func validID(id string) error {
