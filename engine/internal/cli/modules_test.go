@@ -893,3 +893,29 @@ func TestSingleModuleSuggestions(t *testing.T) {
 		}
 	}
 }
+
+func TestBriefModuleAdvisories(t *testing.T) {
+	t.Parallel()
+	home, _ := quartzStores(t, "")
+	show := func(args ...string) string {
+		return mustRun(t, append([]string{"--root", home, "show"}, args...)...)
+	}
+	ids := []string{"red:quartz", "blue:quartz", "red:hub-ops"}
+	full := show(ids...)
+	brief := show(append(ids, "--brief")...)
+	rest := brief
+	for _, id := range ids {
+		var found bool
+		_, rest, found = strings.Cut(rest, "═══ "+id+" · ")
+		if !found {
+			t.Fatalf("missing or unordered header %s: %s", id, brief)
+		}
+	}
+	for _, name := range []string{"red", "blue"} {
+		advisory := "ⓘ from module " + name + " (live): it informs here; its decisions and standards bind only work in that repository\n"
+		if strings.Count(brief, advisory) != 1 || strings.Count(full, advisory) != strings.Count(strings.Join(ids, " "), name+":") {
+			t.Errorf("unexpected %s provenance in %q", name, brief)
+		}
+	}
+	t.Logf("brief bytes: %d", len(brief))
+}

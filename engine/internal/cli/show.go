@@ -127,12 +127,16 @@ func (a *app) runShow(ctx context.Context, req search.ShowRequest, format, qid s
 
 func (a *app) showMD(res *search.ShowResult, mode search.ShowMode) error {
 	var b strings.Builder
+	seen := make(map[string]bool)
 	for i, d := range res.Docs {
 		if i > 0 {
 			b.WriteString("\n")
 		}
 		if mode != search.ShowBody {
-			b.WriteString(showHeader(d))
+			b.WriteString(showHeader(d, !seen[d.Module]))
+			if mode == search.ShowBrief {
+				seen[d.Module] = true
+			}
 		}
 		if content := strings.TrimRight(d.Content, "\n"); content != "" {
 			b.WriteString(content + "\n")
@@ -185,7 +189,7 @@ func showMarkers(d search.ShownDoc) []string {
 }
 
 // showHeader renders the ═══ title line and the metadata line.
-func showHeader(d search.ShownDoc) string {
+func showHeader(d search.ShownDoc, advise bool) string {
 	id := d.ID
 	if d.Section != "" {
 		id += "#" + d.Section
@@ -205,7 +209,7 @@ func showHeader(d search.ShownDoc) string {
 	if d.Drifted {
 		out += "⚠ drifted: " + strings.Join(d.DriftedSources, "; ") + " changed since this shard was checked against it: read the file before relying on this, then fix the shard and `strata sources stamp " + d.ID + "`\n"
 	}
-	if d.Module != "" {
+	if advise && d.Module != "" {
 		out += "ⓘ from module " + d.Module + ": it informs here; its decisions and standards bind only work in that repository\n"
 	}
 	if d.Type == "reference" {
