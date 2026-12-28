@@ -22,7 +22,7 @@ import (
 )
 
 // LockFile serializes knowledge write paths that touch many files.
-const LockFile = ".strata/knowledge.lock"
+const LockFile = fsutil.KnowledgeLockFile
 
 // Store performs knowledge writes for one instance.
 type Store struct {
@@ -67,11 +67,7 @@ func (s *Store) today() string { return s.now().Format(time.DateOnly) }
 func (s *Store) abs(rel string) string { return filepath.Join(s.inst.Root, filepath.FromSlash(rel)) }
 
 func (s *Store) lock() (*fsutil.Lock, error) {
-	l, err := fsutil.LockWait(s.inst.Path(LockFile), 10*time.Second)
-	if err != nil {
-		return nil, fail.Wrap(fail.Locked, "another strata write is in progress; retry", err)
-	}
-	return l, nil
+	return fsutil.LockKnowledge(s.inst.Root)
 }
 
 // files walks the corpus.

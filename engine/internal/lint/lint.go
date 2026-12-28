@@ -87,7 +87,7 @@ func Run(inst *config.Instance, opt Options) (*Report, error) {
 	if !opt.Fix {
 		return rep, nil
 	}
-	fixed, err := applyFixes(items, rep.Findings, inst.Config, opt)
+	fixed, err := applyFixes(items, inst, opt)
 	if err != nil {
 		return nil, err
 	}

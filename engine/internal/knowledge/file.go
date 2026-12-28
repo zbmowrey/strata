@@ -1,8 +1,10 @@
 package knowledge
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -11,6 +13,7 @@ import (
 
 	"github.com/zbmowrey/strata/engine/internal/doc"
 	"github.com/zbmowrey/strata/engine/internal/fail"
+	"github.com/zbmowrey/strata/engine/internal/fsutil"
 	"github.com/zbmowrey/strata/engine/internal/schema"
 )
 
@@ -48,6 +51,7 @@ type FileResult struct {
 
 // inboxItem is a parsed inbox file.
 type inboxItem struct {
+	info os.FileInfo
 	meta *doc.Meta
 	rel  string
 	text string
@@ -62,6 +66,15 @@ func (s *Store) File(in FileInput) (*FileResult, []Candidate, error) {
 	outcome, err := fileOutcome(in)
 	if err != nil {
 		return nil, nil, err
+	}
+	// New performs a speculative duplicate search before locking and
+	// revalidates the input and ID under the lock in newShard.
+	if outcome != FileNew {
+		lock, err := s.lock()
+		if err != nil {
+			return nil, nil, err
+		}
+		defer func() { _ = lock.Unlock() }()
 	}
 	item, err := s.readInbox(in.Item)
 	if err != nil {
@@ -78,7 +91,7 @@ func (s *Store) File(in FileInput) (*FileResult, []Candidate, error) {
 		err = s.fileDefer(item, in.Defer, res)
 	default:
 		res.Removed = append(res.Removed, item.rel)
-		err = s.removeItem(item.rel)
+		err = s.removeItem(item)
 	}
 	if err != nil {
 		return nil, cands, err
@@ -117,18 +130,27 @@ func (s *Store) readInbox(rel string) (*inboxItem, error) {
 	if !strings.HasPrefix(rel, dir) || path.Ext(rel) != ".md" {
 		return nil, fail.New(fail.Usage, "pass the path `strata capture` printed, e.g. "+dir+"20261107-120000-x.md", "%s is not an inbox item", rel)
 	}
-	raw, err := os.ReadFile(s.abs(rel))
+	f, err := os.Open(s.abs(rel))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, fail.New(fail.Partial, "list the inbox with `strata search kind:inbox`", "inbox item %s does not exist", rel)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("file: %w", err)
 	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("stat inbox: %w", err)
+	}
+	raw, err := io.ReadAll(f)
+	if err != nil {
+		return nil, fmt.Errorf("read inbox: %w", err)
+	}
 	d, err := doc.Parse(rel, raw)
 	if err != nil {
 		return nil, fail.Wrap(fail.Usage, "fix the item's frontmatter", fmt.Errorf("%s: %w", rel, err))
 	}
-	return &inboxItem{meta: d.Meta, rel: rel, raw: raw, text: strings.TrimSpace(string(d.Body()))}, nil
+	return &inboxItem{info: info, meta: d.Meta, rel: rel, raw: raw, text: strings.TrimSpace(string(d.Body()))}, nil
 }
 
 // fileInto appends the item's sources to the shard, bumps its updated
@@ -146,19 +168,30 @@ func (s *Store) fileInto(item *inboxItem, in FileInput, res *FileResult) error {
 			"--into %s: the shard was not edited in this session", in.Into)
 	}
 	sources := itemSources(item.meta)
-	if _, err := s.edit(f.Rel, func(raw []byte) ([]byte, error) {
-		out, err := appendSources(raw, sources)
-		if err != nil {
-			return nil, err
-		}
-		return SetKey(out, "updated", s.today())
-	}); err != nil {
+	raw, err := s.readFile(f.Rel)
+	if err != nil {
+		return err
+	}
+	out, err := appendSources(raw, sources)
+	if err != nil {
+		return fmt.Errorf("%s: %w", f.Rel, err)
+	}
+	out, err = SetKey(out, "updated", s.today())
+	if err != nil {
+		return fmt.Errorf("%s: %w", f.Rel, err)
+	}
+	if bytes.Equal(raw, out) {
+		err = fsutil.CheckSnapshot(s.abs(f.Rel), raw, nil)
+	} else {
+		err = fsutil.ReplaceChecked(s.abs(f.Rel), raw, out, nil)
+	}
+	if err != nil {
 		return err
 	}
 	res.Shard = in.Into
 	res.Written = append(res.Written, f.Rel)
 	res.Removed = append(res.Removed, item.rel)
-	return s.removeItem(item.rel)
+	return s.removeItem(item)
 }
 
 // fileNew creates a shard from the type template, prefilled with the
@@ -179,7 +212,7 @@ func (s *Store) fileNew(item *inboxItem, in NewShardInput, res *FileResult) ([]C
 		}
 		in.Sources = "[" + strings.Join(rendered, ", ") + "]"
 	}
-	rel, cands, err := s.NewShard(in)
+	rel, cands, err := s.newShard(in, item)
 	var dup *DuplicateError
 	if errors.As(err, &dup) {
 		id := dup.Candidates[0].ID
@@ -191,7 +224,7 @@ func (s *Store) fileNew(item *inboxItem, in NewShardInput, res *FileResult) ([]C
 	res.Shard = strings.TrimSuffix(path.Base(rel), ".md")
 	res.Written = append(res.Written, rel)
 	res.Removed = append(res.Removed, item.rel)
-	return cands, s.removeItem(item.rel)
+	return cands, nil
 }
 
 // fileDefer records why the item waits for the gardener.
@@ -201,14 +234,11 @@ func (s *Store) fileDefer(item *inboxItem, reason string, res *FileResult) error
 		return fmt.Errorf("%s: %w", item.rel, err)
 	}
 	res.Written = append(res.Written, item.rel)
-	return s.writeFile(item.rel, out)
+	return fsutil.ReplaceChecked(s.abs(item.rel), item.raw, out, item.info)
 }
 
-func (s *Store) removeItem(rel string) error {
-	if err := os.Remove(s.abs(rel)); err != nil {
-		return fmt.Errorf("file: %w", err)
-	}
-	return nil
+func (s *Store) removeItem(item *inboxItem) error {
+	return fsutil.RemoveChecked(s.abs(item.rel), item.raw, item.info)
 }
 
 // itemSources returns the item's well-formed sources (kind and ref set).
