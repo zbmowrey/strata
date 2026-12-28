@@ -270,6 +270,9 @@ func (r *Runner) execute(ctx context.Context, g *Gate, req Request, files []stri
 	}
 	fixing := g.Mode == ModeFix && req.Fix
 	argv := Argv(cmd, g.Targets(files))
+	if !fixing && g.scansRepoForSecrets() {
+		return r.scanRepo(ctx, g, argv)
+	}
 	var key string
 	if !fixing && !r.NoCache {
 		key = r.cacheKey(ctx, g, argv, files) // "" = uncacheable this run
@@ -295,6 +298,14 @@ type child struct {
 	stderr   *bytes.Buffer // when set, also receives the tool's stderr
 }
 
+// gateCommand starts from the instance's configured executable, including
+// when probing that same tool for its version.
+func gateCommand(ctx context.Context, argv []string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...) //nolint:gosec // G204: argv comes from the instance's own gates.toml
+	cmd.WaitDelay = time.Second
+	return cmd
+}
+
 // invoke runs the tool and parses its output.
 func (r *Runner) invoke(ctx context.Context, g *Gate, argv []string, how child) (string, []finding.Finding) {
 	if _, err := exec.LookPath(argv[0]); err != nil {
@@ -309,7 +320,7 @@ func (r *Runner) invoke(ctx context.Context, g *Gate, argv []string, how child) 
 	if how.throttle {
 		argv = lowPriority(argv)
 	}
-	cmd := exec.CommandContext(cctx, argv[0], argv[1:]...) //nolint:gosec // G204: argv comes from the instance's own gates.toml
+	cmd := gateCommand(cctx, argv)
 	cmd.Dir = filepath.Join(r.Inst.Root, filepath.FromSlash(g.Workdir))
 	if how.dir != "" {
 		cmd.Dir = how.dir
@@ -319,7 +330,6 @@ func (r *Runner) invoke(ctx context.Context, g *Gate, argv []string, how child) 
 	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	cmd.WaitDelay = time.Second
 	err := cmd.Run()
 	if how.stderr != nil {
 		how.stderr.Write(stderr.Bytes())

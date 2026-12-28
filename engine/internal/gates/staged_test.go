@@ -497,7 +497,7 @@ func TestStagedScanInterrupted(t *testing.T) {
 			if err := errors.Join(os.Mkdir(tmp, 0o700), os.Symlink(dir, filepath.Join(flags, "root"))); err != nil {
 				t.Fatal(err)
 			}
-			bin := tool(t, gitleaksTool, "cd '"+flags+"'; : > held; for i in $(seq 200); do [ -f go ] && break; sleep 0.05; done; echo '[]'")
+			bin := tool(t, gitleaksTool, "[ \"$1\" = version ] && { echo v1; exit; }; cd '"+flags+"'; : > held; for i in $(seq 200); do [ -f go ] && break; sleep 0.05; done; echo '[]'")
 			argv := []string{os.Args[0], "-test.run=^TestStagedScanInterrupted$"}
 			mode := "signal"
 			if ignored {
