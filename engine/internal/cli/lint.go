@@ -72,6 +72,22 @@ func validKind(k string) bool {
 }
 
 func (a *app) printLint(rep *lint.Report, format string) error {
+	fixCmd := "strata lint --fix"
+	if name := a.g.targetModule; name != "" {
+		suffix := " --module " + name
+		fixCmd += suffix
+		// Qualify command hints before rendering text, JSON or JSONL.
+		for i := range rep.Findings {
+			f := &rep.Findings[i]
+			switch f.Rule {
+			case lint.RuleUnfiled:
+				cmd := "strata file " + f.File
+				f.FixHint = strings.Replace(f.FixHint, cmd, cmd+suffix, 1)
+			case lint.RuleAlias:
+				f.FixHint = strings.Replace(f.FixHint, "strata lint --fix", fixCmd, 1)
+			}
+		}
+	}
 	errs, warns := finding.Count(rep.Findings)
 	switch format {
 	case fmtJSON:
@@ -96,7 +112,7 @@ func (a *app) printLint(rep *lint.Report, format string) error {
 		}
 	}
 	if errs > 0 {
-		return &fail.Error{Code: fail.Blocking, Err: fmt.Errorf("lint found %s", render.Plural(errs, "error")), Hint: "fix the findings above; `strata lint --fix` applies safe fixes"}
+		return &fail.Error{Code: fail.Blocking, Err: fmt.Errorf("lint found %s", render.Plural(errs, "error")), Hint: "fix the findings above; `" + fixCmd + "` applies safe fixes"}
 	}
 	return nil
 }

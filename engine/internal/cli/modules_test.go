@@ -572,6 +572,58 @@ func TestDirectModule(t *testing.T) {
 	}
 }
 
+func TestModuleDestinationLint(t *testing.T) {
+	t.Parallel()
+	home, red := t.TempDir(), t.TempDir()
+	for _, dir := range []string{home, red} {
+		testutil.WriteFile(t, dir, ".strata/config.toml", "[search]\ndense='off'\n")
+		shard := strings.Replace(note("quartz", "Quartz procedure", "\nTODO: finish"), "tags: []", "tags: [ops]\naliases: [old-quartz]", 1)
+		testutil.WriteFile(t, dir, "knowledge/ops/test/quartz.md", shard)
+		testutil.WriteFile(t, dir, "knowledge/ops/test/link.md", note("link", "Procedure link", "[[old-quartz]]"))
+	}
+	mustRun(t, "--root", home, "modules", "register", "red", red, "--direct")
+	for _, dir := range []string{home, red} {
+		args := []string{"--root", home}
+		suffix := ""
+		if dir == red {
+			args = append(args, "--module", "red")
+			suffix = " --module red"
+		}
+		item, _, _ := strings.Cut(mustRun(t, append(args, "capture", "another quartz")...), "\n")
+		if _, err := os.Stat(filepath.Join(dir, item)); err != nil {
+			t.Fatal(err)
+		}
+		file := "strata file " + item + suffix + " --into <id>"
+		out, stderr, code := run(t, append(args, "lint")...)
+		if code != fail.Blocking || !strings.Contains(out+stderr, file) || !strings.Contains(stderr, "`strata lint --fix"+suffix+"`") {
+			t.Errorf("lint %s: %d %s %s", suffix, code, out, stderr)
+		}
+		out, _, code = run(t, append(args, "lint", "--format", "json")...)
+		var report struct {
+			Findings []struct {
+				Rule, Severity string
+				Hint           string `json:"fix_hint"`
+			}
+		}
+		if code != fail.Blocking || json.NewDecoder(strings.NewReader(out)).Decode(&report) != nil {
+			t.Fatalf("json %s: %d %s", suffix, code, out)
+		}
+		want := map[string]string{"inbox/unfiled": "warning", "shard/placeholder": "error", "link/alias": "warning"}
+		for _, f := range report.Findings {
+			if f.Severity != want[f.Rule] {
+				continue
+			}
+			if f.Rule == "inbox/unfiled" && !strings.Contains(f.Hint, file) || f.Rule == "link/alias" && !strings.Contains(f.Hint, "`strata lint --fix"+suffix+"`") {
+				t.Error(f.Hint)
+			}
+			delete(want, f.Rule)
+		}
+		if len(want) > 0 {
+			t.Errorf("missing findings: %v", want)
+		}
+	}
+}
+
 func TestModuleDestination(t *testing.T) {
 	t.Parallel()
 	home, app := moduleFixture(t, exportOps)
