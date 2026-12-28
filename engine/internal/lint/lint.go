@@ -15,6 +15,7 @@ import (
 	"github.com/zbmowrey/strata/engine/internal/corpus"
 	"github.com/zbmowrey/strata/engine/internal/doc"
 	"github.com/zbmowrey/strata/engine/internal/finding"
+	"github.com/zbmowrey/strata/engine/internal/fsutil"
 	"github.com/zbmowrey/strata/engine/internal/schema"
 )
 
@@ -31,6 +32,7 @@ const (
 // ruleDocs explains strata-lint rules for `strata gates explain
 // strata-lint/<rule>`: what fires, why, and how to clear it.
 var ruleDocs = map[string]string{
+	RuleAliasShadowed: "an alias matches another document’s id, which takes precedence during lookup",
 	RuleAliasShared: "an alias (compared lowercased, surrounding whitespace dropped) is declared by more than one " +
 		"document. The index resolves it by a fixed rule (a document whose id it is, else the best kind: shard, hub, " +
 		"question, script, playbook; then the lowest id), so `strata show <alias>`, the exact-match short-circuit and " +
@@ -83,23 +85,35 @@ func Run(inst *config.Instance, opt Options) (*Report, error) {
 		}
 	}
 	items := parseAll(files)
+	var fixed []string
+	if opt.Fix {
+		fixed, err = applyFixes(items, inst, opt)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if len(fixed) > 0 {
+		files, err = corpus.Walk(inst.Root, layout)
+		if err != nil {
+			return nil, err
+		}
+		items = parseAll(files)
+	}
 	rep := check(items, inst.Config, layout, opt)
-	if !opt.Fix {
-		return rep, nil
-	}
-	fixed, err := applyFixes(items, rep.Findings, inst.Config, opt)
-	if err != nil {
-		return nil, err
-	}
-	if len(fixed) == 0 {
-		return rep, nil
-	}
-	files, err = corpus.Walk(inst.Root, layout)
-	if err != nil {
-		return nil, err
-	}
-	rep = check(parseAll(files), inst.Config, layout, opt)
 	rep.Fixed = fixed
+	if opt.Stage == "" || opt.Stage == StageCI {
+		dir := path.Join(layout.Knowledge, "_inbox")
+		for _, name := range fsutil.InboxRemnants(filepath.Join(inst.Root, dir)) {
+			rel := path.Join(dir, name)
+			if selected(corpus.File{Kind: corpus.Inbox, Rel: rel}, opt) {
+				rep.Findings = append(rep.Findings, finding.Finding{
+					Rule: "inbox/recovery", Severity: finding.Warning, File: rel, Line: 1, Col: 1,
+					Message: "possible interrupted inbox write", FixHint: "inspect and recover any unique text before removing this file",
+				})
+			}
+		}
+	}
+	finding.Sort(rep.Findings)
 	return rep, nil
 }
 
@@ -207,12 +221,12 @@ func check(items []*item, cfg config.Config, layout corpus.Layout, opt Options) 
 		rep.Findings = append(rep.Findings, tbl.departures(it)...)
 		rep.Findings = append(rep.Findings, tbl.duplicates(it)...)
 		rep.Findings = append(rep.Findings, tbl.sharedAliases(it)...)
+		rep.Findings = append(rep.Findings, tbl.shadowedAliases(it)...)
 		rep.Findings = append(rep.Findings, tbl.completeness(it, opt)...)
 	}
 	if opt.Stage != "" {
 		rep.Findings = append(rep.Findings, staleHubs(items, layout, opt)...)
 	}
-	finding.Sort(rep.Findings)
 	return rep
 }
 

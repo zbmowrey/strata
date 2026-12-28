@@ -1,6 +1,7 @@
 package knowledge
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -8,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/zbmowrey/strata/engine/internal/fail"
+	"github.com/zbmowrey/strata/engine/internal/fsutil"
 	"github.com/zbmowrey/strata/engine/internal/schema"
 )
 
@@ -39,8 +41,14 @@ func (s *Store) Capture(in CaptureInput) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if in.Shard != "" && in.Type != "correction" {
-		return "", fail.New(fail.Usage, "use --shard with --type correction", "--shard only applies to corrections")
+	lock, err := s.lockInbox()
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = lock.Unlock() }()
+	target, err := s.correctionTarget(in)
+	if err != nil {
+		return "", err
 	}
 	project := in.Project
 	if project == "" {
@@ -54,20 +62,17 @@ func (s *Store) Capture(in CaptureInput) (string, error) {
 		b.WriteString("tags: " + Value(in.Tags) + "\n")
 	}
 	if in.Shard != "" {
-		b.WriteString("shard: " + in.Shard + "\n")
+		b.WriteString("shard: " + Value(in.Shard) + "\n")
 	}
 	b.WriteString("sources: " + sources + "\n---\n" + text + "\n")
 	base := now.Format("20060102-150405") + "-" + Slugify(text, 40)
-	rel, err := s.uniqueInbox(base)
+	rel, err := s.createInbox(base, []byte(b.String()))
 	if err != nil {
 		return "", err
 	}
-	if err := s.writeFile(rel, []byte(b.String())); err != nil {
-		return "", fmt.Errorf("capture: %w", err)
-	}
-	if in.Type == "correction" && in.Shard != "" {
-		if err := s.bumpOccurrences(in.Shard); err != nil {
-			return rel, err
+	if target != "" {
+		if err := s.bumpOccurrences(target); err != nil {
+			return rel, fmt.Errorf("capture saved at %s but updating occurrences failed: %w", rel, err)
 		}
 		_ = s.tel.Emit("correction", map[string]any{"shard_id": in.Shard})
 	}
@@ -75,17 +80,48 @@ func (s *Store) Capture(in CaptureInput) (string, error) {
 	return rel, nil
 }
 
-func (s *Store) uniqueInbox(base string) (string, error) {
+func (s *Store) correctionTarget(in CaptureInput) (string, error) {
+	if in.Shard == "" {
+		return "", nil
+	}
+	if in.Type != "correction" {
+		return "", fail.New(fail.Usage, "use --shard with --type correction", "--shard only applies to corrections")
+	}
+	if err := validID(in.Shard); err != nil {
+		return "", err
+	}
+	f, err := s.findShard(in.Shard)
+	return f.Rel, err
+}
+
+func (s *Store) createInbox(base string, data []byte) (string, error) {
 	dir := path.Join(s.layout.Knowledge, "_inbox")
+	// Publish a complete file without replacing an existing directory entry.
+	// Reuse the same staged bytes across suffix retries.
+	tmp, err := fsutil.Stage(s.abs(path.Join(dir, "capture")), data, 0o644)
+	if err != nil {
+		return "", fmt.Errorf("capture: %w", err)
+	}
+	defer func() {
+		if tmp != "" {
+			_ = os.Remove(tmp)
+		}
+	}()
 	for i := 1; i < 1000; i++ {
 		name := base
 		if i > 1 {
 			name += "-" + strconv.Itoa(i)
 		}
 		rel := path.Join(dir, name+".md")
-		if _, err := os.Stat(s.abs(rel)); os.IsNotExist(err) {
-			return rel, nil
+		err := fsutil.Publish(tmp, s.abs(rel))
+		if errors.Is(err, os.ErrExist) {
+			continue
 		}
+		if err != nil {
+			return "", fmt.Errorf("capture: %w", err)
+		}
+		tmp = ""
+		return rel, nil
 	}
 	return "", fmt.Errorf("capture: too many captures named %s", base)
 }
@@ -103,12 +139,8 @@ func captureSources(src string) (string, error) {
 }
 
 // bumpOccurrences increments a shard's occurrences counter.
-func (s *Store) bumpOccurrences(id string) error {
-	f, err := s.findShard(id)
-	if err != nil {
-		return err
-	}
-	_, err = s.edit(f.Rel, func(raw []byte) ([]byte, error) {
+func (s *Store) bumpOccurrences(rel string) error {
+	_, err := s.edit(rel, func(raw []byte) ([]byte, error) {
 		m, err := metaOf(raw)
 		if err != nil {
 			return nil, err
