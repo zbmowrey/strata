@@ -867,3 +867,29 @@ func TestModuleShowBudget(t *testing.T) {
 		}
 	}
 }
+
+func TestSingleModuleSuggestions(t *testing.T) {
+	t.Parallel()
+	home, red := quartzStores(t, "")
+	for _, format := range []string{"line", "json"} {
+		hints := func(dir string, args ...string) string {
+			raw := mustRun(t, append([]string{"--root", dir, "search", "quartz tag:foo", "--format", format}, args...)...)
+			if format == "json" {
+				var result search.Result
+				if err := json.Unmarshal([]byte(raw), &result); err != nil {
+					t.Fatal(err)
+				}
+				return strings.Join(result.Suggestions, "\n")
+			}
+			return raw
+		}
+		local, explicit := hints(red), hints(home, "--module", "red")
+		const drop = "try removing filter tag:foo (1 results)"
+		if !strings.Contains(local, drop) || !strings.Contains(explicit, drop) || !strings.Contains(explicit, "did you mean red:quartz?") || strings.Contains(explicit, "did you mean quartz?") {
+			t.Errorf("%s local=%q explicit=%q", format, local, explicit)
+		}
+		if auto := hints(home); strings.Contains(auto, "quartz?") || strings.Contains(auto, drop) {
+			t.Errorf("preview leaked: %s", auto)
+		}
+	}
+}

@@ -214,6 +214,9 @@ func (a *app) searchModules(ctx context.Context, inst *config.Instance, reqs []s
 		}
 		appendStore(out, res, name, label)
 		out.Total += res.Total
+		if len(names) == 1 {
+			out.Suggestions = res.Suggestions
+		}
 	}
 	if len(failed) > 0 {
 		problem := errors.Join(problems...)
@@ -294,6 +297,7 @@ func (a *app) searchStore(ctx context.Context, inst *config.Instance, name strin
 	}
 	for i := range reqs {
 		reqs[i].ModulePreview = lexical
+		reqs[i].SuggestionPrefix = name + ":"
 		reqs[i].Scope.Private = false
 		reqs[i].Activate = search.Activate{} // search scopes are this instance's
 	}

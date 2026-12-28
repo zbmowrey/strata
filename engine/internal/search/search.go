@@ -32,11 +32,12 @@ const (
 
 // Request is a search request.
 type Request struct {
-	ModulePreview bool // Limit loose fallback matches in automatic cross-store listings.
-	Scope         Scope
-	Synonyms      Synonyms
-	Query         Query
-	Raw           string
+	SuggestionPrefix string // Qualify suggested IDs for a remote store.
+	ModulePreview    bool   // Limit loose fallback matches in automatic cross-store listings.
+	Scope            Scope
+	Synonyms         Synonyms
+	Query            Query
+	Raw              string
 	// Activate is what, besides the query's own words, activates search
 	// scopes (the zero value: the query words and filters only).
 	Activate Activate

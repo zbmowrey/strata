@@ -228,7 +228,7 @@ func (s *Searcher) nearestIDs(ctx context.Context, req Request) []string {
 		if i == 3 {
 			break
 		}
-		out = append(out, "did you mean "+id+"?")
+		out = append(out, "did you mean "+req.SuggestionPrefix+id+"?")
 	}
 	return out
 }
