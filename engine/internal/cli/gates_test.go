@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -9,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/zbmowrey/strata/engine/internal/fail"
+	"github.com/zbmowrey/strata/engine/internal/finding"
+	"github.com/zbmowrey/strata/engine/internal/gates"
 	"github.com/zbmowrey/strata/engine/internal/lint"
 	"github.com/zbmowrey/strata/engine/internal/testutil"
 )
@@ -80,9 +83,9 @@ func TestCheckCommand(t *testing.T) {
 	}
 	// Advisory gates never block.
 	testutil.WriteFile(t, dir, "src/a.txt", "x //nolint\n")
-	out, _, code = run(t, "--root", dir, "check", "--all", "--no-cache")
-	if code != 0 || !strings.Contains(out, "advisory (non-blocking)") {
-		t.Fatalf("advisory: %d %s", code, out)
+	out, errOut, code = run(t, "--root", dir, "check", "--all", "--no-cache")
+	if code != 0 || !strings.Contains(out, "advisory (non-blocking)") || !strings.Contains(errOut, "suppressions:advisory") {
+		t.Fatalf("advisory: %d %s %s", code, out, errOut)
 	}
 	if _, _, code := run(t, "--root", dir, "check", "--staged"); code != 0 {
 		t.Fatalf("staged: %d", code)
@@ -91,6 +94,31 @@ func TestCheckCommand(t *testing.T) {
 		if _, _, code := run(t, append([]string{"--root", dir}, args...)...); code != fail.Usage {
 			t.Errorf("%v: code %d", args, code)
 		}
+	}
+}
+
+func TestCheckGateSummary(t *testing.T) {
+	t.Parallel()
+	warning := finding.Finding{Severity: finding.Warning}
+	blocker := finding.Finding{Severity: finding.Error}
+	rep := &gates.Report{
+		Stage: "stop",
+		Gates: []gates.GateResult{
+			{ID: "advice", Status: gates.StatusFail, Findings: []finding.Finding{warning}},
+			{ID: "mixed", Status: gates.StatusFail, Findings: []finding.Finding{warning, blocker}, Blocking: 1},
+			{ID: "tool", Status: gates.StatusError, Findings: []finding.Finding{warning}},
+			{ID: "clean", Status: gates.StatusPass},
+		},
+		Advisory: []finding.Finding{warning, warning, warning},
+		Blocking: []finding.Finding{blocker},
+	}
+	var summary strings.Builder
+	a := &app{io: Streams{Out: io.Discard, Err: &summary}}
+	if err := a.checkLines(rep, 1); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(summary.String(), "advice:advisory mixed:fail tool:error clean:pass\n") {
+		t.Fatalf("unexpected gate summary: %s", summary.String())
 	}
 }
 
