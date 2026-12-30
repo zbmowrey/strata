@@ -25,18 +25,20 @@ const (
 
 // Index is an open index over one instance.
 type Index struct {
-	live   map[string][]byte
-	db     *sql.DB
-	inst   *config.Instance
-	x      *extractor
-	path   string
-	Events []string // notable events (rebuilds, recoveries) for telemetry/verbose output
+	live     map[string][]byte
+	db       *sql.DB
+	inst     *config.Instance
+	x        *extractor
+	path     string
+	lockPath string
+	Events   []string // notable events (rebuilds, recoveries) for telemetry/verbose output
 }
 
 // Options control opening and refreshing.
 type Options struct {
-	NoRefresh   bool // skip the freshness check
-	StrictFresh bool // wait for the writer lock instead of reading the current snapshot
+	Dir         string // optional directory for both index files, independent of the corpus root
+	NoRefresh   bool   // skip the freshness check
+	StrictFresh bool   // wait for the writer lock instead of reading the current snapshot
 }
 
 // Stats describes one refresh.
@@ -61,7 +63,16 @@ var ErrSchemaMismatch = errors.New("index schema version mismatch")
 // (ErrSchemaMismatch) and left as it is: rebuilding it without a refresh
 // would leave an empty index that answers every query with nothing.
 func Open(ctx context.Context, inst *config.Instance, opts Options) (*Index, Stats, error) {
-	ix := &Index{inst: inst, path: inst.Path(DBFile), x: &extractor{layout: corpus.LayoutOf(inst.Config.Paths), cfg: inst.Config}}
+	dir := opts.Dir
+	if dir == "" {
+		dir = filepath.Dir(inst.Path(DBFile))
+	}
+	ix := &Index{
+		inst:     inst,
+		path:     filepath.Join(dir, filepath.Base(DBFile)),
+		lockPath: filepath.Join(dir, filepath.Base(LockFile)),
+		x:        &extractor{layout: corpus.LayoutOf(inst.Config.Paths), cfg: inst.Config},
+	}
 	if err := ix.openDB(ctx, opts.NoRefresh); err != nil {
 		if errors.Is(err, ErrSchemaMismatch) {
 			_ = ix.Close()
@@ -161,7 +172,7 @@ func (ix *Index) refuseOtherSchema(ctx context.Context, v int) error {
 // lockedReset recreates the schema under the writer lock, unless another
 // process already did so while we waited.
 func (ix *Index) lockedReset(ctx context.Context, reason string) error {
-	lock, err := fsutil.LockWait(ix.inst.Path(LockFile), 30*time.Second)
+	lock, err := fsutil.LockWait(ix.lockPath, 30*time.Second)
 	if err != nil {
 		return lockErr(err)
 	}
@@ -220,7 +231,7 @@ func (ix *Index) Rebuild(ctx context.Context) (Stats, error) {
 	if ix.live != nil {
 		return Stats{}, errors.New("cannot rebuild a live view")
 	}
-	lock, err := fsutil.LockWait(ix.inst.Path(LockFile), 30*time.Second)
+	lock, err := fsutil.LockWait(ix.lockPath, 30*time.Second)
 	if err != nil {
 		return Stats{}, lockErr(err)
 	}

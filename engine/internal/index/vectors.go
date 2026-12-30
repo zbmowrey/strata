@@ -89,7 +89,7 @@ func (ix *Index) SyncVectorsUpTo(ctx context.Context, emb embed.Embedder, lim Ve
 	if have == eligible && foreign == 0 {
 		return VectorStats{Elapsed: time.Since(start)}, nil
 	}
-	lock, err := fsutil.TryLock(ix.inst.Path(LockFile))
+	lock, err := fsutil.TryLock(ix.lockPath)
 	if errors.Is(err, fsutil.ErrLocked) {
 		return VectorStats{Skipped: true, Elapsed: time.Since(start)}, nil
 	}

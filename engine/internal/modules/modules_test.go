@@ -15,6 +15,7 @@ import (
 	"github.com/zbmowrey/strata/engine/internal/fail"
 	"github.com/zbmowrey/strata/engine/internal/gitenv"
 	"github.com/zbmowrey/strata/engine/internal/index"
+	"github.com/zbmowrey/strata/engine/internal/search"
 	"github.com/zbmowrey/strata/engine/internal/testutil"
 )
 
@@ -897,5 +898,85 @@ func TestDirectIndexAndOfflineStatus(t *testing.T) {
 	states, err := Status(t.Context(), inst)
 	if err != nil || len(states) != 1 || !states[0].Direct || states[0].Problem == "" {
 		t.Fatal(states, err)
+	}
+}
+
+func TestModuleIndexDir(t *testing.T) {
+	inst, _ := pair(t, "")
+	decl := &inst.Config.Modules[0]
+	decl.Live, decl.Direct, decl.Path = true, true, testutil.CopyFixture(t, "instance-basic")
+	m, err := Open(inst, decl.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	query, err := search.Parse("deploy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hits := func() []string {
+		t.Helper()
+		ix, stats, err := m.OpenIndex(t.Context(), index.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = ix.Close() }()
+		if ix.Instance().Root != decl.Path || stats.Added == 0 {
+			t.Fatal("wrong root or refresh skipped")
+		}
+		res, err := search.New(ix).Search(t.Context(), search.Request{Query: query, Raw: "deploy", Limit: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, h := range res.Hits {
+			ids = append(ids, h.ID)
+		}
+		return ids
+	}
+	base := t.TempDir()
+	t.Setenv("STRATA_MODULE_INDEX_DIR", base)
+	got := hits()
+	dir, err := m.indexDir(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{index.DBFile, index.LockFile} {
+		if _, err := os.Stat(filepath.Join(dir, filepath.Base(file))); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(m.Inst.Path(file)); !os.IsNotExist(err) {
+			t.Fatalf("provider file %s: %v", file, err)
+		}
+	}
+	t.Setenv("STRATA_MODULE_INDEX_DIR", "")
+	if want := hits(); len(want) == 0 || !slices.Equal(got, want) {
+		t.Fatalf("redirected %v, default %v", got, want)
+	}
+}
+
+func TestSnapshotIndexDir(t *testing.T) {
+	t.Setenv("STRATA_MODULE_INDEX_DIR", t.TempDir())
+	inst, _ := pair(t, opsExport)
+	inst, _, err := syncPool(t, inst.Root, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := Open(inst, "pool")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ix, _, err := m.OpenIndex(t.Context(), index.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ix.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(m.Inst.Path(index.DBFile)); !os.IsNotExist(err) {
+		t.Fatal("indexed in snapshot")
+	}
+	t.Setenv("STRATA_MODULE_INDEX_DIR", "relative")
+	if _, _, err := m.OpenIndex(t.Context(), index.Options{}); err == nil {
+		t.Fatal("unsafe fallback")
 	}
 }
