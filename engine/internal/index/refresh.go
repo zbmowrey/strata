@@ -46,7 +46,7 @@ func (ix *Index) Refresh(ctx context.Context, strict bool) (Stats, error) {
 	if plan.empty() {
 		return Stats{Files: len(files), Elapsed: time.Since(start)}, nil
 	}
-	lock, err := fsutil.TryLock(ix.inst.Path(LockFile))
+	lock, err := fsutil.TryLock(ix.lockPath)
 	waited := false
 	if errors.Is(err, fsutil.ErrLocked) {
 		if !strict && ix.populated(ctx) {
@@ -54,7 +54,7 @@ func (ix *Index) Refresh(ctx context.Context, strict bool) (Stats, error) {
 		}
 		// Strict mode, or no snapshot exists yet: wait for the writer
 		// instead of answering from a stale or empty index.
-		lock, err = fsutil.LockWait(ix.inst.Path(LockFile), 30*time.Second)
+		lock, err = fsutil.LockWait(ix.lockPath, 30*time.Second)
 		waited = true
 	}
 	if err != nil {

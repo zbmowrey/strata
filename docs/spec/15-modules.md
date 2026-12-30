@@ -8,8 +8,32 @@ sets both `live = true` and `direct = true`. Search and qualified show use the a
 own index and working tree, with the same level of access as local commands.
 This includes unexported records. Ordinary searches exclude private and archived
 notes by default. Explicit ID reads behave like local show. Direct access cannot
-be combined with include filters. Index refreshes happen in the app. Its own
+be combined with include filters. By default, index refreshes happen in the app. Its own
 modules are never traversed. Only enable this in trusted consumer configurations.
+
+### Private module indexes for sandboxed search
+
+Set `STRATA_MODULE_INDEX_DIR` to an absolute, private directory outside the
+checkouts (mode 0700, no `?`, `#` or `%`). Unset or empty keeps the defaults.
+Search and qualified show put persistent module databases, SQLite sidecars
+and writer locks there. The local index stays local. Source paths, permissions
+and export checks stay the same. Export-only live searches stay in memory.
+
+For a direct module the subdirectory is `direct-<sha256>`, using lowercase
+hex over the cleaned absolute provider root in UTF-8, without a trailing
+newline or symlink resolution. A snapshot uses `snapshot-<sha256>-<sha256>`
+over the absolute copy root and the exact bytes of its `.strata/module.json`
+respectively, so changed pins or export rules cannot reuse an old index.
+
+Give each worker a fresh directory. Before launch, use SQLite online backup
+on each existing root's `.strata/index.db` into its subdirectory as `index.db`.
+Open the source with normal WAL access and query-only mode. Close both
+connections before handing off. Never copy a live database file or its locks.
+A normal search refreshes each copy from source and builds missing indexes.
+Seed before using `--no-refresh`. Copies can contain unexported text, so
+remove the entire private directory when the worker exits.
+
+### Module access
 
 For a direct registration, use `strata capture --module pool "finding"` and
 `strata file --module pool <item> --new <domain>/<topic>/<id>`. The item comes

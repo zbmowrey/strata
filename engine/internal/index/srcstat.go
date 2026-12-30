@@ -85,7 +85,7 @@ func (ix *Index) loadSourceStats(ctx context.Context, paths []string) map[string
 // holds the writer lock the rows are dropped and recomputed next time, so a
 // search never waits on a refresh.
 func (ix *Index) saveSourceStats(ctx context.Context, stats []sourceStat) {
-	lock, err := fsutil.TryLock(ix.inst.Path(LockFile))
+	lock, err := fsutil.TryLock(ix.lockPath)
 	if err != nil {
 		return
 	}
